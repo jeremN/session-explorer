@@ -121,6 +121,13 @@ function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resample
 }
 
 export function buildReport(evals: ReportEval[], { reference, resamples = RESAMPLES, seed = SEED }: ReportOptions): Report {
+	// Two evals of the same spec (two campaigns) keep a row each: the second name gets " (2)", the third " (3)".
+	const seen = new Map<string, number>();
+	evals = evals.map((entry) => {
+		const count = (seen.get(entry.name) ?? 0) + 1;
+		seen.set(entry.name, count);
+		return count === 1 ? entry : { ...entry, name: `${entry.name} (${count})` };
+	});
 	const named = new Set(evals.flatMap((entry) => entry.runs.map((run) => run.config)));
 	if (!named.has(reference)) throw new Error(`reference: no run of the config "${reference}"`);
 	const configs: ConfigReport[] = [];

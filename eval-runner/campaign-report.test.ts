@@ -138,3 +138,10 @@ test('renderReport prints one block per config with the pooled line and a line p
 	assert.match(text, /p 0\.09/);
 	assert.match(text, /power/i);
 });
+
+test('two evals of the same spec keep a row each: the second one gets a number', () => {
+	const report = buildReport([spec('one', 5, 3), spec('one', 4, 2, 5)], options);
+	assert.deepEqual(Object.keys(report.configs[0].perSpec), ['one', 'one (2)']);
+	assert.deepEqual(report.specs, ['one', 'one (2)']);
+	assert.equal(report.configs[0].pooled.n.config, 12);
+});

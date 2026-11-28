@@ -411,14 +411,31 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 		return 2;
 	}
 	const { errors } = await gradeRuns({ evalId: ev.id, evalDir, baseSha: ev.baseSha, spec: { ...ev.spec, dir: specDir, budget }, runs: ev.runs }, { exec, graders: only, runs: onlyRuns, force });
-	for (const config of ev.configs ?? []) {
-		const stats = gradeStats(ev.runs.filter((run) => run.config === config.name && run.status !== 'skipped'));
+	// Another grade process may have saved its grades while this one ran: read eval.json again, and change only the
+	// grades this process gave and the graders of its spec.
+	const latest = JSON.parse(readFileSync(join(evalDir, 'eval.json'), 'utf8')) as SavedEval;
+	const graded = only ?? names;
+	const byId = new Map(ev.runs.map((run) => [run.id, run]));
+	for (const run of latest.runs) {
+		const mine = byId.get(run.id);
+		if (!mine || (onlyRuns && !onlyRuns.includes(run.id))) continue;
+		const grades = { ...run.grades };
+		for (const name of graded) {
+			if (mine.grades?.[name]) grades[name] = mine.grades[name];
+			else delete grades[name];
+		}
+		if (Object.keys(grades).length) run.grades = grades;
+		else delete run.grades;
+	}
+	latest.spec.graders = [...(latest.spec.graders ?? []).filter((grader) => !(ev.spec.graders ?? []).some((entry) => entry.name === grader.name)), ...(ev.spec.graders ?? [])];
+	for (const config of latest.configs ?? []) {
+		const stats = gradeStats(latest.runs.filter((run) => run.config === config.name && run.status !== 'skipped'));
 		if (stats) config.grades = stats;
 		else delete config.grades;
 	}
 	// A new file, then a rename: a reader never sees half an eval.json.
 	const temporary = join(evalDir, `eval.json.${process.pid}.tmp`);
-	writeFileSync(temporary, JSON.stringify(ev));
+	writeFileSync(temporary, JSON.stringify(latest));
 	renameSync(temporary, join(evalDir, 'eval.json'));
 	return errors ? 1 : 0;
 }
