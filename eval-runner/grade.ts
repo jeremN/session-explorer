@@ -191,7 +191,7 @@ async function runSample(exec: Exec, grader: CommandGrader, cwd: string, env: Re
 	const durationMs = Date.now() - started;
 	const log = done.stdout + (done.stderr ? `\n[stderr]\n${done.stderr}` : '');
 	if (done.timedOut) return { status: 'timeout', findings: [], durationMs, note: `no result after ${grader.timeoutSec} s`, log };
-	if (done.code !== 0) return { status: 'error', findings: [], durationMs, note: `exit code ${done.code}: ${done.stderr.trim().slice(-200)}`, log };
+	if (done.code !== 0) return { status: 'error', findings: [], durationMs, note: `exit code ${done.code}: ${errorLine(done.stderr)}`, log };
 	const output = graderOutput(done.stdout);
 	if (typeof output === 'string') return { status: 'error', findings: [], durationMs, note: output, log };
 	return { status: 'ok', findings: output.findings, ...(output.costUsd === undefined ? {} : { costUsd: output.costUsd }), durationMs, log };
@@ -200,6 +200,13 @@ async function runSample(exec: Exec, grader: CommandGrader, cwd: string, env: Re
 // One grade from the samples that ran. The grade is ok when more than half of them are ok, else it takes the worst
 // status: error before timeout. `union` flags the diff when one ok sample has a finding, `majority` when more than half of
 // the ok samples have one.
+// The line that names the error: a Node crash ends with its stack, so the end of stderr names only frames. The first line
+// that names an error and is no stack frame wins, else the end of stderr. The log keeps the whole stderr.
+function errorLine(stderr: string): string {
+	const named = stderr.split('\n').find((line) => !/^\s+at /.test(line) && /\b[A-Z]?\w*Error\b|\berror:/i.test(line));
+	return (named ?? stderr).trim().slice(-200);
+}
+
 function mergeSamples(results: SampleResult[], samples: number, merge: GraderMerge, id: string): Grade {
 	if (samples === 1) {
 		const [{ status, findings, costUsd, durationMs, note }] = results;

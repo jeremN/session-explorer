@@ -33,6 +33,11 @@ if (process.env.FAKE_CLAUDE_ARGV) {
 	);
 }
 const mode = process.env.FAKE_CLAUDE_MODE;
+// FAKE_CLAUDE_HOOK_COSTS: comma-separated costs a hook appends to EVAL_COST_LOG, one JSON line each; "bad" writes a line that is no cost.
+if (process.env.FAKE_CLAUDE_HOOK_COSTS && process.env.EVAL_COST_LOG) {
+	const { appendFileSync } = await import('node:fs');
+	for (const value of process.env.FAKE_CLAUDE_HOOK_COSTS.split(',')) appendFileSync(process.env.EVAL_COST_LOG, value === 'bad' ? 'not json\n' : `${JSON.stringify({ costUsd: Number(value), source: 'hook' })}\n`);
+}
 if (mode !== 'notranscript') {
 	const projects = join(process.env.EVAL_RUNNER_PROJECTS_DIR, 'fake');
 	mkdirSync(projects, { recursive: true });

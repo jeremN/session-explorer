@@ -317,12 +317,15 @@ function campaignLine(label, stat, format, lowIsGood) {
 	return '<span class="ev-range">' + label + '</span> ' + pill(format(stat.diff), toneOf(stat.ci, lowIsGood)) + ' <span class="ev-range">[' + low + ', ' + high + ']</span>' + pValue(stat.p);
 }
 
-// One cell of the campaign table: the pass rate, the median cost and the median tool calls, each against the reference.
+// One cell of the campaign table: the pass rate, the median cost, the median tool calls and the findings per run of each
+// grader, each against the reference.
 function campaignCell(cell) {
 	if (!cell) return '<td>—</td>';
 	const lines = [campaignLine('réussite', cell.pass, points, false)];
 	if (cell.metrics?.cost) lines.push(campaignLine('coût', cell.metrics.cost, dollars, true));
 	if (cell.metrics?.toolCalls) lines.push(campaignLine('appels', cell.metrics.toolCalls, (value) => signed(value, 1), true));
+	// The findings per run of each grader: a finer signal than the flagged runs. A report saved before the count has none.
+	for (const [name, grader] of Object.entries(cell.graders ?? {})) if (grader.findings) lines.push(campaignLine('remarques ' + esc(name), grader.findings, (value) => signed(value, 2), true));
 	lines.push('<span class="ev-range">' + cell.pass.config.passed + '/' + cell.pass.config.n + ' contre ' + cell.pass.reference.passed + '/' + cell.pass.reference.n + '</span>');
 	return '<td>' + lines.join('<br>') + '</td>';
 }

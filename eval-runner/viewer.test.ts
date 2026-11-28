@@ -281,6 +281,16 @@ test('a campaign cell names each line, gives its p-value, adds tool calls, and n
 	assert.doesNotMatch(html.split('<tbody>')[1].split('<td')[1], /appels/);
 });
 
+test('a campaign cell gives the findings per run of each grader, and skips a grader saved without the count', () => {
+	const data = campaign();
+	const pooled = data.report.configs[0].pooled as ReturnType<typeof cell> & { graders: Record<string, unknown> };
+	const flags = { config: { flagged: 6, n: 10 }, reference: { flagged: 9, n: 10 }, diff: -0.3, p: 0.3, ci: [-0.6, 0] };
+	pooled.graders = { 'review-<lite>': { ...flags, findings: { config: 0.6, reference: 1.4, diff: -0.8, p: 0.057, ci: [-1.5, -0.2] } }, old: flags };
+	const cumul = renderCampaign(data).split('<tbody>')[1].split('<td').at(-1)!.split('</td>')[0];
+	assert.match(cumul, /remarques review-&lt;lite&gt;<\/span> <span class="pill" data-tone="positive">−0\.80<\/span> <span class="ev-range">\[−1\.50, −0\.20\]<\/span> <span class="ev-range">p 0\.06/);
+	assert.doesNotMatch(cumul, /remarques old/);
+});
+
 test('a campaign with no report says so, and the list links each campaign', () => {
 	const bare = campaign();
 	delete (bare as { report?: unknown }).report;
