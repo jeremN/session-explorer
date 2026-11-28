@@ -147,6 +147,19 @@ test('a budget stop of the CLI has status budget', async () => {
 	assert.equal(run.cliCostUsd, 0.6);
 });
 
+test('a hook that logs its cost to EVAL_COST_LOG adds it to the run cost and to the spend; a bad line is skipped', async () => {
+	const out = join(root, 'out-hook-cost');
+	const result = await cli([writeSpec('hooked', { runs: 1 }), '--claude', FAKE, '--out', out, '--only', 'baseline'], { FAKE_CLAUDE_COST: '0.5', FAKE_CLAUDE_HOOK_COSTS: '0.25,bad,0.125' });
+	assert.equal(result.code, 0, result.stderr);
+	const saved = JSON.parse(readFileSync(join(evalDir(out), 'eval.json'), 'utf8'));
+	const [run] = saved.runs;
+	assert.equal(run.cliCostUsd, 0.5);
+	assert.equal(run.hookCostUsd, 0.375);
+	assert.equal(run.metrics.cost, Math.round((0.11 + 0.375) * 10_000) / 10_000);
+	// The spend is rounded to the cent.
+	assert.equal(saved.spent, 0.88);
+});
+
 test('the eval budget skips the runs that could pass it, and skipped runs are not samples', async () => {
 	const out = join(root, 'out-skip');
 	const result = await cli([writeSpec('thin', { runs: 3, budget: { perRunUsd: 1, perEvalUsd: 2 } }), '--claude', FAKE, '--out', out, '--only', 'baseline']);

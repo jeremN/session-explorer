@@ -507,6 +507,7 @@ A campaign does not use the run cache. A reused run would break the order and th
 - A run starts only when `spent + reserved + estimate` stays within `budget.usd`. The reservation makes parallel runs safe: they cannot pass the budget together.
 - At the first run that does not fit, the campaign stops all new runs. In `campaign.json` these runs have the status `budget`. In `eval.json` they have the status `skipped` and a note, and they do not count in `n`.
 - A run with no CLI cost (a crash, a timeout) adds its `perRunUsd` to the spend.
+- A hook that calls a model pays outside the CLI. The runner gives the agent `EVAL_COST_LOG`, a file in the run folder, out of the clone. A hook appends one JSON line per call, `{"costUsd": 0.43}`. After the run, the runner adds the sum to `metrics.cost` and to the spend, and saves it as `hookCostUsd`. A line that is no JSON object with a finite, non-negative `costUsd` counts for nothing. A container agent gets no file: its hooks run in the container.
 - `budget.gradersUsd` is shared. The specs grade one after the other with what is left. Each spec applies the same estimate rule to what is left. Without it, each spec keeps its own `budget.gradersUsd`.
 - `perEvalUsd` of a spec does not apply in a campaign. `perRunUsd` still caps each run.
 

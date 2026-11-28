@@ -97,6 +97,7 @@ const mode = process.argv[2];
 const sample = process.env.EVAL_SAMPLE;
 if (mode === 'bad') { console.log('not json'); process.exit(0); }
 if (mode === 'fail' || (mode === 'fail-second' && sample === '1')) { console.error('boom'); process.exit(3); }
+if (mode === 'stack') { console.error("node:internal/modules/cjs/loader:1228\\n  throw err;\\n  ^\\n\\nError: Cannot find module '/x/graders/review-lite.mjs'\\n" + Array.from({ length: 8 }, (_, i) => '    at Module.frame' + i + ' (node:internal/modules/run_main:171:5)').join('\\n')); process.exit(1); }
 if (mode === 'slow') await new Promise((wake) => setTimeout(wake, 5000));
 const id = process.env.EVAL_GRADE_ID;
 writeFileSync(join(process.env.EVAL_SPEC_DIR, 'seen-' + id + '-' + sample + '.json'), JSON.stringify({ id, sample, base: process.env.EVAL_BASE, diff: process.env.EVAL_DIFF, diffText: readFileSync(process.env.EVAL_DIFF, 'utf8'), specDir: process.env.EVAL_SPEC_DIR, cwd: process.cwd(), answer: readFileSync('answer.txt', 'utf8'), harness: existsSync('HARNESS.md'), rules: readFileSync('rules.md', 'utf8'), env: process.env }));
@@ -241,6 +242,14 @@ test('a grade is reused from the cache at no cost, and --force runs the grader a
 	assert.equal(forced.code, 0);
 	assert.equal(seen(specDir).length, 3);
 	assert.equal(saved(evalDir).runs[0].grades.review.cached, undefined);
+});
+
+test('the note of a crashed grader names its error line, not the end of its stack', async () => {
+	const { evalDir } = await fixture('stack', [{ ...review('stack'), name: 'crash' }]);
+	await quiet(() => main([evalDir, '--runs', 'zebra-config-1']));
+	const { grades } = saved(evalDir).runs[0];
+	assert.equal(grades.crash.status, 'error');
+	assert.match(grades.crash.note, /^exit code 1: Error: Cannot find module '\/x\/graders\/review-lite\.mjs'$/);
 });
 
 test('invalid JSON and a non-zero exit give an error grade, a slow grader a timeout grade, and grade.ts exits 1', async () => {

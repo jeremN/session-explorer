@@ -2,7 +2,7 @@
 // Usage: node eval-runner/run.ts <spec.json> [--dry-run] [--runs N] [--only <config>[,<config>]] [--keep] [--no-cache] [--no-grade] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]
 // Exit codes: 0 done (or --help, or a dry run), 1 a run failed to start or an I/O error, 2 invalid spec or arguments.
 import { randomUUID } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -180,8 +180,13 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		const invocation = invocationOf(planned.config, { sessionId, perRunUsd: spec.budget.perRunUsd, runDir, opencodeVersion, serviceEnv: services.env, serviceNames: spec.task.services?.map((service) => service.name) }, prompt, { home: home ?? '', clone, image, name }, options);
 		for (const file of invocation.files) writeFileSync(file.path, file.content);
 
+		// A hook of the config (a Stop hook that calls a model) appends its cost to this file, one JSON line
+		// `{"costUsd": n}` each. It stays out of the clone. A container agent runs its hooks inside: it gets no file.
+		const costLog = join(runDir, 'costs.jsonl');
+		rmSync(costLog, { force: true });
+		const env = planned.config.container ? invocation.env : { ...invocation.env, EVAL_COST_LOG: costLog };
 		const started = Date.now();
-		const agent = await exec(invocation.command, invocation.args, { cwd: clone, input: invocation.input, env: invocation.env, timeoutMs: spec.task.timeoutSec * 1000, signal });
+		const agent = await exec(invocation.command, invocation.args, { cwd: clone, input: invocation.input, env, timeoutMs: spec.task.timeoutSec * 1000, signal });
 		record.wallSec = Math.round((Date.now() - started) / 100) / 10;
 		// After a timeout the container still runs: it must be gone before the diff and the acceptance command.
 		if (planned.config.container) await removeContainer(exec, name, options.docker);
@@ -224,8 +229,12 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 				if (existsSync(subagents)) cpSync(subagents, join(runDir, 'subagents'), { recursive: true });
 			}
 		}
+		const hookCost = loggedCost(costLog);
+		if (hookCost !== undefined) record.hookCostUsd = hookCost;
 		if (scored) {
 			writeFileSync(join(runDir, 'session.json'), JSON.stringify(scored.session));
+			// The cost of a run is the cost of its agent and of its hooks: a config that calls a model in a hook pays for it.
+			if (hookCost !== undefined && typeof scored.metrics.cost === 'number') scored.metrics.cost = Math.round((scored.metrics.cost + hookCost) * 10_000) / 10_000;
 			record.metrics = scored.metrics;
 			record.steps = scored.steps;
 			record.mrs = scored.mrs;
@@ -356,7 +365,9 @@ export async function prepareEval(exec: Exec, spec: Spec, options: Options, { ev
 			console.error((error as Error).message);
 			return { code: 2 };
 		}
-		console.log(`Mirror of ${spec.task.repo}: ${mirror}`);
+		// A campaign prepares one eval per spec, often on the same repository: the line comes once per mirror.
+		if (!announcedMirrors.has(mirror)) console.log(`Mirror of ${spec.task.repo}: ${mirror}`);
+		announcedMirrors.add(mirror);
 	}
 	const keys = Object.fromEntries(spec.configs.map((config) => [config.name, cacheKey({ task: spec.task, baseSha, config, cliVersion: versionOf(config), specDir: spec.dir, edited: edited[config.name] })]));
 	// The newest cached runs of each config, at most `spec.runs`. An unknown CLI version never reuses a run.
@@ -403,9 +414,27 @@ export function saveEval({ spec, evalId, evalDir, cliVersion, baseSha, editsPatc
 	writeFileSync(join(evalDir, 'eval.json'), JSON.stringify(saved));
 }
 
+const announcedMirrors = new Set<string>();
+
 // The cost that a run adds to the spend. A run with no CLI cost (timeout, crash) reserves its full cap. The priced
 // transcript cost is a separate metric.
-export const spentBy = (record: RunRecord, perRunUsd: number) => (typeof record.cliCostUsd === 'number' && Number.isFinite(record.cliCostUsd) && record.cliCostUsd >= 0 ? record.cliCostUsd : perRunUsd);
+export const spentBy = (record: RunRecord, perRunUsd: number) => (typeof record.cliCostUsd === 'number' && Number.isFinite(record.cliCostUsd) && record.cliCostUsd >= 0 ? record.cliCostUsd : perRunUsd) + (record.hookCostUsd ?? 0);
+
+// The sum of the costs that hooks logged, or undefined with no file. A line that is no JSON object with a finite,
+// non-negative `costUsd` counts for nothing.
+function loggedCost(path: string): number | undefined {
+	if (!existsSync(path)) return undefined;
+	let sum = 0;
+	for (const line of readFileSync(path, 'utf8').split('\n')) {
+		try {
+			const cost = (JSON.parse(line) as { costUsd?: unknown }).costUsd;
+			if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0) sum += cost;
+		} catch {
+			// not a cost line
+		}
+	}
+	return Math.round(sum * 10_000) / 10_000;
+}
 
 // Same as main, and it names the eval directory, so a caller (eval diff) can read the result.
 export async function runEval(argv: string[], exec: Exec = realExec): Promise<{ code: number; evalDir?: string }> {

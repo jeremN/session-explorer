@@ -34,6 +34,8 @@ export type RunRecord = {
 	rechecked?: { at: string; previous?: RunRecord['acceptance'] };
 	wallSec?: number;
 	cliCostUsd?: number | null;
+	// The cost that hooks logged to EVAL_COST_LOG: it is in `metrics.cost` and in the spend.
+	hookCostUsd?: number;
 	diff?: { files: number; added: number; deleted: number };
 	metrics?: RunMetrics;
 	mrs?: string[];
