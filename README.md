@@ -208,7 +208,7 @@ The acceptance check tells pass from fail. When every config passes, it does not
 | `rules` | A pattern grader: `{ name, pattern, paths?, severity }`. `pattern` and `paths` are regular expressions. |
 | `require` | A pattern grader: `{ name, paths, severity }`. |
 
-The runner grades a run with the status `ok` or `timeout` and a diff that is not empty. The other runs get a grade with the status `skipped`. The grades go in a shuffled order, so a grader meets the configs interleaved. A progress line names the grade id and the grader, never the config. The summary at the end gives, per config and grader, the runs with findings out of the graded runs.
+The runner grades a run with the status `ok` or `timeout` and a diff that is not empty. The other runs get a grade with the status `skipped`. The grades go in a shuffled order, so a grader meets the configs interleaved. A progress line names the grade id and the grader, never the config. The summary at the end gives, per config and grader, the runs with findings out of the graded runs. Two `eval:grade` processes can grade the same eval at the same time with different graders: before it saves, each one reads `eval.json` again and changes only the grades it gave.
 
 **Command grader.** For each run, the runner makes a new clone at the base: the setup files of the config, the setup command, then `diff.patch`. The hidden tests do not enter. The command runs in the clone with these variables:
 
@@ -524,7 +524,7 @@ A run that fails for a transient reason runs again, up to `retries` times, after
 
 #### The report
 
-For each config, against the reference: one cell per spec and one pooled cell. The runner prints it, saves it in `campaign.json`, and the "Évaluations" view shows it. `pnpm eval:campaign-report <evalDir>... --reference <config> [--resamples N] [--seed N] [--json]` computes it from finished evals, with no run. A `skipped` or `interrupted` run is no sample.
+For each config, against the reference: one cell per spec and one pooled cell. The runner prints it, saves it in `campaign.json`, and the "Évaluations" view shows it. `pnpm eval:campaign-report <evalDir>... --reference <config> [--resamples N] [--seed N] [--json]` computes it from finished evals, with no run. Two eval folders of the same spec (two campaigns) keep a row each: the second gets the name `<spec> (2)`. A `skipped` or `interrupted` run is no sample.
 
 | Statistic | Method |
 |---|---|
