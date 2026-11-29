@@ -167,10 +167,12 @@ function shuffle<T>(items: T[], seedText: string): T[] {
 // A grade is reused when the grader would get the same thing again. A blind grader never sees the config. An open one
 // does, so the config counts in its key. With one sample, `samples` and `merge` change nothing: they stay out of the
 // key, so the key is the one of a grader without them.
-function gradeKey(target: GradeTarget, grader: CommandGrader, diff: string, config: Config | undefined) {
-	const { samples = 1, merge = 'majority', ...rest } = grader;
+// A description is a label: it stays out of the key, for the grader and for the config.
+export function gradeKey(target: GradeTarget, grader: CommandGrader, diff: string, config: Config | undefined) {
+	const { samples = 1, merge = 'majority', description: _description, ...rest } = grader;
+	const { description: _label, ...configRest } = config ?? { name: '' };
 	const definition = samples > 1 ? { ...rest, samples, merge } : rest;
-	return sha(JSON.stringify({ schema: SCHEMA, baseSha: target.baseSha, diff: sha(diff), grader: definition, specDir: target.spec.dir, ...(grader.blind ? {} : { config: config ?? null }) }));
+	return sha(JSON.stringify({ schema: SCHEMA, baseSha: target.baseSha, diff: sha(diff), grader: definition, specDir: target.spec.dir, ...(grader.blind ? {} : { config: config ? configRest : null }) }));
 }
 
 // The cost of the command grades in one pass of grade.ts, and its cap. The samples of a grade add to it one by one.

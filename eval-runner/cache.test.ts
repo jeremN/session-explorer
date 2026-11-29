@@ -80,3 +80,7 @@ test('readCache returns the finished runs of a key, newest last; error and skipp
 	);
 	assert.deepEqual(readCache(cache, 'missing'), []);
 });
+
+test('a summary or a description does not change the cache key', () => {
+	assert.equal(key({ task: { summary: 'Add a formatter.' }, config: { description: 'Claude Code as installed.' } }), key());
+});

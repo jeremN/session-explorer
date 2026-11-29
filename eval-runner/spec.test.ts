@@ -347,3 +347,23 @@ test('loadSpec reads the variables of the config', () => {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test('accepts a task summary and config and grader descriptions', () => {
+	const spec = validateSpec(
+		{
+			...base(),
+			task: { ...base().task, summary: 'Add a price formatter.' },
+			configs: [{ name: 'baseline', description: 'Claude Code as installed.' }],
+			graders: [{ name: 'review', kind: 'command', command: 'true', blind: true, description: 'An opus review.' }]
+		},
+		'/specs/demo'
+	);
+	assert.equal(spec.task.summary, 'Add a price formatter.');
+	assert.equal(spec.configs[0].description, 'Claude Code as installed.');
+	assert.equal(spec.graders?.[0].description, 'An opus review.');
+});
+
+test('rejects an empty description', () => {
+	failure({ ...base(), configs: [{ name: 'baseline', description: '' }] }, 'spec.configs[0].description');
+	failure({ ...base(), task: { ...base().task, summary: '' } }, 'spec.task.summary');
+});

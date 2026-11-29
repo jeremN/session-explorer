@@ -21,6 +21,8 @@ export type Effort = (typeof EFFORTS.claude)[number];
 
 export type Config = {
 	name: string;
+	// One sentence for a reader of the results. Not part of the cache key.
+	description?: string;
 	// Unset means claude. The runner leaves it unset, so the cache keys of the Claude configs stay the same.
 	agent?: AgentName;
 	// Dollars for one million tokens, for an agent that prints tokens but no cost (codex). cacheRead is a multiple of input.
@@ -73,7 +75,8 @@ export type Spec = {
 	name: string;
 	dir: string;
 	// category: the kind of task, for the routing table (matrix.ts). Not part of the cache key.
-	task: { repo: string; base: string; category?: string; prompt?: string; promptFile?: string; timeoutSec: number; setup?: { command: string; timeoutSec: number }; acceptance: { command: string; timeoutSec: number; infraExitCode?: number }; hiddenTests?: { commit: string; paths: string[] }; services?: Service[]; mirror?: false };
+	// summary: one sentence for a reader of the results. Not part of the cache key.
+	task: { repo: string; base: string; category?: string; summary?: string; prompt?: string; promptFile?: string; timeoutSec: number; setup?: { command: string; timeoutSec: number }; acceptance: { command: string; timeoutSec: number; infraExitCode?: number }; hiddenTests?: { commit: string; paths: string[] }; services?: Service[]; mirror?: false };
 	// gradersUsd: the budget of the command graders, apart from the budget of the agents.
 	budget: { perRunUsd: number; perEvalUsd: number; gradersUsd?: number };
 	runs: number;
@@ -87,11 +90,11 @@ export type Spec = {
 // as JSON. Blind, it never sees the config name or the run id. A pattern grader reads the added lines of diff.patch.
 // `samples`: how many times the command runs per diff, default 1. `merge`: how the samples give one verdict, default majority.
 // Both are absent when the spec does not set them, so an older eval.json has the same graders.
-export type CommandGrader = { name: string; kind: 'command'; command: string; timeoutSec: number; blind: boolean; samples?: number; merge?: GraderMerge };
+export type CommandGrader = { name: string; description?: string; kind: 'command'; command: string; timeoutSec: number; blind: boolean; samples?: number; merge?: GraderMerge };
 export type GraderMerge = 'majority' | 'union';
 export type PatternRule = { name: string; pattern: string; paths?: string; severity: string };
 export type RequiredPath = { name: string; paths: string; severity: string };
-export type PatternGrader = { name: string; kind: 'pattern'; rules: PatternRule[]; require: RequiredPath[] };
+export type PatternGrader = { name: string; description?: string; kind: 'pattern'; rules: PatternRule[]; require: RequiredPath[] };
 export type Grader = CommandGrader | PatternGrader;
 
 // A container that runs while the agent works, for example the database of the tests. `agentEnv` is the environment the
@@ -112,6 +115,10 @@ function object(value: unknown, field: string, known: string[]): Obj {
 }
 function string(value: unknown, field: string): string {
 	return typeof value === 'string' && value !== '' ? value : fail(field, 'required string');
+}
+// A description is a non-empty string, kept only when set, so a spec without one gives the same object as before.
+function descriptionOf(value: unknown, field: string): { description?: string } {
+	return value === undefined || value === null ? {} : { description: string(value, field) };
 }
 function optional<T>(value: unknown, field: string, read: (value: unknown, field: string) => T): T | undefined {
 	return value === undefined || value === null ? undefined : read(value, field);
@@ -207,15 +214,15 @@ function gradersOf(value: unknown): Grader[] {
 		const kind = isObject(raw) ? raw.kind : undefined;
 		if (kind !== 'command' && kind !== 'pattern') return fail(`${at}.kind`, 'must be one of command, pattern');
 		if (kind === 'command') {
-			const grader = object(raw, at, ['name', 'kind', 'command', 'timeoutSec', 'blind', 'samples', 'merge']);
+			const grader = object(raw, at, ['name', 'description', 'kind', 'command', 'timeoutSec', 'blind', 'samples', 'merge']);
 			const name = slugOf(grader.name, `${at}.name`, names);
 			if (grader.blind !== undefined && grader.blind !== null && typeof grader.blind !== 'boolean') fail(`${at}.blind`, 'required boolean');
 			const timeoutSec = optional(grader.timeoutSec, `${at}.timeoutSec`, (entry, field) => number(entry, field, 1)) ?? 1800;
 			const samples = optional(grader.samples, `${at}.samples`, (entry, field) => number(entry, field, 1, 5, true));
 			const merge = optional(grader.merge, `${at}.merge`, (entry, field) => (entry === 'majority' || entry === 'union' ? entry : fail(field, 'must be one of majority, union')));
-			return { name, kind, command: string(grader.command, `${at}.command`), timeoutSec, blind: grader.blind !== false, ...(samples === undefined ? {} : { samples }), ...(merge === undefined ? {} : { merge }) };
+			return { name, ...descriptionOf(grader.description, `${at}.description`), kind, command: string(grader.command, `${at}.command`), timeoutSec, blind: grader.blind !== false, ...(samples === undefined ? {} : { samples }), ...(merge === undefined ? {} : { merge }) };
 		}
-		const grader = object(raw, at, ['name', 'kind', 'rules', 'require']);
+		const grader = object(raw, at, ['name', 'description', 'kind', 'rules', 'require']);
 		const name = slugOf(grader.name, `${at}.name`, names);
 		const list = (entry: unknown, field: string) => (Array.isArray(entry) ? entry : fail(field, 'required array'));
 		const ruleNames = new Set<string>();
@@ -231,7 +238,7 @@ function gradersOf(value: unknown): Grader[] {
 			return { name: slugOf(rule.name, `${field}.name`, ruleNames), paths: regex(rule.paths, `${field}.paths`), severity: string(rule.severity, `${field}.severity`) };
 		});
 		if (rules.length === 0 && required.length === 0) fail(at, 'a pattern grader needs at least one entry in rules or require');
-		return { name, kind, rules, require: required };
+		return { name, ...descriptionOf(grader.description, `${at}.description`), kind, rules, require: required };
 	});
 }
 
@@ -316,7 +323,7 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 	const name = string(spec.name, 'spec.name');
 	if (!/^[a-z0-9-]+$/.test(name)) fail('spec.name', 'must match [a-z0-9-]+');
 
-	const task = object(spec.task, 'spec.task', ['repo', 'base', 'category', 'prompt', 'promptFile', 'timeoutSec', 'setup', 'acceptance', 'hiddenTests', 'services', 'mirror']);
+	const task = object(spec.task, 'spec.task', ['repo', 'base', 'category', 'summary', 'prompt', 'promptFile', 'timeoutSec', 'setup', 'acceptance', 'hiddenTests', 'services', 'mirror']);
 	const prompt = optional(task.prompt, 'spec.task.prompt', string);
 	const promptFile = optional(task.promptFile, 'spec.task.promptFile', string);
 	if ((prompt === undefined) === (promptFile === undefined)) fail('spec.task.prompt', 'set exactly one of prompt and promptFile');
@@ -345,12 +352,12 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 	const seen = new Set<string>();
 	const configs = (spec.configs as unknown[]).map((entry, index) => {
 		const at = `spec.configs[${index}]`;
-		const config = object(entry, at, ['name', 'model', 'effort', 'claudeMd', 'userClaudeMd', 'appendSystemPrompt', 'settings', 'skills', 'remove', 'files', 'edits', 'plugins', 'permissionMode', 'allowedTools', 'disallowedTools', 'mcpConfig', 'bare', 'sandbox', 'agent', 'price', 'container', 'containerEnv', 'containerAllow']);
+		const config = object(entry, at, ['name', 'description', 'model', 'effort', 'claudeMd', 'userClaudeMd', 'appendSystemPrompt', 'settings', 'skills', 'remove', 'files', 'edits', 'plugins', 'permissionMode', 'allowedTools', 'disallowedTools', 'mcpConfig', 'bare', 'sandbox', 'agent', 'price', 'container', 'containerEnv', 'containerAllow']);
 		const configName = string(config.name, `${at}.name`);
 		if (!/^[a-z0-9-]+$/.test(configName)) fail(`${at}.name`, 'must match [a-z0-9-]+');
 		if (seen.has(configName)) fail(`${at}.name`, `duplicate config name "${configName}"`);
 		seen.add(configName);
-		const result: Config = { name: configName };
+		const result: Config = { name: configName, ...descriptionOf(config.description, `${at}.description`) };
 		const model = optional(config.model, `${at}.model`, string);
 		if (model !== undefined) result.model = model;
 		for (const key of ['claudeMd', 'userClaudeMd'] as const) {
@@ -466,6 +473,7 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 			repo: resolve(dir, string(task.repo, 'spec.task.repo')),
 			base: optional(task.base, 'spec.task.base', string) ?? 'HEAD',
 			...(task.category === undefined || task.category === null ? {} : { category: string(task.category, 'spec.task.category') }),
+			...(task.summary === undefined || task.summary === null ? {} : { summary: string(task.summary, 'spec.task.summary') }),
 			...(prompt === undefined ? {} : { prompt }),
 			...(promptFile === undefined ? {} : { promptFile: resolve(dir, promptFile) }),
 			timeoutSec: optional(task.timeoutSec, 'spec.task.timeoutSec', (value, field) => number(value, field, 1)) ?? 900,
