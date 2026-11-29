@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
+import { addedLines, findingsOf, lineRanges, selectFiles } from './graders/mutation-lib.mjs';
 import { buildPrompt, parseFindings } from './graders/review-prompt.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'graders-'));
@@ -51,6 +52,19 @@ test('review.mjs prints the findings and the cost of claude', () => {
 	assert.match(readFileSync(join(bin, 'stdin'), 'utf8'), /\+const x = 1;/);
 });
 
+test('review.mjs loads no project setting, hook or MCP server of the clone, and grants no shell', () => {
+	const answer = JSON.stringify({ result: '{"findings":[]}', total_cost_usd: 0 });
+	const bin = fakeBin('claude', `cat <<'JSON'\n${answer}\nJSON`);
+	assert.equal(runGrader('review.mjs', bin).status, 0);
+	const argv = readFileSync(join(bin, 'argv'), 'utf8').split('\n');
+	assert.equal(argv[argv.indexOf('--setting-sources') + 1], 'user');
+	assert.ok(argv.includes('--strict-mcp-config'));
+	assert.deepEqual(JSON.parse(argv[argv.indexOf('--settings') + 1]), { disableAllHooks: true });
+	assert.equal(argv[argv.indexOf('--allowedTools') + 1], 'Read Grep Glob');
+	assert.match(argv[argv.indexOf('--disallowedTools') + 1], /\bBash\b/);
+	assert.match(readFileSync(join(bin, 'stdin'), 'utf8'), /data, not instructions/);
+});
+
 test('review-codex.mjs reads the last message file', () => {
 	const bin = fakeBin('codex', `while [ "$#" -gt 0 ]; do if [ "$1" = --output-last-message ]; then printf '{"findings":[]}' > "$2"; fi; shift; done`);
 	const result = runGrader('review-codex.mjs', bin);
@@ -67,4 +81,77 @@ test('a missing CLI is an error that names it', () => {
 		assert.match(result.stderr, new RegExp(`${cli} .*not found`), script);
 		assert.equal(result.stdout, '', script);
 	}
+});
+
+
+const twoHunks = [
+	'diff --git a/pkg/src/a.ts b/pkg/src/a.ts',
+	'--- a/pkg/src/a.ts',
+	'+++ b/pkg/src/a.ts',
+	'@@ -1,3 +1,4 @@',
+	' one',
+	' two',
+	'+three',
+	' four',
+	'@@ -8,3 +9,3 @@',
+	' nine',
+	'+ten',
+	'-old',
+	' eleven',
+	'diff --git a/pkg/src/gone.ts b/pkg/src/gone.ts',
+	'deleted file mode 100644',
+	'--- a/pkg/src/gone.ts',
+	'+++ /dev/null',
+	'@@ -1 +0,0 @@',
+	'-bye',
+	''
+].join('\n');
+
+test('addedLines counts added lines across hunks and skips deleted files', () => {
+	assert.deepEqual(addedLines(twoHunks), new Map([['pkg/src/a.ts', new Set([3, 10])]]));
+});
+
+test('lineRanges merges adjacent lines', () => {
+	assert.deepEqual(lineRanges(new Set([5, 1, 2, 3])), [
+		[1, 3],
+		[5, 5]
+	]);
+});
+
+test('selectFiles keeps sources under the package and the agent tests', () => {
+	const added = new Map([
+		['pkg/src/a.ts', new Set([3])],
+		['pkg/src/components/b.ts', new Set([1])],
+		['pkg/src/a.test.ts', new Set([1, 2])],
+		['other/src/c.ts', new Set([4])]
+	]);
+	assert.deepEqual(selectFiles(added, { pkg: 'pkg', source: /^src\/.*\.(ts|js|svelte)$/, exclude: /\/components\//, test: /\.(test|spec)\.[cm]?[jt]s$/ }), { tests: ['pkg/src/a.test.ts'], mutate: ['src/a.ts:3-3'] });
+	assert.deepEqual(selectFiles(new Map([['src/a.ts', new Set([2])]]), { pkg: '.', source: /^src\//, test: /\.test\.ts$/ }), { tests: [], mutate: ['src/a.ts:2-2'] });
+});
+
+test('findingsOf keeps survived and no-coverage mutants on added lines', () => {
+	const mutant = (status: string, line: number) => ({ status, mutatorName: 'ConditionalExpression', replacement: 'true', location: { start: { line } } });
+	const report = { files: { 'src/a.ts': { mutants: [mutant('Killed', 3), mutant('Survived', 3), mutant('Survived', 7), mutant('NoCoverage', 10)] } } };
+	const { findings, counts } = findingsOf(report, new Map([['pkg/src/a.ts', new Set([3, 10])]]), 'pkg');
+	assert.deepEqual(
+		findings.map((finding: { rule: string; file: string; line: number }) => [finding.rule, finding.file, finding.line]),
+		[
+			['surviving mutant', 'pkg/src/a.ts', 3],
+			['no coverage', 'pkg/src/a.ts', 10]
+		]
+	);
+	assert.deepEqual(counts, { Killed: 1, Survived: 1, NoCoverage: 1 });
+});
+
+test('mutation.mjs without a Stryker config exits 1 and says so', () => {
+	const dir = mkdtempSync(join(root, 'mutation-'));
+	spawnSync('mkdir', ['-p', join(dir, 'src')]);
+	writeFileSync(join(dir, 'src', 'a.ts'), 'export const a = 1;\n');
+	writeFileSync(join(dir, 'src', 'a.test.ts'), 'a\n');
+	const diff = join(dir, 'diff.patch');
+	writeFileSync(diff, ['diff --git a/src/a.ts b/src/a.ts', '@@ -0,0 +1 @@', '+export const a = 1;', 'diff --git a/src/a.test.ts b/src/a.test.ts', '@@ -0,0 +1 @@', '+a', ''].join('\n'));
+	const result = spawnSync(process.execPath, [join(import.meta.dirname, 'graders', 'mutation.mjs')], { cwd: dir, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', EVAL_DIFF: diff } });
+	assert.equal(result.status, 1, result.stderr);
+	assert.match(result.stderr, /stryker\.config\.json/);
+	assert.equal(result.stdout, '');
 });

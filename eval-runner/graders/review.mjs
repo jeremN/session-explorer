@@ -11,7 +11,9 @@ import { buildPrompt, fail, parseFindings, promptOptions, spawnError } from './r
 
 if (!process.env.EVAL_DIFF) fail('EVAL_DIFF is not set: eval-runner sets it when it runs a grader.');
 const prompt = buildPrompt(readFileSync(process.env.EVAL_DIFF, 'utf8'), promptOptions(process.env));
-const args = ['-p', '--output-format', 'json', '--model', process.env.REVIEW_MODEL || 'opus', '--allowedTools', 'Read Grep Glob Bash(git diff:*) Bash(git log:*) Bash(git show:*)', '--disallowedTools', 'Edit Write NotebookEdit'];
+// The clone holds the agent's change, so it is untrusted: the settings, hooks and MCP servers of its project are never
+// loaded, and the review gets no shell (`git diff --output` writes a file). The diff is in the prompt.
+const args = ['-p', '--output-format', 'json', '--model', process.env.REVIEW_MODEL || 'opus', '--setting-sources', 'user', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config', '--allowedTools', 'Read Grep Glob', '--disallowedTools', 'Bash Edit Write NotebookEdit'];
 const result = spawnSync('claude', args, { input: prompt, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const error = spawnError(result, 'claude');
 if (error) fail(error);
