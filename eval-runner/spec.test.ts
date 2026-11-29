@@ -331,3 +331,19 @@ test('task.mirror: false opts out of the mirror, and only false is kept', () => 
 	assert.equal('mirror' in validateSpec(base(), '/s').task, false);
 	failure(task('no'), 'spec.task.mirror');
 });
+
+test('loadSpec reads the variables of the config', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'spec-vars-'));
+	const config = join(dir, 'config.json');
+	writeFileSync(config, JSON.stringify({ vars: { REPO: join(dir, 'repo') } }));
+	writeFileSync(join(dir, 'spec.json'), JSON.stringify({ ...base(), task: { ...base().task, repo: '${REPO}' } }));
+	const previous = process.env.SESSION_EXPLORER_CONFIG;
+	process.env.SESSION_EXPLORER_CONFIG = config;
+	try {
+		assert.equal(loadSpec(join(dir, 'spec.json')).task.repo, join(dir, 'repo'));
+	} finally {
+		if (previous === undefined) delete process.env.SESSION_EXPLORER_CONFIG;
+		else process.env.SESSION_EXPLORER_CONFIG = previous;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

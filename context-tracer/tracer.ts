@@ -20,6 +20,9 @@ export type Config = {
 	brain?: { paths?: string[]; repositories?: string[]; collections?: string[]; wikiDirectories?: string[] };
 	memory?: { collections?: string[] };
 	commands?: CommandPatterns;
+	// eval-runner: the folders of the eval suites, and the values of the `${NAME}` variables of their specs.
+	suites?: string[];
+	vars?: Record<string, string>;
 };
 // Regular expressions that add to the default patterns of a command class. Each one is tested on every segment of a shell call.
 export type CommandPatterns = { test?: string[]; types?: string[]; lint?: string[]; build?: string[] };

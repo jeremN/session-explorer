@@ -2,7 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 
+import { loadConfig } from '../context-tracer/tracer.ts';
 import type { CommandPatterns } from '../context-tracer/tracer.ts';
+import { expandVars, specVars } from './vars.ts';
 
 export class SpecError extends Error {
 	exitCode = 2;
@@ -490,7 +492,7 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 	};
 }
 
-// Reads the file, validates it and loads the prompt text. The prompt is then always in `task.prompt`.
+// Reads the file, expands its `${NAME}` variables (vars.ts), validates it and loads the prompt text. The prompt is then always in `task.prompt`.
 export function loadSpec(path: string): Spec {
 	let raw: unknown;
 	try {
@@ -499,7 +501,7 @@ export function loadSpec(path: string): Spec {
 		const code = (error as NodeJS.ErrnoException).code;
 		throw new SpecError(`${path}: ${code ? `cannot read the file (${code})` : 'not valid JSON'}`);
 	}
-	const spec = validateSpec(raw, dirname(resolve(path)));
+	const spec = validateSpec(expandVars(raw, specVars(loadConfig()), path), dirname(resolve(path)));
 	if (spec.task.promptFile !== undefined) {
 		try {
 			spec.task.prompt = readFileSync(spec.task.promptFile, 'utf8');
