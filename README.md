@@ -68,7 +68,9 @@ The configuration file is optional. The tool reads `$SESSION_EXPLORER_CONFIG`, o
     "wikiDirectories": ["decisions", "playbooks"]
   },
   "memory": { "collections": ["agent-memory"] },
-  "commands": { "test": ["^make check\\b"] }
+  "commands": { "test": ["^make check\\b"] },
+  "suites": ["~/evals/my-app"],
+  "vars": { "REPO": "~/code/my-app", "PNPM_STORE": "~/code/my-app/.pnpm-store" }
 }
 ```
 
@@ -81,6 +83,8 @@ The configuration file is optional. The tool reads `$SESSION_EXPLORER_CONFIG`, o
 | `brain.wikiDirectories` | First directories of a qmd path given without its collection. |
 | `memory.collections` | qmd collections that hold agent memory. A read of `~/.claude/projects/*/memory/` always counts as memory. |
 | `commands.test`, `commands.types`, `commands.lint`, `commands.build` | Regular expressions that add to the default patterns of a command class. See [Behavior metrics](#behavior-metrics). |
+| `suites` | Folders that hold eval specs. Keep the specs of a private project there, outside this repository. |
+| `vars` | Values of the `${NAME}` variables of the eval specs. A leading `~` is your home folder. See [Variables](#variables). |
 
 Without a `brain` section, only an unscoped qmd search counts as a knowledge-base search.
 
@@ -107,6 +111,7 @@ One JSON file per eval. Paths in it resolve against the spec directory.
 | `name` | Slug, `[a-z0-9-]+`. |
 | `task.repo` | A git repository. Only committed content is cloned. |
 | `task.base` | A commit-ish. The runner records its SHA. Default `HEAD`. |
+| `task.summary` | Optional. One sentence that tells a reader what the task is. Not part of the cache key. |
 | `task.prompt` or `task.promptFile` | The prompt. Set exactly one. |
 | `task.timeoutSec` | Time limit of the agent. Default 900. |
 | `task.acceptance.command` | Required. It runs in the clone after the agent stops, with `EVAL_SPEC_DIR` set. Exit code 0 means passed. Keep the check script next to the spec, outside the clone. |
@@ -116,9 +121,21 @@ One JSON file per eval. Paths in it resolve against the spec directory.
 | `budget.perRunUsd`, `budget.perEvalUsd` | Both required. |
 | `budget.gradersUsd` | Optional. The budget of the command graders, apart from the budget of the agents. See [Grade the diffs](#grade-the-diffs). |
 | `runs` | Runs per configuration, 1 to 20. Default 3. |
-| `configs` | 1 to 8 configurations with unique names. |
+| `configs` | 1 to 8 configurations with unique names. Each one can have a `description`: one sentence for a reader. It is not part of the cache key. |
 | `graders` | Optional. The graders of every run of the eval. See [Grade the diffs](#grade-the-diffs). |
 | `commands` | Optional `{ test?, types?, lint?, build? }`, each an array of regular expressions. They add to the default patterns of the command classes, and to the patterns of the configuration file. See [Behavior metrics](#behavior-metrics). They are not part of the cache key. |
+
+### Variables
+
+A spec can name a value that changes from one machine to another as `${NAME}`: the path of a repository, of a package store. The runner replaces each `${NAME}` in every string of the spec before it reads the spec.
+
+- `NAME` is uppercase: `[A-Z_][A-Z0-9_]*`. The value comes from `vars` of the configuration file, else from the environment.
+- `${EVAL_RUNNER}` is the absolute path of the `eval-runner/` folder, on every machine. Use it to point to a ready-made grader.
+- The other `${EVAL_*}` names stay as they are: the runner sets them when a command runs (`$EVAL_SPEC_DIR`, `$EVAL_DIFF`). So do the lowercase placeholders of a service (`${host}`, `${port}`) and `$NAME` without braces.
+- A value is not expanded again: a value that holds `${OTHER}` stays as it is.
+- A name with no value stops the run with exit code 2, and the message names the variable and the spec file.
+
+`eval-runner/examples/suite/` holds a spec written this way: it runs on any clone of this repository.
 
 ### Cache
 
@@ -241,6 +258,22 @@ The command prints one JSON object on stdout: `{ "findings": [{ "severity": "...
 **Cache.** An `ok` command grade goes to `eval-runner/out/cache/grades/`, except a grade with a sample that the budget stopped. A later pass reuses the whole grade when the diff, the grader, the base commit and the spec folder are the same (and the config, for a grader that is not blind). `samples` and `merge` are part of the grader, but with one sample they do not count: the grade of a grader without them stays valid. A reused grade has `cached: true` and costs nothing. The script of the command does not count: after you change it, pass `--force`.
 
 Each grade has `status` (`ok`, `error`, `timeout`, `budget` or `skipped`), `findings`, and when known `id`, `flagged`, `samples`, `costUsd`, `durationMs`, `note` and `cached`. Every `ok` grade has `flagged`: with one sample, or for a pattern grader, it is `true` when the grade has one finding or more. Per config, `eval.json` adds `grades.<name>`: `graded` (the runs with an `ok` grade), `withFindings` (the flagged runs among them), `findings` and `bySeverity` (over the findings of all samples). With `majority`, a run can have findings and no flag, so the summary can say `0/1 runs with findings, 1 finding`. A grade of an older version has no `flagged`: one finding or more counts it in `withFindings`. The "Comparaison" panel of the viewer shows one row per grader: the runs with findings out of the graded runs.
+
+### Ready-made graders
+
+`eval-runner/graders/` holds three command graders. Point a spec to them with `${EVAL_RUNNER}`, and set their options in the command:
+
+```json
+{ "name": "review", "kind": "command", "command": "REVIEW_SECTIONS='## Test rules' node \"${EVAL_RUNNER}/graders/review.mjs\"", "timeoutSec": 900, "blind": true, "description": "An opus review against the review rules." }
+```
+
+| Grader | What it does | Options (environment) |
+|---|---|---|
+| `review.mjs` | One read-only `claude -p` review of the diff against the review rules of the repository. It loads no setting, hook or MCP server of the clone, and it gets no shell. It prints the cost of the call. | `REVIEW_MODEL` (default `opus`). `REVIEW_RULES`: where the rules are, in words (default: the "Code Review Rules" section of the root `AGENTS.md`, or `CLAUDE.md`, and the `AGENTS.md` of each folder the diff touches). `REVIEW_SECTIONS`: a comma list of rule headings; each test the diff adds or changes is checked against each one. |
+| `review-codex.mjs` | The same review by Codex, in its read-only sandbox: a judge of another model family. Codex prints no cost, so the grade costs 0 in the budget. | `CODEX_MODEL`, `REVIEW_RULES`, `REVIEW_SECTIONS`. |
+| `mutation.mjs` | Stryker mutates the lines the agent added and runs only the tests the agent added or changed. Each mutant that survives, or that no test covers, is a finding. No model call. It needs a package that runs its tests with vitest and has a Stryker config. It runs the code and the tests of the agent on the host, with your environment, as the acceptance command does: see [Isolation](#isolation). | `MUTATION_PACKAGE` (default `.`), `MUTATION_SOURCE` (regex on the path in the package, default `^src/.*\.(ts|js|svelte)$`), `MUTATION_EXCLUDE`, `MUTATION_TEST` (default `\.(test|spec)\.[cm]?[jt]s$`), `MUTATION_STRYKER_CONFIG` (default `stryker.config.json`), `MUTATION_VITE_CONFIG` (default `vite.config.ts`), `MUTATION_TIMEOUT_SEC` (default 900). |
+
+A grader can have a `description`: one sentence for a reader. It is not part of the grade cache key.
 
 ### Measure a change to a CLAUDE.md, an AGENTS.md or a skill
 

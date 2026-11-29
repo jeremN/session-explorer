@@ -367,3 +367,21 @@ test('rejects an empty description', () => {
 	failure({ ...base(), configs: [{ name: 'baseline', description: '' }] }, 'spec.configs[0].description');
 	failure({ ...base(), task: { ...base().task, summary: '' } }, 'spec.task.summary');
 });
+
+test('the example suite loads without a config', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'spec-example-'));
+	writeFileSync(join(dir, 'config.json'), '{}');
+	const previous = process.env.SESSION_EXPLORER_CONFIG;
+	process.env.SESSION_EXPLORER_CONFIG = join(dir, 'config.json');
+	try {
+		const spec = loadSpec(join(import.meta.dirname, 'examples', 'suite', 'format-dollars.json'));
+		assert.equal(spec.task.repo, join(import.meta.dirname, '..'));
+		assert.ok(spec.task.summary);
+		assert.ok(spec.configs.every((config) => config.description));
+		assert.ok(spec.graders?.every((grader) => grader.description));
+	} finally {
+		if (previous === undefined) delete process.env.SESSION_EXPLORER_CONFIG;
+		else process.env.SESSION_EXPLORER_CONFIG = previous;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
