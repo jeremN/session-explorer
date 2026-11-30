@@ -99,7 +99,7 @@ With `task.container`, `run.ts` takes the diff, removes the clone of the agent a
 
 - A command grader with `container: true` gets a clone made the same way, with `container.setup`. A grader without it keeps `task.setup`.
 - It costs one more setup per run (about 40 s in the probe) and no model call.
-- The saved patch holds no binary content. When the rebuilt diff does not have the counts of the run, the acceptance is `infra: true` with a note. The run stays.
+- The saved patch holds no binary content. So the run writes a temporary patch with `--binary` for its check. A run with a binary file is judged as any other (decided on 2026-11-30: an infra result would hide a failure). When the rebuilt diff still does not have the counts of the run, the acceptance is `infra: true` with a note. The run stays.
 - Files that the agent made and git ignores do not reach the check. A check that needs generated files must make them itself.
 - A setup that fails is `infra: true`.
 - A package that the diff adds is not installed. The host check does not install it either, unless the package manager does. The check fails. The record then has the note "the diff changes <file>, and the check has no network", for `package.json` and the known lockfiles. The result stays a failure, not `infra`. *(My call: the note shows it, and the routing table stays simple.)*

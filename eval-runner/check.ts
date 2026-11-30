@@ -61,7 +61,7 @@ export type Rebuild = { task: Spec['task']; baseSha: string; specDir: string; se
 export async function rebuildForCheck(exec: Exec, { saved, ...rebuild }: Rebuild) {
 	const { task, dir, gitDir } = rebuild;
 	const { setupSha, fileMode } = await rebuildRun(exec, { ...rebuild, setupCommand: task.container?.setup });
-	// The saved patch has no binary content: a run whose diff counts differ is not the same change.
+	// The diff.patch of a run has no binary content: in a recheck, a run whose diff counts differ is not the same change.
 	const { patch: _patch, ...diff } = await collectDiff(exec, dir, setupSha, gitDir, fileMode);
 	if (diff.files !== saved.files || diff.added !== saved.added || diff.deleted !== saved.deleted) throw new Error(`the applied diff (${JSON.stringify(diff)}) is not the diff of the run (${JSON.stringify(saved)})`);
 	if (task.container) await refuseHardLinks(exec, dir);
@@ -73,13 +73,13 @@ export async function refuseHardLinks(exec: Exec, clone: string) {
 }
 
 // The check of a run with task.container. A clone that cannot be made is an infra failure: it says nothing about the agent.
-export async function containerCheck(exec: Exec, { runDir, where, ...rebuild }: Omit<Rebuild, 'patch' | 'dir' | 'gitDir'> & { runDir: string; where: CheckWhere }): Promise<Acceptance> {
+export async function containerCheck(exec: Exec, { runDir, where, ...rebuild }: Omit<Rebuild, 'dir' | 'gitDir'> & { runDir: string; where: CheckWhere }): Promise<Acceptance> {
 	const started = Date.now();
 	const dir = mkdtempSync(join(tmpdir(), 'eval-check-'));
 	const gitDir = mkdtempSync(join(tmpdir(), 'eval-check-git-'));
 	try {
 		try {
-			await rebuildForCheck(exec, { ...rebuild, patch: join(runDir, 'diff.patch'), dir, gitDir });
+			await rebuildForCheck(exec, { ...rebuild, dir, gitDir });
 		} catch (error) {
 			return { exitCode: null, passed: false, timedOut: false, durationMs: Date.now() - started, infra: true, note: (error as Error).message.slice(0, 300) };
 		}

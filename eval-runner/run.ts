@@ -27,7 +27,7 @@ import { gradeRuns } from './grade.ts';
 import { prepareMirror } from './mirror.ts';
 import { aggregate } from './stats.ts';
 import type { RunRecord, Status } from './stats.ts';
-import { changeNote, collectDiff, createWorkspace, removeWorkspace, resolveBase, sourceStatus, treeWarning } from './workspace.ts';
+import { changeNote, collectDiff, createWorkspace, removeWorkspace, resolveBase, sourceStatus, treeWarning, writeFullPatch } from './workspace.ts';
 
 const USAGE = `Usage: node eval-runner/run.ts <spec.json> [--dry-run] [--runs N] [--only <config>[,<config>]] [--keep] [--no-cache] [--no-grade] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]
 
@@ -149,6 +149,7 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 	// or a generated file.
 	let gitDir: string | undefined;
 	let home: string | undefined;
+	let patches: string | undefined;
 	let network: Network | undefined;
 	let proxyDied = false;
 	const services: Services = { env: {}, containers: [] };
@@ -248,12 +249,17 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 
 		// The diff is taken before the acceptance command, which can write files too.
 		const { patch, ...diff } = await collectDiff(exec, clone, setupSha, gitDir, fileMode);
+		// diff.patch holds no binary content. The check in a container makes the clone again, so it needs the whole change.
+		if (spec.task.container) {
+			patches = mkdtempSync(join(tmpdir(), 'eval-check-patch-'));
+			await writeFullPatch(exec, clone, setupSha, gitDir, join(patches, 'full.patch'), fileMode);
+		}
 		await removeWorkspace(gitDir);
 		writeFileSync(join(runDir, 'diff.patch'), patch);
 		record.diff = diff;
 
 		record.acceptance = spec.task.container
-			? await containerCheck(exec, { task: spec.task, baseSha, specDir: spec.dir, setup: setupFiles(planned.config), mirror, saved: diff, runDir, where: { imageId: imageId ?? '', name: checkName(evalId, planned.id), docker: options.docker } })
+			? await containerCheck(exec, { task: spec.task, baseSha, specDir: spec.dir, setup: setupFiles(planned.config), mirror, saved: diff, patch: join(patches!, 'full.patch'), runDir, where: { imageId: imageId ?? '', name: checkName(evalId, planned.id), docker: options.docker } })
 			: await runCheck(exec, spec.task, spec.dir, clone, runDir);
 	} catch (error) {
 		if (error instanceof Interrupted) {
@@ -273,6 +279,7 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		await stopServices(exec, services, options.docker);
 		if (network) await stopNetwork(exec, network, options.docker);
 		if (home) await removeWorkspace(home);
+		if (patches) await removeWorkspace(patches);
 		if (!options.keep) await removeWorkspace(clone);
 	}
 	return { record, failed, transient };
