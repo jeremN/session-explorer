@@ -385,3 +385,14 @@ test('the example suite loads without a config', () => {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test('passEnv: variable names on the acceptance command and on a command grader, kept only when set', () => {
+	const raw = base() as any;
+	const grader = { name: 'review', kind: 'command', command: 'true' };
+	assert.equal('passEnv' in validateSpec(raw, '/specs').task.acceptance, false);
+	const set = validateSpec({ ...raw, task: { ...raw.task, acceptance: { ...raw.task.acceptance, passEnv: ['JAVA_OPTS'] } }, graders: [{ ...grader, passEnv: ['API_KEY'] }] }, '/specs');
+	assert.deepEqual(set.task.acceptance.passEnv, ['JAVA_OPTS']);
+	assert.deepEqual((set.graders![0] as any).passEnv, ['API_KEY']);
+	failure({ ...raw, task: { ...raw.task, acceptance: { ...raw.task.acceptance, passEnv: ['A-B'] } } }, 'spec.task.acceptance.passEnv');
+	failure({ ...raw, graders: [{ ...grader, passEnv: ['1A'] }] }, 'spec.graders[0].passEnv');
+});

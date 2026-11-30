@@ -1,10 +1,22 @@
 // One way to run a process. Modules take an `Exec`, so a test can check the argv without a process.
 import { spawn } from 'node:child_process';
 
-export type ExecOptions = { cwd?: string; input?: string; env?: Record<string, string | undefined>; timeoutMs?: number; killGraceMs?: number; signal?: AbortSignal };
+// `cleanEnv`: the process gets HOST_ENV and the variables that `passEnv` names, and not the whole environment of the host.
+export type ExecOptions = { cwd?: string; input?: string; env?: Record<string, string | undefined>; timeoutMs?: number; killGraceMs?: number; signal?: AbortSignal; cleanEnv?: boolean; passEnv?: string[] };
 // `aborted`: the signal of the options stopped the process, or was already aborted so that no process started.
 export type ExecResult = { code: number | null; stdout: string; stderr: string; timedOut: boolean; aborted?: boolean };
 export type Exec = (command: string, args: string[], options?: ExecOptions) => Promise<ExecResult>;
+
+// What code from an agent diff gets from the host: the basics, where the toolchains are, and the address of Docker. No
+// name here holds a secret, and none makes a process load code.
+export const HOST_ENV: readonly string[] = [
+	...['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'TERM', 'CI'],
+	...['NVM_DIR', 'PNPM_HOME', 'VOLTA_HOME', 'ASDF_DATA_DIR', 'MISE_DATA_DIR', 'COREPACK_HOME', 'JAVA_HOME'],
+	...['DOCKER_HOST', 'DOCKER_CONTEXT']
+];
+export function cleanEnvOf(passEnv: readonly string[] = [], env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+	return Object.fromEntries([...HOST_ENV, ...passEnv].flatMap((name) => (env[name] === undefined ? [] : [[name, env[name]]])));
+}
 
 const KILL_GRACE_MS = 10_000;
 // After the SIGKILL, the wait for the process group and for the pipes stops at this limit.
@@ -40,10 +52,10 @@ function groupAlive(pid: number) {
 
 // No shell: the command and its arguments stay separate. The child leads its own process group,
 // so a timeout reaches the processes that it started too.
-export const realExec: Exec = (command, args, { cwd, input, env, timeoutMs, killGraceMs = KILL_GRACE_MS, signal: abortSignal } = {}) =>
+export const realExec: Exec = (command, args, { cwd, input, env, timeoutMs, killGraceMs = KILL_GRACE_MS, signal: abortSignal, cleanEnv, passEnv } = {}) =>
 	new Promise((resolve) => {
 		if (abortSignal?.aborted) return resolve({ code: null, stdout: '', stderr: 'eval-runner: aborted before the start', timedOut: false, aborted: true });
-		const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+		const child = spawn(command, args, { cwd, env: { ...(cleanEnv ? cleanEnvOf(passEnv) : process.env), ...env }, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
 		if (child.pid !== undefined) liveGroups.add(child.pid);
 		let stdout = '';
 		let stderr = '';

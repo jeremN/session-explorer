@@ -84,3 +84,7 @@ test('readCache returns the finished runs of a key, newest last; error and skipp
 test('a summary or a description does not change the cache key', () => {
 	assert.equal(key({ task: { summary: 'Add a formatter.' }, config: { description: 'Claude Code as installed.' } }), key());
 });
+
+test('golden: a spec without the newer fields keeps its key', () => {
+	assert.equal(key(), '8468b5d0c63cf7294618694d7f203ce8b74135dd1d2d6a6646f656d28d72e0f0');
+});

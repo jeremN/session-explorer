@@ -189,7 +189,7 @@ type SampleResult = { status: 'ok' | 'error' | 'timeout'; findings: Finding[]; c
 
 async function runSample(exec: Exec, grader: CommandGrader, cwd: string, env: Record<string, string>): Promise<SampleResult> {
 	const started = Date.now();
-	const done = await exec('sh', ['-c', grader.command], { cwd, env, timeoutMs: grader.timeoutSec * 1000 });
+	const done = await exec('sh', ['-c', grader.command], { cwd, env, cleanEnv: true, passEnv: grader.passEnv, timeoutMs: grader.timeoutSec * 1000 });
 	const durationMs = Date.now() - started;
 	const log = done.stdout + (done.stderr ? `\n[stderr]\n${done.stderr}` : '');
 	if (done.timedOut) return { status: 'timeout', findings: [], durationMs, note: `no result after ${grader.timeoutSec} s`, log };

@@ -247,7 +247,7 @@ test('a grade is reused from the cache at no cost, and --force runs the grader a
 });
 
 test('a grade saved by another process while this one runs stays in eval.json', async () => {
-	const { evalDir } = await fixture('rival', [review('rival')]);
+	const { evalDir } = await fixture('rival', [review('rival', { passEnv: ['FAKE_EVAL_JSON'] })]);
 	process.env.FAKE_EVAL_JSON = join(evalDir, 'eval.json');
 	try {
 		await quiet(() => main([evalDir, '--runs', 'zebra-config-1']));
@@ -470,4 +470,25 @@ test('a description does not change the grade key', () => {
 	const grader = { name: 'review', kind: 'command' as const, command: 'true', timeoutSec: 60, blind: false };
 	const config = { name: 'baseline', model: 'sonnet' };
 	assert.equal(gradeKey(target, { ...grader, description: 'An opus review.' }, 'diff', { ...config, description: 'As installed.' }), gradeKey(target, grader, 'diff', config));
+});
+
+test('golden: a grader without the newer fields keeps its key', () => {
+	const target = { baseSha: 'abc', spec: { dir: '/specs' } } as Parameters<typeof gradeKey>[0];
+	assert.equal(gradeKey(target, { name: 'review', kind: 'command', command: 'true', timeoutSec: 60, blind: false }, 'diff', { name: 'baseline', model: 'sonnet' }), 'bfcedccbbd949ebd89ba6b3840bec00c3723f3f4b771f781d0baf85fa584befb');
+});
+
+test('a command grader does not see a host variable, unless passEnv names it', async () => {
+	const command = `printf '{"findings":[{"severity":"minor","summary":"[%s]"}]}' "$EVAL_CANARY_HOST"`;
+	const grader = (name: string, extra = {}) => ({ name, kind: 'command', command, timeoutSec: 60, blind: true, ...extra });
+	const { evalDir } = await fixture('clean-env', [grader('closed'), grader('open', { passEnv: ['EVAL_CANARY_HOST', 'EVAL_NOT_SET'] })]);
+	process.env.EVAL_CANARY_HOST = 'secret';
+	try {
+		const { code, lines } = await quiet(() => main([evalDir]));
+		assert.equal(code, 0, lines.join('\n'));
+	} finally {
+		delete process.env.EVAL_CANARY_HOST;
+	}
+	const { grades } = saved(evalDir).runs[0];
+	assert.equal(grades.closed.findings[0].summary, '[]');
+	assert.equal(grades.open.findings[0].summary, '[secret]');
 });

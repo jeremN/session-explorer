@@ -76,7 +76,7 @@ export type Spec = {
 	dir: string;
 	// category: the kind of task, for the routing table (matrix.ts). Not part of the cache key.
 	// summary: one sentence for a reader of the results. Not part of the cache key.
-	task: { repo: string; base: string; category?: string; summary?: string; prompt?: string; promptFile?: string; timeoutSec: number; setup?: { command: string; timeoutSec: number }; acceptance: { command: string; timeoutSec: number; infraExitCode?: number }; hiddenTests?: { commit: string; paths: string[] }; services?: Service[]; mirror?: false };
+	task: { repo: string; base: string; category?: string; summary?: string; prompt?: string; promptFile?: string; timeoutSec: number; setup?: { command: string; timeoutSec: number }; acceptance: { command: string; timeoutSec: number; infraExitCode?: number; passEnv?: string[] }; hiddenTests?: { commit: string; paths: string[] }; services?: Service[]; mirror?: false };
 	// gradersUsd: the budget of the command graders, apart from the budget of the agents.
 	budget: { perRunUsd: number; perEvalUsd: number; gradersUsd?: number };
 	runs: number;
@@ -90,7 +90,7 @@ export type Spec = {
 // as JSON. Blind, it never sees the config name or the run id. A pattern grader reads the added lines of diff.patch.
 // `samples`: how many times the command runs per diff, default 1. `merge`: how the samples give one verdict, default majority.
 // Both are absent when the spec does not set them, so an older eval.json has the same graders.
-export type CommandGrader = { name: string; description?: string; kind: 'command'; command: string; timeoutSec: number; blind: boolean; samples?: number; merge?: GraderMerge };
+export type CommandGrader = { name: string; description?: string; kind: 'command'; command: string; timeoutSec: number; blind: boolean; samples?: number; merge?: GraderMerge; passEnv?: string[] };
 export type GraderMerge = 'majority' | 'union';
 export type PatternRule = { name: string; pattern: string; paths?: string; severity: string };
 export type RequiredPath = { name: string; paths: string; severity: string };
@@ -185,6 +185,13 @@ function infraExitCodeOf(value: unknown): { infraExitCode?: number } {
 	return { infraExitCode: value as number };
 }
 
+// Names of host variables that the command gets besides HOST_ENV (exec.ts). Kept only when set: an older spec keeps its keys.
+function passEnvOf(value: unknown, field: string): { passEnv?: string[] } {
+	const names = optional(value, field, strings);
+	for (const name of names ?? []) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) fail(field, `${name} is not a variable name`);
+	return names ? { passEnv: names } : {};
+}
+
 const SLUG = /^[a-z0-9-]+$/;
 
 function regex(value: unknown, field: string): string {
@@ -214,13 +221,13 @@ function gradersOf(value: unknown): Grader[] {
 		const kind = isObject(raw) ? raw.kind : undefined;
 		if (kind !== 'command' && kind !== 'pattern') return fail(`${at}.kind`, 'must be one of command, pattern');
 		if (kind === 'command') {
-			const grader = object(raw, at, ['name', 'description', 'kind', 'command', 'timeoutSec', 'blind', 'samples', 'merge']);
+			const grader = object(raw, at, ['name', 'description', 'kind', 'command', 'timeoutSec', 'blind', 'samples', 'merge', 'passEnv']);
 			const name = slugOf(grader.name, `${at}.name`, names);
 			if (grader.blind !== undefined && grader.blind !== null && typeof grader.blind !== 'boolean') fail(`${at}.blind`, 'required boolean');
 			const timeoutSec = optional(grader.timeoutSec, `${at}.timeoutSec`, (entry, field) => number(entry, field, 1)) ?? 1800;
 			const samples = optional(grader.samples, `${at}.samples`, (entry, field) => number(entry, field, 1, 5, true));
 			const merge = optional(grader.merge, `${at}.merge`, (entry, field) => (entry === 'majority' || entry === 'union' ? entry : fail(field, 'must be one of majority, union')));
-			return { name, ...descriptionOf(grader.description, `${at}.description`), kind, command: string(grader.command, `${at}.command`), timeoutSec, blind: grader.blind !== false, ...(samples === undefined ? {} : { samples }), ...(merge === undefined ? {} : { merge }) };
+			return { name, ...descriptionOf(grader.description, `${at}.description`), kind, command: string(grader.command, `${at}.command`), timeoutSec, blind: grader.blind !== false, ...(samples === undefined ? {} : { samples }), ...(merge === undefined ? {} : { merge }), ...passEnvOf(grader.passEnv, `${at}.passEnv`) };
 		}
 		const grader = object(raw, at, ['name', 'description', 'kind', 'rules', 'require']);
 		const name = slugOf(grader.name, `${at}.name`, names);
@@ -329,7 +336,7 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 	if ((prompt === undefined) === (promptFile === undefined)) fail('spec.task.prompt', 'set exactly one of prompt and promptFile');
 	const mirror = task.mirror ?? true;
 	if (typeof mirror !== 'boolean') fail('spec.task.mirror', 'true or false');
-	const acceptance = object(task.acceptance, 'spec.task.acceptance', ['command', 'timeoutSec', 'infraExitCode']);
+	const acceptance = object(task.acceptance, 'spec.task.acceptance', ['command', 'timeoutSec', 'infraExitCode', 'passEnv']);
 	let hiddenTests: { commit: string; paths: string[] } | undefined;
 	if (task.hiddenTests !== undefined && task.hiddenTests !== null) {
 		const hidden = object(task.hiddenTests, 'spec.task.hiddenTests', ['commit', 'paths']);
@@ -481,7 +488,8 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 			acceptance: {
 				command: string(acceptance.command, 'spec.task.acceptance.command'),
 				timeoutSec: optional(acceptance.timeoutSec, 'spec.task.acceptance.timeoutSec', (value, field) => number(value, field, 1)) ?? 300,
-				...infraExitCodeOf(acceptance.infraExitCode)
+				...infraExitCodeOf(acceptance.infraExitCode),
+				...passEnvOf(acceptance.passEnv, 'spec.task.acceptance.passEnv')
 			},
 			...(hiddenTests === undefined ? {} : { hiddenTests }),
 			...(task.services === undefined || task.services === null ? {} : { services: servicesOf(task.services) }),
