@@ -159,7 +159,8 @@ function checkCell(run) {
 	const before = run.rechecked?.previous;
 	const title = before ? 'avant : ' + (before.passed ? 'passe' : 'échec') + (before.tests ? ' ' + before.tests.passed + '/' + before.tests.total : '') : '';
 	const recheck = run.rechecked ? ' <small class="ev-range"' + (title ? ' title="' + esc(title) + '"' : '') + '>revérifié</small>' : '';
-	return verdict + tests + recheck;
+	const note = check.note ? ' <small class="ev-range" title="' + esc(check.note) + '">note</small>' : '';
+	return verdict + tests + recheck + note;
 }
 
 /** The share of the tests that passed, per configuration, from the runs that report a test count. */

@@ -539,7 +539,7 @@ export async function runEval(argv: string[], exec: Exec = realExec): Promise<{ 
 		}
 		spent += spentBy(record, spec.budget.perRunUsd);
 		runs.push(record);
-		console.log(`[${position + 1}/${planned.length}] ${run.id} ${record.status}, check ${record.acceptance?.passed ? 'passed' : 'failed'}, ${record.metrics?.cost ?? '?'} $, ${record.wallSec ?? '?'} s`);
+		console.log(`[${position + 1}/${planned.length}] ${run.id} ${record.status}, check ${record.acceptance?.passed ? 'passed' : 'failed'}${record.acceptance?.note ? ` (${record.acceptance.note})` : ''}, ${record.metrics?.cost ?? '?'} $, ${record.wallSec ?? '?'} s`);
 	}
 
 	// With no run, the grading window starts here.
