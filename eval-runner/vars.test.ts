@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { test } from 'node:test';
 
 import { SpecError } from './spec.ts';
-import { expandVars, specVars } from './vars.ts';
+import { expandVars, specVars, usedVars } from './vars.ts';
 
 test('expands a name in every string, nested in objects and arrays', () => {
 	assert.deepEqual(expandVars({ a: '${REPO}/x', b: ['${REPO}'], c: { d: 1 } }, { REPO: '/r' }, 'spec.json'), { a: '/r/x', b: ['/r'], c: { d: 1 } });
@@ -44,4 +44,8 @@ test('$${NAME} writes a literal ${NAME}', () => {
 
 test('a value of vars that is not a string is a spec error that names it', () => {
 	assert.throws(() => specVars({ vars: { PORT: 5432 } as unknown as Record<string, string> }), (error: unknown) => error instanceof SpecError && /vars\.PORT/.test(error.message));
+});
+
+test('usedVars keeps the names that the text uses, without a literal one and EVAL_RUNNER', () => {
+	assert.deepEqual(usedVars('${REPO} $${X} ${HOME} ${EVAL_RUNNER}', { REPO: '/r', X: 'x', OTHER: 'o', EVAL_RUNNER: '/e' }), { REPO: '/r' });
 });

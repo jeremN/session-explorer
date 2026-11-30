@@ -44,6 +44,7 @@
    ui.mjs adds the thumb and moves it. A group with no pressed button shows no thumb. */
 .seg{position:relative;display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:calc(var(--r-inset) + 3px);background:var(--inset)}
 .seg>button{position:relative;z-index:1;min-height:28px;min-width:28px;padding:0 10px;border:0;border-radius:var(--r-inset);background:none;color:var(--ink2);font:500 12px var(--font-mono);cursor:pointer;transition:color .15s}
+.seg[hidden]{display:none}
 .seg>button:hover{color:var(--ink)}
 .seg>button[aria-pressed="true"]{color:var(--ink)}
 .seg>button:focus-visible{outline:2px solid var(--ink);outline-offset:1px}

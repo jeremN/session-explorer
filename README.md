@@ -550,7 +550,7 @@ pnpm eval:campaign campaign.json --resume eval-runner/out/campaigns/<id>   # run
 pnpm eval:campaign-report <evalDir>... --reference bare   # the report of finished evals, no run
 ```
 
-Options: `[--dry-run] [--no-grade] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]`. Exit codes: 0 done, 1 a run failed to start or an I/O error, 2 invalid file or arguments, 130 stopped by Ctrl-C.
+Options: `[--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]`. Exit codes: 0 done, 1 a run failed to start or an I/O error, 2 invalid file or arguments, 130 stopped by Ctrl-C.
 
 #### Campaign file
 
@@ -567,6 +567,7 @@ One JSON file. Paths in `specs` resolve against the folder of the campaign file.
 | `concurrency` | Runs at the same time, 1 to 16. Default 1. |
 | `budget` | `{ usd, gradersUsd? }`. `usd` is the budget of all the agent runs of all the specs. `gradersUsd` is the budget of all the command graders. |
 | `retries` | Retries of a transient failure, 0 to 5. Default 0. |
+| `graders` | Optional grader names. Only these graders of each spec run, and `[]` runs none. A name that no spec has is an error. Default: every grader. |
 
 ```json
 {
@@ -612,7 +613,9 @@ A run that fails for a transient reason runs again, up to `retries` times, after
 - Ctrl-C (SIGINT or SIGTERM) stops the campaign. Queued runs never start. Running agents get SIGTERM, then SIGKILL after 10 s, on their whole process group. These runs get the status `interrupted` and do not count in `n`. The runner writes `campaign.json` and exits with 130. It skips the graders.
 - A run that is in its acceptance check finishes the check first.
 - A second Ctrl-C kills every agent group and exits at once. A container of a killed agent can stay: `docker ps` shows it, and its name starts with `eval-`.
-- `--resume <campaignDir>` runs only the runs that are missing or `interrupted`. It keeps the finished runs, the SHA of each base commit and the spend. The campaign file is optional on a resume: without it, the runner reads the file that `campaign.json` holds. A run that stopped on the budget stays stopped. To run more, start a new campaign.
+- A file named `stop` in the folder of the campaign ends it after the running runs. Nothing is killed, the graders run, the status is `interrupted` and the exit code is 130.
+- `--id <id>` (`YYYYMMDD-HHMMSS-<name>`) sets the id, so a caller knows the folder before the start. `--dry-run --json` prints one line, `{ id, runs, maxUsd, gradersUsd }`. `gradersUsd` is `null` when a command grader has no cap.
+- `--resume <campaignDir>` runs only the runs that are missing or `interrupted`. It keeps the finished runs, the SHA of each base commit and the spend. The campaign file is optional on a resume: without it, the runner reads the file that `campaign.json` holds. A run that stopped on the budget stays stopped. To run more, start a new campaign. A resume is refused when a variable of the config that the specs name has another value than at the start.
 
 #### The report
 
@@ -637,6 +640,21 @@ Details:
 - The bootstrap interval always holds the point estimate. With a few runs the percentiles can miss it, and the report then widens the interval to it.
 - The Fisher test of a pooled cell ignores the specs. If the specs differ much in difficulty and the counts per spec are unbalanced, trust the stratified interval more than the pooled p-value.
 - The power uses the observed rates. They are noisy with a few runs: read it as an order of magnitude.
+
+#### Launch from the viewer
+
+`build.ts --serve` has a page to start a campaign: "Évaluations", then "Lancer". Set `suites` in the [configuration](#configuration) first.
+
+1. Choose a suite, the tasks, two configs or more, the reference, the runs and the graders. The page shows the likely spend and time, from your earlier runs.
+2. Click "Lancer". The page shows the maximum spend that the runner computes. No agent has started yet.
+3. Click "Lancer la campagne". **This starts agents and costs money.**
+4. Follow the campaign in "En cours". "Arrêter après le run en cours" keeps the results and runs the graders. "Arrêter maintenant" kills the runs and loses their spend. "Reprendre" runs what is left.
+
+- The tasks of a suite are the `*.json` specs directly in its folder. Two specs with one name are variants: the file `<name>.json` is the task, or else the first file. The page lists the other files with their reason.
+- One campaign runs at a time. It outlives the page. Ctrl-C, SIGTERM or the end of the terminal stops the server, and the campaign ends after its current run. After a crash or a kill of the server, the campaign goes on: start the server again to follow it.
+- The files of the launcher are in `eval-runner/out/campaigns/launcher/`: the campaign file, the output (`.log`) and the process id (`.pid`).
+- The routes `/api/*` need a token that only the served page holds. A `POST` also needs the `Origin` of the server and the type `application/json`. The server listens on `127.0.0.1` only.
+- The launcher uses `ps`, so it needs macOS or Linux.
 
 ### Budget
 

@@ -169,3 +169,11 @@ test('a diff with binary and Latin-1 files is checked: a pass passes, and a fail
 	assert.match(readFileSync(join(passed.dir!, 'runs', 'baseline-1', 'diff.patch'), 'utf8'), /Binary files .*added\.bin differ/);
 	assert.deepEqual(readdirSync(tmp).filter((name) => name.startsWith('eval-check-')), []);
 });
+
+test('a note holds no control character, and is short', async () => {
+	const { run } = await runSpec('control', {}, { container: { image: 'app:1', setup: { command: `printf '\\033[31mred\\r\\nend' >&2; exit 3` } } });
+	assert.match(run.acceptance.note, /setup failed.*red end/);
+	assert.doesNotMatch(run.acceptance.note, /[\u0000-\u001f\u007f-\u009f]/);
+	assert.ok(run.acceptance.note.length <= 300);
+	assert.equal(changedManifest('diff --git a/x b/x\r/package.json\n'), undefined);
+});

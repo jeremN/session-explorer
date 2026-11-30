@@ -21,10 +21,16 @@ export type CheckWhere = { imageId: string; name: string; docker?: string };
 
 export const checkName = (evalId: string, runId: string) => containerName(evalId, `${runId}-check-${randomBytes(3).toString('hex')}`);
 
+// A note goes to the terminal and to the viewer, and it can quote a path of the diff or the output of a command.
+const plain = (note: string) => note.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').slice(0, 300);
+
 const MANIFESTS = /(?:^|\/)(?:package\.json|pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lock)$/;
 // The first package manifest or lockfile that the patch changes.
 export function changedManifest(patch: string): string | undefined {
-	for (const match of patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gm)) if (MANIFESTS.test(match[1])) return match[1];
+	for (const line of patch.split('\n')) {
+		const path = /^diff --git a\/[^\u0000-\u001f]+ b\/([^\u0000-\u001f]+)$/.exec(line)?.[1];
+		if (path && MANIFESTS.test(path)) return path;
+	}
 	return undefined;
 }
 
@@ -45,7 +51,7 @@ export async function runCheck(exec: Exec, task: Spec['task'], specDir: string, 
 	writeFileSync(join(runDir, 'acceptance.log'), (check.stdout + check.stderr).slice(-64 * 1024));
 	const tests = countTests(check.stdout + check.stderr);
 	const durationMs = Date.now() - started;
-	if (check.infra) return { exitCode: null, passed: false, timedOut: false, durationMs, infra: true, note: check.infra };
+	if (check.infra) return { exitCode: null, passed: false, timedOut: false, durationMs, infra: true, note: plain(check.infra) };
 	// The check itself failed (a database that did not start, a port in use): the run says nothing about the agent.
 	const infra = task.acceptance.infraExitCode !== undefined && check.code === task.acceptance.infraExitCode;
 	const passed = check.code === 0 && !check.timedOut;
@@ -53,7 +59,7 @@ export async function runCheck(exec: Exec, task: Spec['task'], specDir: string, 
 	// A wrong image fails like a wrong change: the package manager does not start, and no test runs.
 	const untested = task.container && !passed && !infra && !check.timedOut && !check.note && !tests ? 'no test was counted: the image or the setup can be wrong, see acceptance.log' : undefined;
 	const notes = [check.note, untested, manifest && `the diff changes ${manifest}, and the check has no network`].filter(Boolean);
-	return { exitCode: check.code, passed, timedOut: check.timedOut, durationMs, ...(tests ? { tests } : {}), ...(infra ? { infra } : {}), ...(notes.length ? { note: notes.join('; ') } : {}) };
+	return { exitCode: check.code, passed, timedOut: check.timedOut, durationMs, ...(tests ? { tests } : {}), ...(infra ? { infra } : {}), ...(notes.length ? { note: plain(notes.join('; ')) } : {}) };
 }
 
 export type Rebuild = { task: Spec['task']; baseSha: string; specDir: string; setup: Setup; patch: string; dir: string; gitDir: string; mirror?: string; saved: { files: number; added: number; deleted: number } };
@@ -83,7 +89,7 @@ export async function containerCheck(exec: Exec, { runDir, where, ...rebuild }: 
 		try {
 			await rebuildForCheck(exec, { ...rebuild, dir, gitDir });
 		} catch (error) {
-			return { exitCode: null, passed: false, timedOut: false, durationMs: Date.now() - started, infra: true, note: (error as Error).message.slice(0, 300) };
+			return { exitCode: null, passed: false, timedOut: false, durationMs: Date.now() - started, infra: true, note: plain((error as Error).message) };
 		}
 		return await runCheck(exec, rebuild.task, rebuild.specDir, dir, runDir, where);
 	} finally {

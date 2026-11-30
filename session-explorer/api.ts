@@ -1,0 +1,96 @@
+// The /api/* routes of the viewer server. They start agents and show local paths, so each request passes one check first.
+import { timingSafeEqual } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+import { LaunchError } from './launcher.ts';
+import type { Launcher, Suite } from './launcher.ts';
+
+const MAX_BODY = 64 * 1024;
+
+class HttpError extends Error {
+	status: number;
+	constructor(status: number, message: string) {
+		super(message);
+		this.status = status;
+	}
+}
+
+// A web page can point its own domain at 127.0.0.1 (DNS rebinding). The Host header then names that domain.
+export function allowedHost(host: string | undefined, port: number) {
+	return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+}
+
+// The page carries the token of this server. Another site cannot read the page, so it cannot know the token.
+export function withToken(html: string, token: string): string {
+	return html.replace('</head>', () => `<meta name="launch-token" content="${token}"></head>`);
+}
+
+function sameToken(given: string | string[] | undefined, token: string): boolean {
+	if (typeof given !== 'string') return false;
+	const [a, b] = [Buffer.from(given), Buffer.from(token)];
+	return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function allowed(request: IncomingMessage, token: string, port: number): boolean {
+	const { host, origin } = request.headers;
+	if (!allowedHost(host, port) || !sameToken(request.headers['x-launch-token'], token)) return false;
+	if (request.method === 'GET') return true;
+	// A form or a simple request of another site cannot have this type without a preflight, which this server never answers.
+	const type = request.headers['content-type']?.split(';')[0].trim().toLowerCase();
+	return (origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`) && type === 'application/json';
+}
+
+async function readBody(request: IncomingMessage): Promise<unknown> {
+	const parts: Buffer[] = [];
+	let size = 0;
+	for await (const part of request) {
+		size += (part as Buffer).length;
+		if (size > MAX_BODY) throw new HttpError(413, 'requête trop longue');
+		parts.push(part as Buffer);
+	}
+	try {
+		return JSON.parse(Buffer.concat(parts).toString('utf8'));
+	} catch {
+		throw new HttpError(400, 'JSON attendu');
+	}
+}
+
+type Context = { launcher: Launcher; suites: () => Suite[]; token: string; port: number };
+type Route = { method: string; run: (body: unknown, context: Context) => unknown };
+const ROUTES: Record<string, Route> = {
+	'/api/suites': { method: 'GET', run: (_body, { suites }) => suites() },
+	'/api/campaigns/current': { method: 'GET', run: (_body, { launcher }) => launcher.current() },
+	'/api/campaigns/plan': { method: 'POST', run: (body, { launcher }) => launcher.plan(body) },
+	'/api/campaigns': { method: 'POST', run: (body, { launcher }) => launcher.start(body) },
+	'/api/campaigns/current/stop': {
+		method: 'POST',
+		run: (body, { launcher }) => {
+			const now = (body as { now?: unknown } | null)?.now;
+			if (typeof now !== 'boolean') throw new HttpError(400, 'now : booléen attendu');
+			launcher.stop(now);
+			return {};
+		}
+	}
+};
+
+// False when the path is not one of the API.
+export async function handleApi(request: IncomingMessage, response: ServerResponse, context: Context): Promise<boolean> {
+	const path = (request.url ?? '/').split('?')[0];
+	if (!path.startsWith('/api/')) return false;
+	const answer = (status: number, value: unknown) => {
+		// A body that was not read to its end: the connection cannot serve another request.
+		const close = request.complete ? {} : { connection: 'close' };
+		response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...close }).end(JSON.stringify(value));
+	};
+	try {
+		if (!allowed(request, context.token, context.port)) throw new HttpError(403, 'interdit');
+		const route = Object.hasOwn(ROUTES, path) ? ROUTES[path] : undefined;
+		if (!route) throw new HttpError(404, 'inconnu');
+		if (request.method !== route.method) throw new HttpError(405, 'méthode refusée');
+		const body = route.method === 'POST' ? await readBody(request) : undefined;
+		answer(200, await route.run(body, context));
+	} catch (error) {
+		answer(error instanceof HttpError || error instanceof LaunchError ? error.status : 500, { error: (error as Error).message });
+	}
+	return true;
+}

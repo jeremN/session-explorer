@@ -37,3 +37,10 @@ export function expandVars(raw: unknown, values: Record<string, string>, file: s
 	if (raw !== null && typeof raw === 'object') return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, expandVars(value, values, file, env)]));
 	return raw;
 }
+
+// The variables that the raw text of a spec names, with their values. EVAL_RUNNER is the folder of the runner: it is left out.
+export function usedVars(text: string, values: Record<string, string>): Record<string, string> {
+	const used: Record<string, string> = {};
+	for (const [whole, name] of text.matchAll(NAME)) if (!whole.startsWith('$$') && name !== 'EVAL_RUNNER' && values[name] !== undefined) used[name] = values[name];
+	return used;
+}
