@@ -3,9 +3,9 @@
 // review.mjs. Codex prints tokens and no cost, so costUsd is 0.
 // Env: EVAL_DIFF (set by eval-runner), CODEX_MODEL (optional), REVIEW_RULES, REVIEW_SECTIONS (as review.mjs).
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 import { buildPrompt, fail, parseFindings, promptOptions, spawnError } from './review-prompt.mjs';
 
@@ -13,10 +13,17 @@ if (!process.env.EVAL_DIFF) fail('EVAL_DIFF is not set: eval-runner sets it when
 const prompt = buildPrompt(readFileSync(process.env.EVAL_DIFF, 'utf8'), promptOptions(process.env));
 const dir = mkdtempSync(join(tmpdir(), 'review-codex-'));
 const last = join(dir, 'last.txt');
-const args = ['exec', '--sandbox', 'read-only', '--ephemeral', '--skip-git-repo-check', '--output-last-message', last];
+// The clone holds the agent's change, so it is untrusted. Codex gets a new CODEX_HOME with a link to the login: no user
+// config, no MCP server, and no trusted project, so the config of the clone is not loaded. No web search, and the
+// AGENTS.md of the clone are files to read, not instructions.
+const home = join(dir, 'home');
+mkdirSync(home);
+const auth = resolve(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json');
+if (existsSync(auth)) symlinkSync(auth, join(home, 'auth.json'));
+const args = ['exec', '--sandbox', 'read-only', '--ephemeral', '--ignore-rules', '--skip-git-repo-check', '-c', 'web_search="disabled"', '-c', 'project_doc_max_bytes=0', '--output-last-message', last];
 if (process.env.CODEX_MODEL) args.push('-m', process.env.CODEX_MODEL);
 args.push('-');
-const result = spawnSync('codex', args, { input: prompt, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+const result = spawnSync('codex', args, { env: { ...process.env, CODEX_HOME: home }, input: prompt, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 let text = '';
 try {
 	text = readFileSync(last, 'utf8');
