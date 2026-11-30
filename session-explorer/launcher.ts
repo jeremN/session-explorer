@@ -11,6 +11,7 @@ import { loadSpec } from '../eval-runner/spec.ts';
 import type { Spec } from '../eval-runner/spec.ts';
 import { median } from '../eval-runner/stats.ts';
 import type { RunRecord } from '../eval-runner/stats.ts';
+import { estimate as pageEstimate } from './viewer/launch.mjs';
 
 export type Task = {
 	name: string;
@@ -120,26 +121,12 @@ export function listSuites(config: Config, evalsDir: string): Suite[] {
 	});
 }
 
-// The likely spend and time of a campaign. The maximum comes from the runner (--dry-run --json).
-export function estimate(tasks: Task[], configs: string[], runs: number, graders: string[]): { runs: number; usd: number; sec?: number } {
-	let usd = 0;
-	let sec: number | undefined = 0;
-	const perTask = configs.length * runs;
-	for (const task of tasks) {
-		for (const name of configs) {
-			const config = task.configs.find((entry) => entry.name === name);
-			usd += runs * (config?.usd ?? task.perRunUsd);
-			sec = sec === undefined || config?.sec === undefined ? undefined : sec + runs * config.sec;
-		}
-		const grading = task.graders.filter((grader) => graders.includes(grader.name)).reduce((sum, grader) => sum + (grader.usd === undefined ? (task.gradersUsd ?? 0) : perTask * grader.usd), 0);
-		// The runner stops the graders of a task at their budget.
-		usd += Math.min(grading, task.gradersUsd ?? Infinity);
-	}
-	return { runs: tasks.length * perTask, usd: Math.round(usd * 100) / 100, ...(sec === undefined ? {} : { sec: Math.round(sec) }) };
-}
+// The likely spend and time of a campaign. The page computes it too, so the code is in the viewer.
+export const estimate: (tasks: Task[], configs: string[], runs: number, graders: string[]) => { runs: number; usd: number; sec?: number } = pageEstimate;
 
 export type Spawn = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
-export type Current = { running: boolean; id?: string; startedAt?: string; log: string[]; done: number; planned: number; spent: number; exitCode?: number; resumable: boolean; last?: string };
+// `stopping`: a stop was asked, and the current runs end.
+export type Current = { running: boolean; stopping?: true; id?: string; startedAt?: string; log: string[]; done: number; planned: number; spent: number; exitCode?: number; resumable: boolean; last?: string };
 export type Plan = { maxUsd: number; gradersUsd: number | null; runs: number };
 export type Launcher = { plan(body: unknown): Promise<Plan>; start(body: unknown): Promise<{ id: string }>; current(): Current; stop(now: boolean): void; close(): void };
 
@@ -365,6 +352,7 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 		const results = saved?.results ?? [];
 		return {
 			running: running !== undefined,
+			...(running && existsSync(join(campaigns, running.id, 'stop')) ? { stopping: true as const } : {}),
 			...(id === undefined ? {} : { id }),
 			...(running ? { startedAt: running.startedAt } : {}),
 			log: id === undefined ? [] : tail(path(id, 'log')),

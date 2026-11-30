@@ -135,8 +135,42 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 .find input,.find select{min-width:0;min-height:34px;background:var(--surface);color:var(--ink);border:0;border-radius:var(--r-inset);padding:0 8px;font:400 12px var(--font-ui)}
 .find input{flex:1}
 .find input:focus-visible,.find select:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+/* Lancer and En cours views */
+.la-form{display:flex;flex-direction:column;gap:0;padding:4px 14px 14px}
+.la-row{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 16px;margin:0;padding:12px 0;border:0;border-bottom:1px solid var(--grid);min-width:0}
+.la-row legend{float:left;padding:4px 0 0;font:500 11px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.la-body{min-width:0;grid-column:2;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.la-body>*{max-width:100%}
+.la-body select,.la-body input[type="number"]{min-height:34px;padding:0 8px;background:var(--inset);color:var(--ink);border:0;border-radius:var(--r-inset);font:400 13px var(--font-ui)}
+.la-body option{background:var(--surface);color:var(--ink)}
+.la-form input[type="checkbox"],.la-form input[type="radio"]{flex:none;width:16px;height:16px;margin:3px 0 0;accent-color:var(--s1)}
+.la-view :is(input,select,summary,pre,section,a):focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.la-choice{display:flex;gap:8px;padding:3px 0;cursor:pointer}
+.la-choice[data-off]{cursor:not-allowed;color:var(--muted)}
+.la-name{font:500 12.5px var(--font-mono)}
+.la-text{font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.la-choice[data-off] .la-text{color:var(--muted)}
+.la-taskrow{display:flex;gap:8px;width:100%;align-items:flex-start}
+.la-task{flex:1;min-width:0;padding:2px 0;background:none}
+.la-task summary{letter-spacing:0;overflow-wrap:anywhere;color:var(--ink)}
+.la-task summary .la-text{font-family:var(--font-ui);font-weight:400;margin-left:6px}
+.la-view h4{margin:12px 0 4px;font:500 10.5px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.la-pre{margin:0;max-height:320px;overflow:auto;padding:10px;background:var(--inset);border-radius:var(--r-inset);font:400 12px/1.5 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink2)}
+.la-log{max-height:min(60vh,520px);min-height:80px}
+.la-list{margin:4px 0 0;padding-left:18px;font:400 12px/1.6 var(--font-mono);color:var(--ink2);overflow-wrap:anywhere}
+.la-estimate{font:500 15px var(--font-mono);font-variant-numeric:tabular-nums}
+.la-actions{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:14px}
+.la-error{margin:12px 0 0;color:var(--crit-text);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.la-max{margin:6px 0 10px;font:500 40px/1.1 var(--font-mono);font-variant-numeric:tabular-nums}
+.la-max small{font-size:16px;color:var(--muted)}
+.la-head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:10px}
+.la-head h3{margin:0;text-transform:none;letter-spacing:0;overflow-wrap:anywhere}
+.la-link{color:var(--s1);font-size:13px}
+.la-run .stat{background:var(--inset)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+@media (max-width:640px){.la-row{grid-template-columns:minmax(0,1fr)}.la-body{grid-column:1}.la-max{font-size:32px}}
 /* Évaluations view */
-#viewEvals{display:flex;flex-direction:column;gap:16px}
+#viewEvals:not([hidden]){display:flex;flex-direction:column;gap:16px}
 .ev-body{display:flex;flex-direction:column;gap:16px}
 .ev-line{margin:0 0 10px;font:500 12px var(--font-mono);color:var(--ink2)}
 .ev-scroll{overflow-x:auto}
@@ -192,13 +226,23 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
       </div>
       <ol id="sessions" hidden></ol>
     </nav>
-    <div class="seg" role="group" aria-label="Vue">
+    <div class="seg" role="group" aria-label="Univers">
+      <button type="button" data-universe="observation" aria-pressed="true">Observation</button>
+      <button type="button" data-universe="evaluations" aria-pressed="false">Évaluations</button>
+    </div>
+    <div class="seg" role="group" aria-label="Vue" id="tabsObservation">
       <button type="button" data-view="session" aria-pressed="true">Sessions</button>
       <button type="button" data-view="waste" aria-pressed="false">Gaspillage</button>
-      <button type="button" data-view="evals" aria-pressed="false">Évaluations</button>
+    </div>
+    <div class="seg" role="group" aria-label="Vue" id="tabsEvaluations" hidden>
+      <button type="button" data-view="launch" aria-pressed="false">Lancer</button>
+      <button type="button" data-view="evals" aria-pressed="false">Résultats</button>
+      <button type="button" data-view="running" id="tabRunning" aria-pressed="false" hidden>En cours</button>
     </div>
     <span class="badge" id="badge"></span>
   </header>
+    <main id="viewLaunch" class="la-view" hidden></main>
+    <main id="viewRunning" class="la-view" hidden></main>
     <main id="viewEvals" hidden>
       <div class="find" id="evPick"><select id="evSel" aria-label="Choisir une évaluation"></select></div>
       <div id="evBody" class="ev-body"></div>
@@ -288,6 +332,7 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 <script type="module">
 import { adapt, esc } from './adapt.mjs';
 import { pill, stat, wireSeg } from './ui.mjs';
+import { mountLaunch } from './launch.mjs';
 import { editsPaths, evalPath, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderWatch } from './evals.mjs';
 document.querySelectorAll('.seg').forEach(wireSeg);
 const $=s=>document.querySelector(s);
@@ -940,14 +985,27 @@ $('#evSel').addEventListener('change',ev=>{
   history.pushState(null,'','#evals/'+EVAL_ID);
   loadEvals();
 });
+const LAUNCH=mountLaunch({
+  launchRoot:$('#viewLaunch'),runRoot:$('#viewRunning'),
+  onCurrent:visible=>{$('#tabRunning').hidden=!visible&&VIEW!=='running'},
+  onEnd:()=>{CAMPAIGNS=null;EVALS=null},
+  go:hash=>{location.hash=hash}
+});
+const UNIVERSE={session:'observation',waste:'observation',launch:'evaluations',evals:'evaluations',running:'evaluations'};
 async function showView(view){
   if(view===VIEW)return;
   VIEW=view;
-  $('#viewSession').hidden=view!=='session';$('#viewWaste').hidden=view!=='waste';$('#viewEvals').hidden=view!=='evals';
+  $('#viewSession').hidden=view!=='session';$('#viewWaste').hidden=view!=='waste';$('#viewEvals').hidden=view!=='evals';$('#viewLaunch').hidden=view!=='launch';$('#viewRunning').hidden=view!=='running';
+  const universe=UNIVERSE[view];
+  $('#tabsObservation').hidden=$('#picker').hidden=$('#badge').hidden=universe!=='observation';$('#tabsEvaluations').hidden=universe!=='evaluations';
+  if(view==='running')$('#tabRunning').hidden=false;
+  document.querySelectorAll('[data-universe]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.universe===universe)));
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
   if(view==='session')return;
   playing=false;
   if(view==='evals'){loadEvals();return}
+  if(view==='launch'){LAUNCH.showLaunch();return}
+  if(view==='running'){LAUNCH.showRun();return}
   if(WASTE)return;
   try{
     const r=await fetch('data/waste.json');
@@ -959,13 +1017,16 @@ async function showView(view){
   }
 }
 // The buttons write the address themselves: setting the same hash twice fires no hashchange.
-document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{
-  const view=b.dataset.view;
+document.querySelectorAll('[data-universe]').forEach(b=>b.addEventListener('click',()=>{
+  if(UNIVERSE[VIEW]!==b.dataset.universe)openView(b.dataset.universe==='observation'?'session':'launch');
+}));
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>openView(b.dataset.view)));
+function openView(view){
   if(view===VIEW)return;
-  const hash=view==='waste'?'#waste':view==='evals'?'#evals'+(EVAL_ID?'/'+EVAL_ID:''):S&&ROWS[sessIdx]?'#'+ROWS[sessIdx].id+'@'+i:'';
+  const hash=view==='waste'?'#waste':view==='launch'?'#launch':view==='running'?'#running':view==='evals'?'#evals'+(EVAL_ID?'/'+EVAL_ID:''):S&&ROWS[sessIdx]?'#'+ROWS[sessIdx].id+'@'+i:'';
   if(hash&&hash!==location.hash)history.pushState(null,'',hash);
   showView(view);
-}));
+}
 
 
 /* ---------- session switch + theme ---------- */
@@ -1013,19 +1074,22 @@ $('#picker').addEventListener('keydown',ev=>{
   if(next<0)$('#q').focus();else rows[Math.min(next,rows.length-1)].focus();
   ev.preventDefault();
 });
+// These views need no session.
+const EVAL_HASH=/^#(evals|launch$|running$)/;
 (async function boot(){
+  LAUNCH.refresh();
   try{
     const r=await fetch('data/index.json');
     if(!r.ok)throw new Error(r.status);
     INDEX=await r.json();
   }catch{
     $('#title').textContent='Index introuvable. Lancez : node build.ts --serve';
-    if(location.hash.startsWith('#evals'))openFromHash(true);
+    if(EVAL_HASH.test(location.hash))openFromHash(true);
     return;
   }
   $('#badge').textContent=INDEX.days+' j · généré le '+new Date(INDEX.generatedAt).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
   applyFilter();
-  if(!ROWS.length){$('#title').textContent='Aucune session dans la fenêtre.';if(location.hash.startsWith('#evals'))openFromHash(true);return}
+  if(!ROWS.length){$('#title').textContent='Aucune session dans la fenêtre.';if(EVAL_HASH.test(location.hash))openFromHash(true);return}
   openFromHash(true);
 })();
 function openFromHash(first){
@@ -1036,6 +1100,7 @@ function openFromHash(first){
     if(first&&ROWS.length)selectSession(0,0);
     return;
   }
+  if(id==='launch'||id==='running'){showView(id);if(first&&ROWS.length)selectSession(0,0);return}
   if(id==='waste'){showView('waste');if(first&&ROWS.length)selectSession(0,0);return}
   showView('session');
   const index=Math.trunc(+at)||0;

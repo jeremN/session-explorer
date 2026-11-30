@@ -195,6 +195,7 @@ test('start writes the campaign file, starts campaign.ts, and the state follows 
 	await assert.rejects(launcher.start(body()), (error: unknown) => status(409)(error) && (error as Error).message.includes(id));
 	launcher.stop(false);
 	assert.ok(existsSync(join(out, 'campaigns', id, 'stop')));
+	assert.equal(launcher.current().stopping, true);
 	await until(() => !launcher.current().running);
 	const ended = launcher.current();
 	assert.deepEqual([ended.exitCode, ended.resumable, ended.last], [130, true, id]);
