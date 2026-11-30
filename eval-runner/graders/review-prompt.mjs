@@ -29,7 +29,8 @@ export function buildPrompt(diff, { rules, sections = [] } = {}) {
 
 // The findings of the last {"findings" object of the answer. Throws when there is none.
 export function parseFindings(text) {
-	const start = text.lastIndexOf('{"findings"');
+	// A model can indent its JSON: spaces and line breaks are allowed after the brace.
+	const start = [...text.matchAll(/\{\s*"findings"/g)].at(-1)?.index ?? -1;
 	if (start < 0) throw new Error(`no findings object in the answer: ${text.slice(-300)}`);
 	return JSON.parse(text.slice(start, text.lastIndexOf('}') + 1)).findings;
 }

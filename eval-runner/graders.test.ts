@@ -36,6 +36,7 @@ test('buildPrompt lists each section to check', () => {
 
 test('parseFindings takes the last findings object', () => {
 	assert.deepEqual(parseFindings('x {"findings":[1]} y {"findings":[{"file":"a","line":1}]}'), [{ file: 'a', line: 1 }]);
+	assert.deepEqual(parseFindings('x\n{\n  "findings": [\n    { "file": "a", "line": 1 }\n  ]\n}\n'), [{ file: 'a', line: 1 }]);
 	assert.throws(() => parseFindings('no json here'), /no findings object in the answer/);
 });
 
