@@ -116,6 +116,8 @@ One JSON file per eval. Paths in it resolve against the spec directory.
 | `task.timeoutSec` | Time limit of the agent. Default 900. |
 | `task.acceptance.command` | Required. It runs in the clone after the agent stops, with `EVAL_SPEC_DIR` set. Exit code 0 means passed. Keep the check script next to the spec, outside the clone. |
 | `task.acceptance.timeoutSec` | Default 300. |
+| `task.acceptance.passEnv` | Optional names of host variables for the acceptance command. See [Environment of the checks](#environment-of-the-checks). |
+| `task.container` | Optional. The acceptance command runs in a container. See [Check container](#check-container). |
 | `task.mirror` | Optional. Set `false` to clone each run from `task.repo` itself, not from the mirror. See [Mirror](#mirror). |
 | `task.hiddenTests` | Optional `{ commit, paths }`. The runner copies these files from `commit` in `task.repo` into the clone after the agent stops and after the diff, then runs the acceptance command. Use it for a task mined from a past session: `commit` is the solution, `paths` are its tests. |
 | `budget.perRunUsd`, `budget.perEvalUsd` | Both required. |
@@ -151,7 +153,7 @@ A grade goes to `eval-runner/out/cache/grades/`. See [Grade the diffs](#grade-th
 
 - Each run gets a new clone at the base, the setup command, its `diff.patch`, the hidden tests and the acceptance command. The applied diff must have the counts of the run (`record.diff`), or the run is not rechecked. The saved patch holds no binary content.
 - The record keeps the acceptance it replaced in `rechecked.previous`. The first log stays as `acceptance.original.log`.
-- `--spec` takes the acceptance command, the hidden tests and the category of that spec. It must name the same task (same repo, base and prompt). The cached copies of the rechecked runs then go: they belong to the old cache key. Without `--spec`, the cached copies get the new acceptance.
+- `--spec` takes the acceptance command, `task.container`, the hidden tests and the category of that spec. It must name the same task (same repo, base and prompt). The cached copies of the rechecked runs then go: they belong to the old cache key. Without `--spec`, the cached copies get the new acceptance.
 
 `task.acceptance.infraExitCode` (2 to 255) names the exit code by which the acceptance command says that it failed before it judged the agent, for example a database that did not start. Such a run gets `acceptance.infra`, and the routing table leaves it out.
 
@@ -224,6 +226,8 @@ The acceptance check tells pass from fail. When every config passes, it does not
 | `blind` | A command grader: default `true`. See below. |
 | `samples` | A command grader: how many times the command runs per diff, an integer from 1 to 5. Default 1. See below. |
 | `merge` | A command grader: `majority` or `union`, how the samples give one verdict. Default `majority`. See below. |
+| `passEnv` | A command grader: names of host variables it gets. See [Environment of the checks](#environment-of-the-checks). |
+| `container` | A command grader: `true` runs it in the container of `task.container`. See [Check container](#check-container). |
 | `rules` | A pattern grader: `{ name, pattern, paths?, severity }`. `pattern` and `paths` are regular expressions. |
 | `require` | A pattern grader: `{ name, paths, severity }`. |
 
@@ -273,7 +277,7 @@ Each grade has `status` (`ok`, `error`, `timeout`, `budget` or `skipped`), `find
 |---|---|---|
 | `review.mjs` | One read-only `claude -p` review of the diff against the review rules of the repository. It loads no setting, hook or MCP server of the clone, and it gets no shell and no web tool. It prints the cost of the call. | `REVIEW_MODEL` (default `opus`). `REVIEW_RULES`: where the rules are, in words (default: the "Code Review Rules" section of the root `AGENTS.md`, or `CLAUDE.md`, and the `AGENTS.md` of each folder the diff touches). `REVIEW_SECTIONS`: a comma list of rule headings; each test the diff adds or changes is checked against each one. |
 | `review-codex.mjs` | The same review by Codex, in its read-only sandbox: a judge of another model family. It loads your login only: no user config, no MCP server, no project config, no web search. Codex prints no cost, so the grade costs 0 in the budget. | `CODEX_MODEL`, `REVIEW_RULES`, `REVIEW_SECTIONS`. |
-| `mutation.mjs` | Stryker mutates the lines the agent added and runs only the tests the agent added or changed. Each mutant that survives, or that no test covers, is a finding. Added source with no agent test gives one `no agent test` finding per file. No model call. It needs a package that runs its tests with vitest and has a Stryker config. It runs the code and the tests of the agent on the host, with your environment, as the acceptance command does: see [Isolation](#isolation). | `MUTATION_PACKAGE` (default `.`), `MUTATION_SOURCE` (regex on the path in the package, default `^src/.*\.(ts|js|svelte)$`), `MUTATION_EXCLUDE`, `MUTATION_TEST` (default `\.(test|spec)\.[cm]?[jt]s$`), `MUTATION_STRYKER_CONFIG` (default `stryker.config.json`), `MUTATION_VITE_CONFIG` (default `vite.config.ts`), `MUTATION_TIMEOUT_SEC` (default 900). |
+| `mutation.mjs` | Stryker mutates the lines the agent added and runs only the tests the agent added or changed. Each mutant that survives, or that no test covers, is a finding. Added source with no agent test gives one `no agent test` finding per file. No model call. It needs a package that runs its tests with vitest and has a Stryker config. It runs the code and the tests of the agent. Set `container: true` to keep that code away from your files: see [Check container](#check-container). | `MUTATION_PACKAGE` (default `.`), `MUTATION_SOURCE` (regex on the path in the package, default `^src/.*\.(ts|js|svelte)$`), `MUTATION_EXCLUDE`, `MUTATION_TEST` (default `\.(test|spec)\.[cm]?[jt]s$`), `MUTATION_STRYKER_CONFIG` (default `stryker.config.json`), `MUTATION_VITE_CONFIG` (default `vite.config.ts`), `MUTATION_TIMEOUT_SEC` (default 900). |
 
 A grader can have a `description`: one sentence for a reader. It is not part of the grade cache key.
 
@@ -432,9 +436,60 @@ Limits:
 - The gateway of the internal network is the Docker VM: from the agent container, a port that another container publishes (`docker run -p`) is reachable. Services of the Mac itself are not.
 - Claude Code does not run in the container: its login is in the macOS keychain. Use `sandbox: true` for Claude Code.
 - opencode keeps its valid key in its background service, and `auth.json` can hold an expired key (`401 This API key has expired` in the container). Export `OPENCODE_GO_API_KEY` or `OPENCODE_API_KEY` on the host (the first that is set wins): the container then gets an `opencode.json` that reads the key from this variable, the variable by name, and no `auth.json`.
-- The acceptance command still runs on the host, in the clone.
+- The acceptance command runs on the host, in the clone, unless the task has a [check container](#check-container).
 
 Gemini CLI is not supported: a personal Google account gets `IneligibleTierError` in headless mode, and it needs a paid API key.
+
+### Environment of the checks
+
+The acceptance command and the command graders run code that an agent wrote, or read it. They get a short list of host variables and not your whole environment:
+
+- `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TMPDIR`, `TERM`, `CI`;
+- the paths of the toolchains: `NVM_DIR`, `PNPM_HOME`, `VOLTA_HOME`, `ASDF_DATA_DIR`, `MISE_DATA_DIR`, `COREPACK_HOME`, `JAVA_HOME`;
+- the address of Docker: `DOCKER_HOST`, `DOCKER_CONTEXT`.
+
+`passEnv` names more variables. A grader that reads its login from a variable needs it, for example `"passEnv": ["ANTHROPIC_API_KEY"]` or `["CODEX_HOME"]`. A name that is not set is skipped. The setup command and the agents keep the whole environment.
+
+This protects variables only. Without a check container, the command still reads the files of your home folder. An older result that ran with the whole environment stays in the cache: the key never held the environment.
+
+### Check container
+
+```json
+"container": {
+	"image": "my-app-check:1",
+	"memory": "4g",
+	"cpus": 2,
+	"env": { "CI": "true", "pnpm_config_verify_deps_before_run": "false" },
+	"setup": { "command": "pnpm install --force --frozen-lockfile", "timeoutSec": 600 }
+}
+```
+
+With `task.container`, the acceptance command runs in a Docker container. A command grader with `container: true` does too. The other graders stay on the host.
+
+The container has:
+
+- no network, no capability, a read-only root, and the limits `memory` and `cpus`;
+- the clone at `/work`, and the spec folder at its own path, read-only. A grader also gets `eval-runner/graders/` and the copy of the diff, read-only;
+- `/tmp` and `HOME=/home/agent`, both empty;
+- the `EVAL_*` variables and `env`. No variable of the host: `passEnv` is an error here. `env` cannot set `PATH`, `HOME`, `EVAL_*` or `DOCKER_*`.
+
+Rules:
+
+- You build the image, with the Node and the package manager of the task repository. The runner never builds or pulls it. The runner stops before the first agent when the image is missing or Docker does not answer, also with `--dry-run`. It never falls back to the host.
+- The id of the image is part of the cache key. A rebuilt image gives new runs, and a campaign does not resume with another image.
+- The check uses a new clone: the base, the setup, the saved diff, the hidden tests. So the agent leaves nothing else for it, and a run costs one more setup. `setup` replaces `task.setup` for this clone. It runs on the host with the network, before the diff.
+- Files that git ignores and that the agent made do not reach the check.
+- `acceptance.infra` with a `note` means that the clone or the container could not be made: the setup failed, the saved diff does not give the same change (a binary file), a file is a hard link, or Docker refused. Such a run says nothing about the agent, and the routing table leaves it out.
+- A diff that adds a package fails its check, because the check has no network. The `note` names the manifest.
+- A spec folder that holds your home folder is an error. The container can read the other files of the spec folder.
+
+The setup must not hard link files of a package store into the clone: code in the container could change the store. The runner refuses such a clone. With pnpm, use `--package-import-method=clone-or-copy`.
+
+With pnpm on macOS, two things matter. The clone needs the Linux binaries: `pnpm install --force` installs the binaries of every platform. And `pnpm exec` can start an install, which hangs without a network: set `pnpm_config_verify_deps_before_run` to `false` in `env`, and in the setup command too.
+
+Check the boundary on your machine: `EVAL_DOCKER_TEST_IMAGE=<image> node --test eval-runner/check-container.docker.test.ts`.
+
+Limits: a Docker or kernel escape, and code that forges the result of its own check. The setup command, the Claude agent and the graders without `container` run on the host.
 
 ### Setup command
 
