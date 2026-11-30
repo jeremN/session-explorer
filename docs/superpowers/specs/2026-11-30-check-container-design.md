@@ -34,7 +34,9 @@ The owner asked for it: "faudra conteneuriser pour éviter le leak de secret". T
 
 One real task was checked by hand, with a saved agent diff, on OrbStack (linux/arm64):
 
-- The hidden tests pass in a container with `--network none`: 19 of 19, as on the host. Time: 13 s, against 7.6 s.
+- The hidden tests pass in a container with the exact command and flags of this design: 19 of 19, as on the host. A first run with the same limits took 13 s, against 7.6 s on the host.
+- The mutation grader gives the same five findings in the container as on the host. Stryker needs 226 s with 2 CPU, against about 80 s on the host, with no out-of-memory or pids error.
+- The host check with a minimal environment (`env -i` and the list of part 1) gives the same 19 of 19. One task only.
 - The image must have the Node and pnpm versions of the task repository. The agent image has other versions.
 - `pnpm exec` checks the installed packages and starts an install. Without a network it hangs. `pnpm_config_verify_deps_before_run=false` turns this off. The setup command needs it too: a `pnpm run` in it removed the Linux binaries.
 - A native module needs its Linux binary. `pnpm install --force` installed the binaries of every platform.
@@ -68,7 +70,7 @@ A grader that runs `claude` or `codex` finds its login through `HOME`. A login i
 }
 ```
 
-- `image` is required. The runner never pulls or builds it. When Docker does not answer or the image is missing, the runner stops before the first agent, with the name of the image. `recheck` and `grade` do the same before the first clone.
+- `image` is required. The runner never pulls or builds it. When Docker does not answer or the image is missing, the runner stops before the first agent, with the name of the image. A `--dry-run` with `task.container` does the same, because the cache key needs the image id. It never starts a container. `recheck` and `grade` do the same before the first clone.
 - `memory` defaults to `4g` and `cpus` to 2. `env` is literal text. It cannot set `PATH`, `HOME`, an `EVAL_*` name or a `DOCKER_*` name.
 - `setup` (`{ command, timeoutSec }`) replaces `task.setup` for the check. It is optional. It runs on the host, on the base commit, before the diff.
 - The cache key holds `task.container` and the id of the image (`docker image inspect --format {{.Id}}`). So a rebuilt image gives new runs. The grade key holds them too, for a grader with `container: true`.
@@ -95,6 +97,7 @@ The name of the container is `containerName(evalId, runId)` with the suffix `-ch
 
 With `task.container`, `run.ts` takes the diff, removes the clone of the agent as today, and calls `rebuildRun` for the check: a new clone at the base, the setup of the check on the host, the saved diff, then the hidden tests. `recheck` and `grade` already work this way. So the agent cannot leave a changed `node_modules` for the check.
 
+- A command grader with `container: true` gets a clone made the same way, with `container.setup`. A grader without it keeps `task.setup`.
 - It costs one more setup per run (about 40 s in the probe) and no model call.
 - The saved patch holds no binary content. When the rebuilt diff does not have the counts of the run, the acceptance is `infra: true` with a note. The run stays.
 - Files that the agent made and git ignores do not reach the check. A check that needs generated files must make them itself.
