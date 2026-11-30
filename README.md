@@ -129,11 +129,13 @@ One JSON file per eval. Paths in it resolve against the spec directory.
 
 A spec can name a value that changes from one machine to another as `${NAME}`: the path of a repository, of a package store. The runner replaces each `${NAME}` in every string of the spec before it reads the spec.
 
-- `NAME` is uppercase: `[A-Z_][A-Z0-9_]*`. The value comes from `vars` of the configuration file, else from the environment.
+- `NAME` is uppercase: `[A-Z_][A-Z0-9_]*`. The value comes from `vars` of the configuration file. A value must be a string.
+- A name of the environment that is not in `vars` stays as it is: it is shell text (`${PWD}`, `${HOME}`), and the shell expands it when the command runs. The runner never puts its own environment into a spec.
+- `$${NAME}` writes the text `${NAME}`, for a prompt that must show it.
 - `${EVAL_RUNNER}` is the absolute path of the `eval-runner/` folder, on every machine. Use it to point to a ready-made grader.
 - The other `${EVAL_*}` names stay as they are: the runner sets them when a command runs (`$EVAL_SPEC_DIR`, `$EVAL_DIFF`). So do the lowercase placeholders of a service (`${host}`, `${port}`) and `$NAME` without braces.
 - A value is not expanded again: a value that holds `${OTHER}` stays as it is.
-- A name with no value stops the run with exit code 2, and the message names the variable and the spec file.
+- Any other name stops the run with exit code 2, and the message names the variable and the spec file. A typo does not reach a run.
 
 `eval-runner/examples/suite/` holds a spec written this way: it runs on any clone of this repository.
 
@@ -269,9 +271,9 @@ Each grade has `status` (`ok`, `error`, `timeout`, `budget` or `skipped`), `find
 
 | Grader | What it does | Options (environment) |
 |---|---|---|
-| `review.mjs` | One read-only `claude -p` review of the diff against the review rules of the repository. It loads no setting, hook or MCP server of the clone, and it gets no shell. It prints the cost of the call. | `REVIEW_MODEL` (default `opus`). `REVIEW_RULES`: where the rules are, in words (default: the "Code Review Rules" section of the root `AGENTS.md`, or `CLAUDE.md`, and the `AGENTS.md` of each folder the diff touches). `REVIEW_SECTIONS`: a comma list of rule headings; each test the diff adds or changes is checked against each one. |
+| `review.mjs` | One read-only `claude -p` review of the diff against the review rules of the repository. It loads no setting, hook or MCP server of the clone, and it gets no shell and no web tool. It prints the cost of the call. | `REVIEW_MODEL` (default `opus`). `REVIEW_RULES`: where the rules are, in words (default: the "Code Review Rules" section of the root `AGENTS.md`, or `CLAUDE.md`, and the `AGENTS.md` of each folder the diff touches). `REVIEW_SECTIONS`: a comma list of rule headings; each test the diff adds or changes is checked against each one. |
 | `review-codex.mjs` | The same review by Codex, in its read-only sandbox: a judge of another model family. Codex prints no cost, so the grade costs 0 in the budget. | `CODEX_MODEL`, `REVIEW_RULES`, `REVIEW_SECTIONS`. |
-| `mutation.mjs` | Stryker mutates the lines the agent added and runs only the tests the agent added or changed. Each mutant that survives, or that no test covers, is a finding. No model call. It needs a package that runs its tests with vitest and has a Stryker config. It runs the code and the tests of the agent on the host, with your environment, as the acceptance command does: see [Isolation](#isolation). | `MUTATION_PACKAGE` (default `.`), `MUTATION_SOURCE` (regex on the path in the package, default `^src/.*\.(ts|js|svelte)$`), `MUTATION_EXCLUDE`, `MUTATION_TEST` (default `\.(test|spec)\.[cm]?[jt]s$`), `MUTATION_STRYKER_CONFIG` (default `stryker.config.json`), `MUTATION_VITE_CONFIG` (default `vite.config.ts`), `MUTATION_TIMEOUT_SEC` (default 900). |
+| `mutation.mjs` | Stryker mutates the lines the agent added and runs only the tests the agent added or changed. Each mutant that survives, or that no test covers, is a finding. Added source with no agent test gives one `no agent test` finding per file. No model call. It needs a package that runs its tests with vitest and has a Stryker config. It runs the code and the tests of the agent on the host, with your environment, as the acceptance command does: see [Isolation](#isolation). | `MUTATION_PACKAGE` (default `.`), `MUTATION_SOURCE` (regex on the path in the package, default `^src/.*\.(ts|js|svelte)$`), `MUTATION_EXCLUDE`, `MUTATION_TEST` (default `\.(test|spec)\.[cm]?[jt]s$`), `MUTATION_STRYKER_CONFIG` (default `stryker.config.json`), `MUTATION_VITE_CONFIG` (default `vite.config.ts`), `MUTATION_TIMEOUT_SEC` (default 900). |
 
 A grader can have a `description`: one sentence for a reader. It is not part of the grade cache key.
 

@@ -71,7 +71,7 @@ The work has three parts. Each part is one or more pull requests, in this order.
 - `suites`: folders. A suite is one folder. Each `*.json` file in it that loads as a spec is one task of the suite. Other JSON files are ignored. A leading `~` expands to the home folder.
 - `vars`: values for `${NAME}` in specs.
 
-**Spec variables.** `loadSpec` expands `${NAME}` in every string of the spec, before validation. The value comes from `vars` of the config, then from the environment. The runner defines `EVAL_RUNNER`: the absolute path of the `eval-runner` folder. A `${NAME}` with no value is an error that names the variable and the file. `$NAME` without braces is left as is: shell commands in specs use it (`$EVAL_SPEC_DIR`). The cache key uses the expanded spec, so two machines with different paths do not share a key by accident.
+**Spec variables.** `loadSpec` expands `${NAME}` in every string of the spec, before validation. The value comes from `vars` of the config only. A name of the environment stays as it is, because it is shell text (`${PWD}`), and `$${NAME}` writes the text `${NAME}`. *(Changed at build time, after the review.)* The runner defines `EVAL_RUNNER`: the absolute path of the `eval-runner` folder. A `${NAME}` with no value is an error that names the variable and the file. `$NAME` without braces is left as is: shell commands in specs use it (`$EVAL_SPEC_DIR`). The cache key uses the expanded spec, so two machines with different paths do not share a key by accident.
 
 **Descriptions.** Three new optional fields, plain text, one sentence each:
 

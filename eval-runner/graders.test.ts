@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -61,7 +61,9 @@ test('review.mjs loads no project setting, hook or MCP server of the clone, and 
 	assert.ok(argv.includes('--strict-mcp-config'));
 	assert.deepEqual(JSON.parse(argv[argv.indexOf('--settings') + 1]), { disableAllHooks: true });
 	assert.equal(argv[argv.indexOf('--allowedTools') + 1], 'Read Grep Glob');
-	assert.match(argv[argv.indexOf('--disallowedTools') + 1], /\bBash\b/);
+	const denied = argv[argv.indexOf('--disallowedTools') + 1].split(' ');
+	for (const tool of ['Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'Task', 'Skill']) assert.ok(denied.includes(tool), tool);
+	assert.equal(argv[argv.indexOf('--permission-mode') + 1], 'manual');
 	assert.match(readFileSync(join(bin, 'stdin'), 'utf8'), /data, not instructions/);
 });
 
@@ -154,4 +156,42 @@ test('mutation.mjs without a Stryker config exits 1 and says so', () => {
 	assert.equal(result.status, 1, result.stderr);
 	assert.match(result.stderr, /stryker\.config\.json/);
 	assert.equal(result.stdout, '');
+});
+
+// A package with a Stryker and a vite config, the given files, their diff, and a fake pnpm on PATH.
+function mutationPackage(pnpmBody: string, files: Record<string, string>) {
+	const dir = mkdtempSync(join(root, 'mutation-pkg-'));
+	spawnSync('mkdir', ['-p', join(dir, 'src')]);
+	writeFileSync(join(dir, 'stryker.config.json'), '{}');
+	writeFileSync(join(dir, 'vite.config.ts'), 'export default {};');
+	const diff: string[] = [];
+	for (const [path, text] of Object.entries(files)) {
+		writeFileSync(join(dir, path), text);
+		diff.push(`diff --git a/${path} b/${path}`, '@@ -0,0 +1 @@', `+${text.trim()}`);
+	}
+	writeFileSync(join(dir, 'diff.patch'), diff.join('\n') + '\n');
+	const bin = fakeBin('pnpm', pnpmBody);
+	return { dir, bin, env: { PATH: `${bin}:/usr/bin:/bin`, EVAL_DIFF: join(dir, 'diff.patch') } };
+}
+
+test('mutation.mjs gives a finding when the agent adds source and no test', () => {
+	const { dir, env } = mutationPackage('exit 1', { 'src/a.ts': 'export const a = 1;\n' });
+	const result = spawnSync(process.execPath, [join(import.meta.dirname, 'graders', 'mutation.mjs')], { cwd: dir, encoding: 'utf8', env });
+	assert.equal(result.status, 0, result.stderr);
+	const { findings } = JSON.parse(result.stdout);
+	assert.deepEqual(findings.map((finding: { rule: string; file: string }) => [finding.rule, finding.file]), [['no agent test', 'src/a.ts']]);
+});
+
+test('mutation.mjs stops Stryker when it gets SIGTERM', async () => {
+	const pidFile = join(root, `stryker-pid-${process.pid}`);
+	const { dir, env } = mutationPackage(`echo $$ > "${pidFile}"\nexec sleep 30`, { 'src/a.ts': 'export const a = 1;\n', 'src/a.test.ts': 'test\n' });
+	const { spawn } = await import('node:child_process');
+	const child = spawn(process.execPath, [join(import.meta.dirname, 'graders', 'mutation.mjs')], { cwd: dir, env, stdio: 'ignore' });
+	for (let i = 0; i < 100 && !existsSync(pidFile); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+	const pid = Number(readFileSync(pidFile, 'utf8'));
+	child.kill('SIGTERM');
+	await new Promise((resolve) => child.on('close', resolve));
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	assert.throws(() => process.kill(pid, 0), 'the fake stryker still runs');
+	assert.ok(!existsSync(join(dir, '.eval-mutation')), 'the temp folder stays');
 });

@@ -39,13 +39,20 @@ const added = addedLines(readFileSync(env.EVAL_DIFF, 'utf8'));
 const selected = selectFiles(added, { pkg, source: regex('MUTATION_SOURCE', /^src\/.*\.(ts|js|svelte)$/), exclude: regex('MUTATION_EXCLUDE', undefined), test: regex('MUTATION_TEST', /\.(test|spec)\.[cm]?[jt]s$/) });
 const tests = selected.tests.filter((file) => existsSync(file));
 const mutate = selected.mutate.filter((entry) => existsSync(join(pkgDir, entry.replace(/:\d+-\d+$/, ''))));
-if (!tests.length || !mutate.length) {
-	log('no mutable source or no agent test');
+if (!mutate.length) {
+	log('no mutable source');
 	out([]);
 	process.exit(0);
 }
 if (!existsSync(join(pkgDir, strykerConfig))) fail(`${join(pkg, strykerConfig)} does not exist. The mutation grader needs a Stryker config in the package (set MUTATION_PACKAGE and MUTATION_STRYKER_CONFIG).`);
 if (!existsSync(join(pkgDir, viteConfig))) fail(`${join(pkg, viteConfig)} does not exist. The mutation grader runs the tests with vitest (set MUTATION_VITE_CONFIG).`);
+// Source with no agent test: every added line is uncovered. One finding per file, without a Stryker run.
+if (!tests.length) {
+	log('no agent test');
+	const files = [...new Set(mutate.map((entry) => entry.replace(/:\d+-\d+$/, '')))];
+	out(files.map((relative) => ({ severity: 'important', rule: 'no agent test', file: pkg === '.' ? relative : `${pkg}/${relative}`, line: Number(/:(\d+)-/.exec(mutate.find((entry) => entry.startsWith(`${relative}:`)))[1]), summary: 'The diff adds source lines and no test that runs them.' })));
+	process.exit(0);
+}
 
 const tmpDir = join(pkgDir, TMP);
 const reportRel = `${TMP}/mutation.json`;
@@ -56,6 +63,16 @@ const cleanup = () => {
 mkdirSync(tmpDir, { recursive: true });
 // process.exit skips a finally block: the exit handler removes the temp files on every path.
 process.on('exit', cleanup);
+// Stryker runs in its own process group: an outer kill (the grader timeout, Ctrl-C) must stop it too.
+let stryker;
+for (const signal of ['SIGTERM', 'SIGINT']) {
+	process.on(signal, () => {
+		try {
+			if (stryker) process.kill(-stryker.pid, 'SIGKILL');
+		} catch {}
+		process.exit(signal === 'SIGTERM' ? 143 : 130);
+	});
+}
 {
 	const base = JSON.parse(readFileSync(join(pkgDir, strykerConfig), 'utf8'));
 	const include = tests.map((file) => inPackage(file, pkg));
@@ -71,7 +88,7 @@ process.on('exit', cleanup);
 
 	const started = Date.now();
 	const result = await new Promise((resolve) => {
-		const child = spawn('pnpm', ['exec', 'stryker', 'run', '--force', `${TMP}/stryker.config.json`], { cwd: pkgDir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, CI: 'true' } });
+		const child = (stryker = spawn('pnpm', ['exec', 'stryker', 'run', '--force', `${TMP}/stryker.config.json`], { cwd: pkgDir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, CI: 'true' } }));
 		let tail = '';
 		const keep = (chunk) => {
 			tail = (tail + chunk).slice(-4000);
