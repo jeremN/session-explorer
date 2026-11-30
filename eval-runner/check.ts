@@ -50,7 +50,9 @@ export async function runCheck(exec: Exec, task: Spec['task'], specDir: string, 
 	const infra = task.acceptance.infraExitCode !== undefined && check.code === task.acceptance.infraExitCode;
 	const passed = check.code === 0 && !check.timedOut;
 	const manifest = task.container && !passed ? changedManifest(readFileSync(join(runDir, 'diff.patch'), 'utf8')) : undefined;
-	const notes = [check.note, manifest && `the diff changes ${manifest}, and the check has no network`].filter(Boolean);
+	// A wrong image fails like a wrong change: the package manager does not start, and no test runs.
+	const untested = task.container && !passed && !infra && !check.timedOut && !check.note && !tests ? 'no test was counted: the image or the setup can be wrong, see acceptance.log' : undefined;
+	const notes = [check.note, untested, manifest && `the diff changes ${manifest}, and the check has no network`].filter(Boolean);
 	return { exitCode: check.code, passed, timedOut: check.timedOut, durationMs, ...(tests ? { tests } : {}), ...(infra ? { infra } : {}), ...(notes.length ? { note: notes.join('; ') } : {}) };
 }
 

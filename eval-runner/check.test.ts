@@ -88,8 +88,18 @@ test('a failed setup, a hard link and a refusal of Docker are infra, and the run
 });
 
 test('a failed check is a failure, and a check that Docker killed says so', async () => {
-	const failed = await runSpec('failed', { acceptance: { command: 'exit 1' } });
-	assert.deepEqual([failed.run.acceptance.passed, failed.run.acceptance.infra, failed.run.acceptance.note], [false, undefined, undefined]);
+	// A check that ran no test can be a wrong image. The note says so, and the result stays a failure.
+	const failed = await runSpec('failed', { acceptance: { command: 'echo "cannot fetch pnpm"; exit 1' } });
+	assert.deepEqual([failed.run.acceptance.passed, failed.run.acceptance.infra, failed.run.acceptance.exitCode], [false, undefined, 1]);
+	assert.match(failed.run.acceptance.note, /no test was counted.*image/);
+	assert.match(failed.result.stdout, /baseline-1 .*check failed \(no test was counted/);
+	const tested = await runSpec('failed-tests', { acceptance: { command: "printf '      Tests  1 failed | 2 passed (3)\\n'; exit 1" } });
+	assert.deepEqual([tested.run.acceptance.tests, tested.run.acceptance.note], [{ passed: 2, total: 3 }, undefined]);
+	// On the host, and for a check that passed or was killed, there is no such note.
+	const onHost = await runSpec('failed-host', { acceptance: { command: 'exit 1' } }, { container: null });
+	assert.equal(onHost.run.acceptance.note, undefined);
+	const slow = await runSpec('slow', { acceptance: { command: 'sleep 20', timeoutSec: 1 } });
+	assert.deepEqual([slow.run.acceptance.timedOut, slow.run.acceptance.note], [true, undefined]);
 	const killed = await runSpec('killed', { acceptance: { command: 'exit 137' } });
 	assert.match(killed.run.acceptance.note, /out of memory/);
 	assert.equal(killed.run.acceptance.infra, undefined);

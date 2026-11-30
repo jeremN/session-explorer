@@ -307,3 +307,9 @@ test('the runs panel shows an interrupted run with its own label', () => {
 	data.runs.push(run('terse-2', 'terse', { status: 'interrupted', sessionId: undefined }));
 	assert.match(renderRuns(data), /interrompu/);
 });
+
+test('the note of an acceptance shows next to its verdict, escaped', () => {
+	const html = renderRuns({ runs: [run('a-1', 'a', { acceptance: { passed: false, note: 'no test <counted>' } }), run('a-2', 'a', { acceptance: { passed: true } })] });
+	assert.match(html, /title="no test &lt;counted&gt;">note</);
+	assert.equal(html.split('>note<').length, 2);
+});

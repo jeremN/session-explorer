@@ -482,6 +482,7 @@ Rules:
 - `acceptance.infra` with a `note` means that the clone or the container could not be made: the setup failed, the diff does not give the same change, a file is a hard link, or Docker refused. Such a run says nothing about the agent, and the routing table leaves it out.
 - A run keeps a whole patch, binary content included, until its check ends. `diff.patch` has no binary content, so `recheck` refuses a run with a binary file, and a command grader gives an error for it.
 - A diff that adds a package fails its check, because the check has no network. The `note` names the manifest.
+- A check that fails with no counted test has a `note`: the image can be wrong, for example another pnpm than the one of the base commit. The result stays a failure. A check that is not a test run gets this note too.
 - A spec folder that holds your home folder or the temporary folder is an error. The container can read the other files of the spec folder.
 
 The setup must not hard link files of a package store into the clone: code in the container could change the store. The runner refuses such a clone. With pnpm, use `--package-import-method=clone-or-copy`.

@@ -99,7 +99,7 @@ export async function main(argv: string[], exec: Exec = realExec, now = () => ne
 			record.acceptance = acceptance;
 			done.set(record.id, record);
 			const tests = (value?: RunRecord['acceptance']) => (value?.tests ? ` ${value.tests.passed}/${value.tests.total}` : '');
-			console.log(`${record.id}: ${before ? (before.passed ? 'passed' : 'failed') + tests(before) : 'no check'} -> ${acceptance.passed ? 'passed' : acceptance.infra ? 'check failed (infra)' : 'failed'}${tests(acceptance)}`);
+			console.log(`${record.id}: ${before ? (before.passed ? 'passed' : 'failed') + tests(before) : 'no check'} -> ${acceptance.passed ? 'passed' : acceptance.infra ? 'check failed (infra)' : 'failed'}${tests(acceptance)}${acceptance.note ? ` (${acceptance.note})` : ''}`);
 		} catch (error) {
 			failed++;
 			console.error(`${record.id}: not rechecked: ${(error as Error).message}`);
