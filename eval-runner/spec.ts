@@ -1,7 +1,7 @@
 // Loads and validates an eval spec. Every error names the field and carries exit code 2.
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, resolve, sep } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 
 import { loadConfig } from '../context-tracer/tracer.ts';
 import type { CommandPatterns } from '../context-tracer/tracer.ts';
@@ -212,16 +212,13 @@ function checkContainerOf(value: unknown, dir: string): CheckContainer {
 		if (/^(PATH|HOME|EVAL_.*|DOCKER_.*)$/.test(name)) fail(`${at}.env`, `${name} belongs to the runner`);
 		env[name] = typeof text === 'string' ? text : fail(`${at}.env.${name}`, 'required string');
 	}
-	// The container mounts the spec folder.
-	const real = (path: string) => {
-		try {
-			return realpathSync(path);
-		} catch {
-			return resolve(path);
-		}
-	};
-	const folder = real(dir);
-	if (`${real(homedir())}${sep}`.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`)) fail(at, 'the spec folder holds the home folder, and the container mounts it: move the spec to a folder of its own');
+	// The container mounts the spec folder. The folders are compared by identity: two spellings, or a link, can be one folder.
+	const folder = statSync(dir, { throwIfNoEntry: false });
+	for (let path = realpathSync(homedir()); folder; path = dirname(path)) {
+		const parent = statSync(path);
+		if (parent.dev === folder.dev && parent.ino === folder.ino) fail(at, 'the spec folder holds the home folder, and the container mounts it: move the spec to a folder of its own');
+		if (path === dirname(path)) break;
+	}
 	const setup = optional(container.setup, `${at}.setup`, (entry, field) => setupOf(entry, field));
 	return { image, memory, cpus, env, ...(setup ? { setup } : {}) };
 }
