@@ -96,7 +96,7 @@ CommandGrader: { …; container?: true }
 
 ### Task 3: the container module
 
-**Files:** Create `eval-runner/check-container.ts`, `eval-runner/check-container.test.ts`. Modify `container.ts` (shared safety flags), `exec.ts` callers of `killLiveGroups` (`run.ts`, `campaign.ts`).
+**Files:** Create `eval-runner/check-container.ts`, `eval-runner/check-container.test.ts`. Modify `container.ts` (shared safety flags), `campaign.ts` (the only caller of `killLiveGroups`).
 
 **Interfaces — produces:**
 
