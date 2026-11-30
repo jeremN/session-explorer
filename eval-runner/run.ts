@@ -547,7 +547,7 @@ export async function runEval(argv: string[], exec: Exec = realExec): Promise<{ 
 	// The graders come after the run cache, so a cached run never carries a grade into a later eval. eval.json exists
 	// before them: a grade pass that stops halfway loses only its grades, and grade.ts can run it again.
 	if (spec.graders && !options.noGrade) {
-		await gradeRuns({ evalId, evalDir, baseSha, spec, runs, mirror }, { exec });
+		await gradeRuns({ evalId, evalDir, baseSha, spec, runs, mirror, imageId }, { exec, docker: options.docker });
 		save();
 	}
 	try {

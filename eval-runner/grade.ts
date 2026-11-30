@@ -5,8 +5,8 @@
 // the copy of the patch and the environment name only a random grade id. With samples, the command runs that many times
 // in the same clone, and the grade merges the samples to one verdict, `flagged`. A pattern grader reads the added lines
 // of diff.patch, with no clone and no process.
-// Usage: node eval-runner/grade.ts <evalDir> [--graders <name>[,<name>]] [--runs <id>[,<id>]] [--spec <spec.json>] [--force]
-//   --spec takes the graders and budget.gradersUsd of that spec. It must name the same task: same repo, base and prompt.
+// Usage: node eval-runner/grade.ts <evalDir> [--graders <name>[,<name>]] [--runs <id>[,<id>]] [--spec <spec.json>] [--force] [--docker P]
+//   --spec takes the graders, budget.gradersUsd and task.container of that spec. It must name the same task: same repo, base and prompt.
 //   --force runs every grader again, even when the grade cache holds its result.
 // Exit codes: 0 done, 1 a grade has the status error, 2 invalid arguments.
 import { createHash, randomBytes } from 'node:crypto';
@@ -14,6 +14,9 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameS
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { checkImage, runUntrusted } from './check-container.ts';
+import type { ContainerCall } from './check-container.ts';
+import { refuseHardLinks } from './check.ts';
 import { setupFiles } from './command.ts';
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
@@ -24,7 +27,7 @@ import { gradeStats, median } from './stats.ts';
 import type { Finding, Grade, GradeSample, RunRecord } from './stats.ts';
 import { rebuildRun, removeWorkspace } from './workspace.ts';
 
-const USAGE = 'Usage: node eval-runner/grade.ts <evalDir> [--graders <name>[,<name>]] [--runs <id>[,<id>]] [--spec <spec.json>] [--force]';
+const USAGE = 'Usage: node eval-runner/grade.ts <evalDir> [--graders <name>[,<name>]] [--runs <id>[,<id>]] [--spec <spec.json>] [--force] [--docker P]';
 // Bump it when a grader gets a different input for the same diff.
 const SCHEMA = 'eval-runner-grade/v1';
 // A run that stopped on an error or the budget, or never started, has no change worth a grade.
@@ -136,7 +139,20 @@ export function graderOutput(stdout: string): { findings: Finding[]; costUsd?: n
 
 // What a grade pass needs. `runs` are the records it changes: each gets `grades[<grader>]`.
 export type GradeTarget = { evalId: string; evalDir: string; baseSha: string; spec: { dir: string; task: Spec['task']; configs: Config[]; budget?: Partial<Spec['budget']>; graders?: Grader[] }; runs: RunRecord[]; mirror?: string; imageId?: string };
-export type GradeOptions = { exec?: Exec; graders?: string[]; runs?: string[]; force?: boolean };
+export type GradeOptions = { exec?: Exec; graders?: string[]; runs?: string[]; force?: boolean; docker?: string };
+
+const GRADERS_DIR = join(import.meta.dirname, 'graders');
+
+// The image of the graders that run in a container. There is no fallback to the host.
+async function imageOf(exec: Exec, target: GradeTarget, graders: Grader[], docker?: string): Promise<{ imageId?: string } | { problem: string }> {
+	const inside = graders.find((grader) => grader.kind === 'command' && grader.container);
+	if (!inside) return { imageId: target.imageId };
+	const container = target.spec.task.container;
+	if (!container) return { problem: `The grader ${inside.name} needs task.container, and the task has none. Pass --spec with a spec that has it.` };
+	if (target.imageId) return { imageId: target.imageId };
+	const found = await checkImage(exec, container.image, docker);
+	return 'problem' in found ? found : { imageId: found.id };
+}
 
 // The diff of the run, or of the run it reuses from the run cache.
 function patchOf(evalDir: string, run: RunRecord): string | undefined {
@@ -169,6 +185,7 @@ function shuffle<T>(items: T[], seedText: string): T[] {
 // key, so the key is the one of a grader without them.
 // A description is a label: it stays out of the key, for the grader and for the config.
 export function gradeKey(target: GradeTarget, grader: CommandGrader, diff: string, config: Config | undefined) {
+	if (grader.container && (!target.spec.task.container || !target.imageId)) throw new Error(`the grader ${grader.name} needs task.container and the id of its image`);
 	const { samples = 1, merge = 'majority', description: _description, ...rest } = grader;
 	const { description: _label, ...configRest } = config ?? { name: '' };
 	const definition = samples > 1 ? { ...rest, samples, merge } : rest;
@@ -187,13 +204,15 @@ function fits({ spent, cap, costs }: Budget): boolean {
 // What one sample of the command gave. `log` is its stdout and its stderr.
 type SampleResult = { status: 'ok' | 'error' | 'timeout'; findings: Finding[]; costUsd?: number; durationMs: number; note?: string; log: string };
 
-async function runSample(exec: Exec, grader: CommandGrader, cwd: string, env: Record<string, string>): Promise<SampleResult> {
+async function runSample(exec: Exec, grader: CommandGrader, cwd: string, env: Record<string, string>, container?: ContainerCall): Promise<SampleResult> {
 	const started = Date.now();
-	const done = await exec('sh', ['-c', grader.command], { cwd, env, cleanEnv: true, passEnv: grader.passEnv, timeoutMs: grader.timeoutSec * 1000 });
+	if (grader.container && !container) throw new Error(`the grader ${grader.name} does not run on the host`);
+	const done = await runUntrusted(exec, { command: grader.command, clone: cwd, env, timeoutMs: grader.timeoutSec * 1000, passEnv: grader.passEnv, container });
 	const durationMs = Date.now() - started;
 	const log = done.stdout + (done.stderr ? `\n[stderr]\n${done.stderr}` : '');
+	if (done.infra) return { status: 'error', findings: [], durationMs, note: done.infra, log };
 	if (done.timedOut) return { status: 'timeout', findings: [], durationMs, note: `no result after ${grader.timeoutSec} s`, log };
-	if (done.code !== 0) return { status: 'error', findings: [], durationMs, note: `exit code ${done.code}: ${errorLine(done.stderr)}`, log };
+	if (done.code !== 0) return { status: 'error', findings: [], durationMs, note: `exit code ${done.code}: ${done.note ?? errorLine(done.stderr)}`, log };
 	const output = graderOutput(done.stdout);
 	if (typeof output === 'string') return { status: 'error', findings: [], durationMs, note: output, log };
 	return { status: 'ok', findings: output.findings, ...(output.costUsd === undefined ? {} : { costUsd: output.costUsd }), durationMs, log };
@@ -241,7 +260,7 @@ function mergeSamples(results: SampleResult[], samples: number, merge: GraderMer
 
 // The samples of a grade share one clone and one grade id. EVAL_SAMPLE tells them apart. The budget stops the samples
 // one by one: a sample does not start when its estimate does not fit the cap.
-async function runCommand(exec: Exec, target: GradeTarget, grader: CommandGrader, run: RunRecord, patch: string, id: string, budget: Budget): Promise<Grade> {
+async function runCommand(exec: Exec, target: GradeTarget, grader: CommandGrader, run: RunRecord, patch: string, id: string, budget: Budget, docker?: string): Promise<Grade> {
 	const config = target.spec.configs.find((entry) => entry.name === run.config) ?? { name: run.config };
 	const samples = grader.samples ?? 1;
 	// Every path the grader gets is random or named by the grade id, never by the run.
@@ -253,12 +272,13 @@ async function runCommand(exec: Exec, target: GradeTarget, grader: CommandGrader
 		copyFileSync(patch, diff);
 		// Blind: the clone holds the base and the task setup only, never the harness files of the config. Every diff is then
 		// judged against the same instruction files, and the clone does not reveal the config.
-		await rebuildRun(exec, { task: target.spec.task, baseSha: target.baseSha, specDir: target.spec.dir, setup: setupFiles(grader.blind ? { name: 'base' } : config), patch: diff, dir: clone, gitDir, mirror: target.mirror });
+		await rebuildRun(exec, { task: target.spec.task, baseSha: target.baseSha, specDir: target.spec.dir, setup: setupFiles(grader.blind ? { name: 'base' } : config), patch: diff, dir: clone, gitDir, mirror: target.mirror, setupCommand: grader.container ? target.spec.task.container!.setup : undefined });
+		if (grader.container) await refuseHardLinks(exec, clone);
 		const env = { EVAL_GRADE_ID: id, EVAL_BASE: target.baseSha, EVAL_DIFF: diff, EVAL_SPEC_DIR: target.spec.dir, ...(grader.blind ? {} : { EVAL_CONFIG: run.config, EVAL_RUN_ID: run.id }) };
 		const results: SampleResult[] = [];
 		for (let sample = 0; sample < samples; sample++) {
 			if (sample > 0 && !fits(budget)) break;
-			const result = await runSample(exec, grader, clone, { ...env, EVAL_SAMPLE: String(sample) });
+			const result = await runSample(exec, grader, clone, { ...env, EVAL_SAMPLE: String(sample) }, grader.container ? { spec: target.spec.task.container!, imageId: target.imageId!, name: `eval-grade-${id}-${sample}`, mounts: [target.spec.dir, GRADERS_DIR, diff], docker } : undefined);
 			// A grader that prints no cost costs nothing toward the budget.
 			budget.spent += result.costUsd ?? 0;
 			budget.costs.push(result.costUsd ?? 0);
@@ -288,8 +308,11 @@ function describe(grade: Grade) {
 
 // Grades the runs in place, in a shuffled order, so a grader meets the configs interleaved. A progress line names the
 // grade id and the grader, never the config: the summary at the end names the configs.
-export async function gradeRuns(target: GradeTarget, { exec = realExec, graders: only, runs: onlyRuns, force = false }: GradeOptions = {}): Promise<{ errors: number; spentUsd: number }> {
-	const graders = (target.spec.graders ?? []).filter((grader) => !only || only.includes(grader.name));
+export async function gradeRuns(given: GradeTarget, { exec = realExec, graders: only, runs: onlyRuns, force = false, docker }: GradeOptions = {}): Promise<{ errors: number; spentUsd: number }> {
+	const graders = (given.spec.graders ?? []).filter((grader) => !only || only.includes(grader.name));
+	const image = await imageOf(exec, given, graders, docker);
+	if ('problem' in image) throw new Error(image.problem);
+	const target: GradeTarget = { ...given, imageId: image.imageId };
 	const cacheDir = join(dirname(target.evalDir), 'cache', 'grades');
 	const budget: Budget = { spent: 0, cap: target.spec.budget?.gradersUsd, costs: [] };
 	// The clone of a command grader comes from the mirror of the repo. A grade without a mirror (grade.ts alone) makes it at the first clone.
@@ -328,7 +351,7 @@ export async function gradeRuns(target: GradeTarget, { exec = realExec, graders:
 						console.error(`${(error as Error).message}. The graders clone from the repository itself.`);
 					}
 				}
-				grade = await runCommand(exec, { ...target, mirror }, grader, run, patch, id, budget);
+				grade = await runCommand(exec, { ...target, mirror }, grader, run, patch, id, budget, docker);
 				// A grade with a sample that the budget stopped stays out of the cache: the next pass runs all its samples.
 				if (grade.status === 'ok' && !grade.samples?.some((sample) => sample.status === 'budget')) {
 					mkdirSync(cacheDir, { recursive: true });
@@ -364,12 +387,14 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 	let onlyRuns: string[] | undefined;
 	let specPath: string | undefined;
 	let force = false;
+	let docker: string | undefined;
 	for (let index = 0; index < argv.length; index++) {
 		const flag = argv[index];
 		if (flag === '--graders') only = argv[++index]?.split(',');
 		else if (flag === '--runs') onlyRuns = argv[++index]?.split(',');
 		else if (flag === '--spec') specPath = argv[++index];
 		else if (flag === '--force') force = true;
+		else if (flag === '--docker') docker = argv[++index];
 		else if (!flag.startsWith('-') && !evalDir) evalDir = resolve(flag);
 		else {
 			console.error(`${flag}: unknown option\n\n${USAGE}`);
@@ -383,6 +408,8 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 	const ev = JSON.parse(readFileSync(join(evalDir, 'eval.json'), 'utf8')) as SavedEval;
 	let specDir = ev.spec.dir;
 	let budget = ev.spec.budget;
+	// The task of this pass. eval.json keeps its own.
+	let gradedTask = ev.spec.task;
 	if (specPath) {
 		let spec: Spec;
 		try {
@@ -400,6 +427,8 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 		const added = spec.graders ?? [];
 		ev.spec.graders = [...(ev.spec.graders ?? []).filter((grader) => !added.some((entry) => entry.name === grader.name)), ...added];
 		specDir = spec.dir;
+		const { container: _container, ...rest } = task;
+		gradedTask = { ...rest, ...(spec.task.container ? { container: spec.task.container } : {}) };
 		if (spec.budget.gradersUsd !== undefined) budget = { ...budget, gradersUsd: spec.budget.gradersUsd };
 	}
 	const names = (ev.spec.graders ?? []).map((grader) => grader.name);
@@ -412,7 +441,13 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 		console.error(`--graders: unknown grader ${unknown.join(', ')}. The spec has ${names.join(', ')}.`);
 		return 2;
 	}
-	const { errors } = await gradeRuns({ evalId: ev.id, evalDir, baseSha: ev.baseSha, spec: { ...ev.spec, dir: specDir, budget }, runs: ev.runs }, { exec, graders: only, runs: onlyRuns, force });
+	const target: GradeTarget = { evalId: ev.id, evalDir, baseSha: ev.baseSha, spec: { ...ev.spec, task: gradedTask, dir: specDir, budget }, runs: ev.runs };
+	const image = await imageOf(exec, target, (target.spec.graders ?? []).filter((grader) => !only || only.includes(grader.name)), docker);
+	if ('problem' in image) {
+		console.error(image.problem);
+		return 2;
+	}
+	const { errors } = await gradeRuns({ ...target, imageId: image.imageId }, { exec, graders: only, runs: onlyRuns, force, docker });
 	// Another grade process may have saved its grades while this one ran: read eval.json again, and change only the
 	// grades this process gave and the graders of its spec.
 	const latest = JSON.parse(readFileSync(join(evalDir, 'eval.json'), 'utf8')) as SavedEval;

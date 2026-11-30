@@ -266,7 +266,13 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 		let runs: RunRecord[] = [];
 		if (previous) {
 			try {
-				runs = (JSON.parse(readFileSync(join(prepared.evalDir, 'eval.json'), 'utf8')).runs as RunRecord[]).filter((run) => run.status !== 'interrupted');
+				const saved = JSON.parse(readFileSync(join(prepared.evalDir, 'eval.json'), 'utf8')) as { runs: RunRecord[]; checkImage?: string };
+				runs = saved.runs.filter((run) => run.status !== 'interrupted');
+				// Runs of two images are not comparable.
+				if (runs.length > 0 && saved.checkImage !== prepared.imageId) {
+					console.error(`${spec.name}: the image ${spec.task.container?.image ?? '(none)'} changed since the campaign started. Put the image back, or start a new campaign.`);
+					return 2;
+				}
 			} catch {
 				runs = [];
 			}
@@ -429,7 +435,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 			if (!prepared.spec.graders) continue;
 			const left = campaign.budget.gradersUsd === undefined ? prepared.spec.budget.gradersUsd : Math.max(0, campaign.budget.gradersUsd - gradersSpent);
 			const spec = { ...prepared.spec, budget: { ...prepared.spec.budget, ...(left === undefined ? {} : { gradersUsd: left }) } };
-			const { spentUsd } = await gradeRuns({ evalId: prepared.evalId, evalDir: prepared.evalDir, baseSha: prepared.baseSha, spec, runs: state.runs, mirror: prepared.mirror }, { exec: guarded });
+			const { spentUsd } = await gradeRuns({ evalId: prepared.evalId, evalDir: prepared.evalDir, baseSha: prepared.baseSha, spec, runs: state.runs, mirror: prepared.mirror, imageId: prepared.imageId }, { exec: guarded, docker: options.docker });
 			gradersSpent += spentUsd;
 			saveEval(prepared, state.runs, state.spent);
 		}

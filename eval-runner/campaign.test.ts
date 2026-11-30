@@ -469,3 +469,23 @@ test('a change of the source repo between two runs gives no warning and no error
 		rmSync(leak('between.txt'), { force: true });
 	}
 });
+
+test('a resume refuses another image of the check, and starts no agent', async () => {
+	const out = join(root, 'out-resume-image');
+	const docker = join(import.meta.dirname, 'fixtures', 'fake-docker.mjs');
+	const acceptance = { command: 'true' };
+	const file = campaignFile('resume-image', { specs: [specFile('image', ['base', 'tested'], { task: { repo, prompt: 'x', timeoutSec: 60, acceptance, container: { image: 'app:1' } } })] });
+	const first = await quiet(() => runCampaign([...argv(file, out), '--docker', docker], realExec));
+	assert.equal(first.result, 0, first.out);
+	const dir = campaignDirOf(out);
+	const second = spy();
+	process.env.FAKE_DOCKER_IMAGE_ID = 'sha256:other';
+	try {
+		const resumed = await quiet(() => runCampaign(['--resume', dir, '--claude', FAKE, '--docker', docker, '--out', out], second.exec));
+		assert.equal(resumed.result, 2);
+		assert.match(resumed.out, /image: the image app:1 changed/);
+		assert.deepEqual(second.agents(), []);
+	} finally {
+		delete process.env.FAKE_DOCKER_IMAGE_ID;
+	}
+});
