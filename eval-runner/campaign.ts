@@ -15,7 +15,9 @@ import { prepareEval, runOne, saveEval, spentBy, startEval } from './run.ts';
 import type { Options, Prepared } from './run.ts';
 import { schedule } from './schedule.ts';
 import type { Job } from './schedule.ts';
+import { loadConfig } from '../context-tracer/tracer.ts';
 import { SpecError, loadSpec } from './spec.ts';
+import { specVars, usedVars } from './vars.ts';
 import type { Spec } from './spec.ts';
 import { median } from './stats.ts';
 import type { RunRecord } from './stats.ts';
@@ -206,6 +208,8 @@ type Saved = {
 	gradersSpent: number;
 	specs: { name: string; path: string; evalId: string; baseSha: string }[];
 	results: Result[];
+	// The variables of the config that the specs name. A resume refuses another value.
+	vars?: Record<string, string>;
 	report?: Report;
 };
 
@@ -247,6 +251,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	let cli: CliOptions | 'help';
 	let campaign: Campaign;
 	let previous: Saved | undefined;
+	const vars: Record<string, string> = {};
 	try {
 		cli = parseArgs(argv);
 		if (cli === 'help') {
@@ -264,7 +269,10 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 			}
 		} else raw = previous!.file;
 		campaign = validateCampaign(raw, cli.file ? dirname(resolve(cli.file)) : cli.resume!);
+		const values = specVars(loadConfig());
+		for (const { path } of campaign.specs) Object.assign(vars, usedVars(readFileSync(path, 'utf8'), values));
 		if (previous) {
+			for (const [name, value] of Object.entries(previous.vars ?? {})) if (values[name] !== value) throw new SpecError(`--resume: vars.${name} changed since the campaign started. Put its value back, or start a new campaign.`);
 			if (previous.name !== campaign.name) throw new SpecError(`--resume: the campaign is ${previous.name}, the file is ${campaign.name}`);
 			if (previous.specs.map((spec) => spec.name).join() !== campaign.specs.map(({ spec }) => spec.name).join()) throw new SpecError('--resume: the specs of the file are not the specs of the campaign');
 		}
@@ -380,6 +388,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 			spent: dollars(totalSpent()),
 			gradersSpent: dollars(gradersSpent),
 			specs: [...states.entries()].map(([name, state], position) => ({ name, path: campaign.specs[position].path, evalId: state.prepared.evalId, baseSha: state.prepared.baseSha })),
+			...(Object.keys(vars).length > 0 ? { vars } : {}),
 			results: allKeys.map((job) => resultOf(job.key)),
 			...(report ? { report } : {})
 		};

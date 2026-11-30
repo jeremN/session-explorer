@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -588,4 +588,41 @@ test('a stop file on the last run is a normal end', async () => {
 	});
 	assert.equal((await quiet(() => runCampaign([...argv(file, out), '--id', id], exec.exec))).result, 0);
 	assert.equal(readJson(join(out, 'campaigns', id, 'campaign.json')).status, 'done');
+});
+
+test('--resume stops when a variable of the config changed, and an older campaign without saved variables resumes', async () => {
+	const out = join(root, 'out-vars');
+	const config = join(root, 'vars-config.json');
+	const previous = process.env.SESSION_EXPLORER_CONFIG;
+	process.env.SESSION_EXPLORER_CONFIG = config;
+	const setVars = (vars: Record<string, string>) => writeFileSync(config, JSON.stringify({ vars }));
+	try {
+		setVars({ REPO: repo, UNUSED: 'a' });
+		const spec = specFile('varied', ['base', 'tested'], { task: { repo: '${REPO}', prompt: 'x', timeoutSec: 60, acceptance: { command: 'true' } } });
+		const file = campaignFile('vars', { specs: [spec], runs: 1 });
+		const started = await quiet(() => runCampaign(argv(file, out), realExec));
+		assert.equal(started.result, 0, started.out);
+		const dir = campaignDirOf(out);
+		assert.deepEqual(readJson(join(dir, 'campaign.json')).vars, { REPO: repo });
+
+		// Another path to the same repository, and an unused variable.
+		const link = join(root, 'repo-link');
+		symlinkSync(repo, link);
+		setVars({ REPO: link, UNUSED: 'b' });
+		const agents = spy();
+		const changed = await quiet(() => runCampaign(['--resume', dir, '--claude', FAKE, '--out', out], agents.exec));
+		assert.equal(changed.result, 2, changed.out);
+		assert.match(changed.out, /vars\.REPO changed/);
+		assert.equal(agents.agents().length, 0);
+
+		setVars({ REPO: repo, UNUSED: 'b' });
+		assert.equal((await quiet(() => runCampaign(['--resume', dir, '--claude', FAKE, '--out', out], spy().exec))).result, 0);
+		const { vars: _, ...old } = readJson(join(dir, 'campaign.json'));
+		writeFileSync(join(dir, 'campaign.json'), JSON.stringify(old));
+		setVars({ REPO: link });
+		assert.equal((await quiet(() => runCampaign(['--resume', dir, '--claude', FAKE, '--out', out], spy().exec))).result, 0);
+	} finally {
+		if (previous === undefined) delete process.env.SESSION_EXPLORER_CONFIG;
+		else process.env.SESSION_EXPLORER_CONFIG = previous;
+	}
 });

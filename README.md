@@ -615,7 +615,7 @@ A run that fails for a transient reason runs again, up to `retries` times, after
 - A second Ctrl-C kills every agent group and exits at once. A container of a killed agent can stay: `docker ps` shows it, and its name starts with `eval-`.
 - A file named `stop` in the folder of the campaign ends it after the running runs. Nothing is killed, the graders run, the status is `interrupted` and the exit code is 130.
 - `--id <id>` (`YYYYMMDD-HHMMSS-<name>`) sets the id, so a caller knows the folder before the start. `--dry-run --json` prints one line, `{ id, runs, maxUsd, gradersUsd }`. `gradersUsd` is `null` when a command grader has no cap.
-- `--resume <campaignDir>` runs only the runs that are missing or `interrupted`. It keeps the finished runs, the SHA of each base commit and the spend. The campaign file is optional on a resume: without it, the runner reads the file that `campaign.json` holds. A run that stopped on the budget stays stopped. To run more, start a new campaign.
+- `--resume <campaignDir>` runs only the runs that are missing or `interrupted`. It keeps the finished runs, the SHA of each base commit and the spend. The campaign file is optional on a resume: without it, the runner reads the file that `campaign.json` holds. A run that stopped on the budget stays stopped. To run more, start a new campaign. A resume is refused when a variable of the config that the specs name has another value than at the start.
 
 #### The report
 
