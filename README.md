@@ -448,7 +448,7 @@ The acceptance command and the command graders run code that an agent wrote, or 
 - the paths of the toolchains: `NVM_DIR`, `PNPM_HOME`, `VOLTA_HOME`, `ASDF_DATA_DIR`, `MISE_DATA_DIR`, `COREPACK_HOME`, `JAVA_HOME`;
 - the address of Docker: `DOCKER_HOST`, `DOCKER_CONTEXT`.
 
-`passEnv` names more variables. A grader that reads its login from a variable needs it, for example `"passEnv": ["ANTHROPIC_API_KEY"]` or `["CODEX_HOME"]`. A name that is not set is skipped. The setup command and the agents keep the whole environment.
+`passEnv` names more variables. A grader that reads its login from a variable needs it, for example `"passEnv": ["ANTHROPIC_API_KEY"]` or `["CODEX_HOME"]`. A name that is not set is skipped. The options of the ready-made graders (`REVIEW_MODEL`, `MUTATION_PACKAGE` and others) go in the command, or in `passEnv` to read them from your shell. The setup command and the agents keep the whole environment.
 
 This protects variables only. Without a check container, the command still reads the files of your home folder. An older result that ran with the whole environment stays in the cache: the key never held the environment.
 
@@ -481,7 +481,7 @@ Rules:
 - Files that git ignores and that the agent made do not reach the check.
 - `acceptance.infra` with a `note` means that the clone or the container could not be made: the setup failed, the saved diff does not give the same change (a binary file), a file is a hard link, or Docker refused. Such a run says nothing about the agent, and the routing table leaves it out.
 - A diff that adds a package fails its check, because the check has no network. The `note` names the manifest.
-- A spec folder that holds your home folder is an error. The container can read the other files of the spec folder.
+- A spec folder that holds your home folder or the temporary folder is an error. The container can read the other files of the spec folder.
 
 The setup must not hard link files of a package store into the clone: code in the container could change the store. The runner refuses such a clone. With pnpm, use `--package-import-method=clone-or-copy`.
 

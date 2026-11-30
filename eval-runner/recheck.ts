@@ -9,7 +9,7 @@ import { mkdtempSync, existsSync, readFileSync, readdirSync, renameSync, writeFi
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { checkImage } from './check-container.ts';
+import { checkImage, stopOnSignal } from './check-container.ts';
 import { checkName, rebuildForCheck, runCheck } from './check.ts';
 import { setupFiles } from './command.ts';
 import { realExec } from './exec.ts';
@@ -19,7 +19,7 @@ import type { Config, Spec } from './spec.ts';
 import type { RunRecord } from './stats.ts';
 import { removeWorkspace } from './workspace.ts';
 
-type SavedEval = { id: string; baseSha: string; spec: { dir: string; task: Spec['task']; configs: Config[] }; runs: RunRecord[] };
+type SavedEval = { id: string; baseSha: string; checkImage?: string; spec: { dir: string; task: Spec['task']; configs: Config[] }; runs: RunRecord[] };
 
 const USAGE = 'Usage: node eval-runner/recheck.ts <evalDir> [--runs <id>[,<id>]] [--spec <spec.json>] [--docker P]';
 
@@ -106,6 +106,13 @@ export async function main(argv: string[], exec: Exec = realExec, now = () => ne
 		}
 	}
 	if (specPath) ev.spec.task = task;
+	// The key of a cached copy names the image. With another one, the copy goes, as with another spec.
+	const moved = specPath !== undefined || ev.checkImage !== image?.imageId;
+	// eval.json names the image of its checks only when all of them ran in it.
+	if (!only && failed === 0) {
+		if (image) ev.checkImage = image.imageId;
+		else delete ev.checkImage;
+	}
 	writeFileSync(join(evalDir, 'eval.json'), JSON.stringify(ev, null, '\t'));
 
 	// The cache holds a copy of each record. Same task: the copy gets the new acceptance. New hidden tests or a new
@@ -119,7 +126,7 @@ export async function main(argv: string[], exec: Exec = realExec, now = () => ne
 				const entry = JSON.parse(line) as { evalId: string; record: RunRecord };
 				const fresh = entry.evalId === ev.id ? done.get(entry.record.id) : undefined;
 				if (!fresh) return [line];
-				return specPath ? [] : [JSON.stringify({ evalId: entry.evalId, record: fresh })];
+				return moved ? [] : [JSON.stringify({ evalId: entry.evalId, record: fresh })];
 			});
 			if (kept.join('\n') !== lines.join('\n')) writeFileSync(file, kept.map((line) => `${line}\n`).join(''));
 		}
@@ -127,4 +134,7 @@ export async function main(argv: string[], exec: Exec = realExec, now = () => ne
 	return failed ? 1 : 0;
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) {
+	stopOnSignal();
+	process.exitCode = await main(process.argv.slice(2));
+}

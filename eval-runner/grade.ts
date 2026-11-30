@@ -14,7 +14,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameS
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { checkImage, runUntrusted } from './check-container.ts';
+import { checkImage, runUntrusted, stopOnSignal } from './check-container.ts';
 import type { ContainerCall } from './check-container.ts';
 import { refuseHardLinks } from './check.ts';
 import { setupFiles } from './command.ts';
@@ -477,4 +477,7 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 	return errors ? 1 : 0;
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) {
+	stopOnSignal();
+	process.exitCode = await main(process.argv.slice(2));
+}

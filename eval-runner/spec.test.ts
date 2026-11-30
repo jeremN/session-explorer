@@ -431,6 +431,8 @@ test('task.container: the spec folder cannot be the home folder or a parent of i
 	const link = join(mkdtempSync(join(tmpdir(), 'eval-spec-home-')), 'link');
 	symlinkSync(homedir(), link);
 	assert.throws(() => validateSpec(spec, link), /home folder/);
+	// The temporary folder holds the clones of the other runs and the copies of the logins.
+	assert.throws(() => validateSpec(spec, tmpdir()), /temporary folder/);
 	// On a file system that ignores case, another spelling is the same folder.
 	const other = homedir().toUpperCase();
 	if (existsSync(other)) assert.throws(() => validateSpec(spec, other), /home folder/);

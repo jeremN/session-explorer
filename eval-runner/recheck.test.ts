@@ -120,17 +120,32 @@ test('recheck --spec takes the container of the spec, and stops without its imag
 		assert.equal(await main([evalDir, '--spec', spec, '--docker', docker]), 0);
 		assert.equal(saved().runs[0].acceptance.passed, true);
 		assert.equal(saved().spec.task.container.image, 'app:1');
+		assert.equal(saved().checkImage, 'sha256:fake');
 		assert.equal(readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('"--entrypoint"')).length, 1);
 		// The container of the saved task is used without --spec too, and a spec without one removes it.
 		assert.equal(await main([evalDir, '--docker', docker]), 0);
 		assert.equal(readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('"--entrypoint"')).length, 2);
+		// Another image: the cached copy of the run belongs to the key of the old one.
+		const cache = join(evalDir, '..', 'cache', 'key.jsonl');
+		const cachedRun = `${JSON.stringify({ evalId: 'e1', record: saved().runs[0] })}\n`;
+		writeFileSync(cache, cachedRun);
+		assert.equal(await main([evalDir, '--docker', docker]), 0);
+		assert.notEqual(readFileSync(cache, 'utf8'), '');
+		process.env.FAKE_DOCKER_IMAGE_ID = 'sha256:other';
+		assert.equal(await main([evalDir, '--docker', docker]), 0);
+		delete process.env.FAKE_DOCKER_IMAGE_ID;
+		assert.equal(readFileSync(cache, 'utf8'), '');
+		assert.equal(saved().checkImage, 'sha256:other');
+		const runsSoFar = readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('"--entrypoint"')).length;
 		write();
 		assert.equal(await main([evalDir, '--spec', spec, '--docker', docker]), 0);
 		assert.equal('container' in saved().spec.task, false);
-		assert.equal(readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('"--entrypoint"')).length, 2);
+		assert.equal('checkImage' in saved(), false);
+		assert.equal(readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('"--entrypoint"')).length, runsSoFar);
 	} finally {
 		Object.assign(console, quiet);
 		delete process.env.FAKE_DOCKER_LOG;
 		delete process.env.FAKE_DOCKER_NO_IMAGE;
+		delete process.env.FAKE_DOCKER_IMAGE_ID;
 	}
 });

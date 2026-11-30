@@ -91,7 +91,7 @@ A spec folder can hold other tasks, so the container can read their text. It has
 
 The name of the container is `containerName(evalId, runId)` with the suffix `-check` or `-grade-<grader>-<sample>`. The runner removes it by name after each call, also after a timeout or an abort. An acceptance log and a grade log keep their place and size limit.
 
-**Docker errors are not agent errors.** Exit code 125 from `docker run`, for a container that never started (`docker inspect`), is an infra failure. The command can exit 125 itself, and that is a failure. An infra failure is `acceptance.infra: true`, or a grade with the status `error`. Codes 126 and 127 belong to the command, as today. Exit code 137 without a timeout gets the note "killed, probably out of memory (limit 4g)".
+**Docker errors are not agent errors.** Exit code 125, 126 or 127 from `docker run`, for a container that never started (`docker inspect`), is an infra failure. The command can exit with these codes itself, and that is a failure. An infra failure is `acceptance.infra: true`, or a grade with the status `error`.  Exit code 137 without a timeout gets the note "killed, probably out of memory (limit 4g)".
 
 ## The clone of the check
 

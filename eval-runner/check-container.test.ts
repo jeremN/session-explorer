@@ -73,7 +73,7 @@ test('the name is live while the container runs, and a thrown error still remove
 	assert.deepEqual([...liveContainers()], []);
 });
 
-test('exit 125 is an infra failure, 137 gets a note, 126, 127 and a timeout are left alone', async () => {
+test('an error of Docker is an infra failure, 137 gets a note, an exit code of the command and a timeout are left alone', async () => {
 	const of = async (result: Partial<ExecResult>) => {
 		const { infra, note, code } = await run(fake(result).exec);
 		return { infra, note, code };
@@ -82,6 +82,12 @@ test('exit 125 is an infra failure, 137 gets a note, 126, 127 and a timeout are 
 	const started = fake({ code: 125 });
 	const own: Exec = async (command, args, given) => (args[0] === 'inspect' ? { code: 0, stdout: '2026-11-30T10:00:00Z\n', stderr: '', timedOut: false } : started.exec(command, args, given));
 	assert.equal((await run(own)).infra, undefined);
+	// An image without sh: Docker ends with 126 or 127 and the container never starts.
+	for (const code of [126, 127]) {
+		const missing = fake({ code });
+		const exec: Exec = async (command, args, given) => (args[0] === 'inspect' ? { code: 0, stdout: '0001-01-01T00:00:00Z\n', stderr: '', timedOut: false } : missing.exec(command, args, given));
+		assert.match((await run(exec)).infra!, /docker run failed/);
+	}
 	const never: Exec = async (command, args, given) => (args[0] === 'inspect' ? { code: 0, stdout: '0001-01-01T00:00:00Z\n', stderr: '', timedOut: false } : started.exec(command, args, given));
 	assert.match((await run(never)).infra!, /docker run failed/);
 	const refused = await of({ code: 125, stderr: 'docker: no such image' });
@@ -90,7 +96,12 @@ test('exit 125 is an infra failure, 137 gets a note, 126, 127 and a timeout are 
 	assert.deepEqual(await of({ code: 137, timedOut: true }), { infra: undefined, note: undefined, code: 137 });
 	// No docker on this machine: the process did not start.
 	assert.match((await of({ code: null, stderr: 'spawn docker ENOENT' })).infra!, /ENOENT/);
-	for (const code of [0, 1, 126, 127]) assert.deepEqual(await of({ code }), { infra: undefined, note: undefined, code });
+	for (const code of [126, 127]) {
+		const ran = fake({ code });
+		const exec: Exec = async (command, args, given) => (args[0] === 'inspect' ? { code: 0, stdout: '2026-11-30T10:00:00Z\n', stderr: '', timedOut: false } : ran.exec(command, args, given));
+		assert.equal((await run(exec)).infra, undefined);
+	}
+	for (const code of [0, 1]) assert.deepEqual(await of({ code }), { infra: undefined, note: undefined, code });
 });
 
 test('without a container the command runs on the host with the minimal environment', async () => {
@@ -131,4 +142,21 @@ test('an aborted signal still removes the container', async () => {
 	const result = await run(exec, { docker });
 	assert.equal(result.aborted, true);
 	assert.match(readFileSync(log, 'utf8'), /rm --force run-1-check/);
+});
+
+test('a signal to a runner removes its container and ends it', async () => {
+	const log = join(root, 'signal.log');
+	const docker = join(root, 'slow-docker.sh');
+	writeFileSync(docker, `#!/bin/sh\necho "$1" >> "${log}"\n[ "$1" = run ] && exec sleep 30\nexit 0\n`, { mode: 0o755 });
+	const script = join(root, 'runner.mts');
+	const here = import.meta.dirname;
+	writeFileSync(script, `import { runUntrusted, stopOnSignal } from '${here}/check-container.ts';
+import { realExec } from '${here}/exec.ts';
+stopOnSignal();
+setTimeout(() => process.kill(process.pid, 'SIGINT'), 500);
+await runUntrusted(realExec, { command: 'true', clone: '/c', env: {}, timeoutMs: 30000, container: { spec: { image: 'a', memory: '1g', cpus: 1, env: {} }, imageId: 'x', name: 'n', mounts: [], docker: '${docker}' } });
+`);
+	const result = await realExec(process.execPath, [script], { timeoutMs: 10_000 });
+	assert.deepEqual([result.code, result.timedOut], [130, false], result.stderr);
+	assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), ['run', 'rm']);
 });

@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 
 import { HOME, SAFETY_FLAGS, WORK, dockerProblem } from './container.ts';
+import { killLiveGroups } from './exec.ts';
 import type { Exec, ExecResult } from './exec.ts';
 import type { CheckContainer } from './spec.ts';
 
@@ -58,6 +59,17 @@ export function removeLiveContainers() {
 	for (const entry of live) removeNow(entry);
 }
 
+// The processes run detached, so a Ctrl-C reaches the runner only. For the entry points that end at the first signal.
+export function stopOnSignal() {
+	const stop = () => {
+		killLiveGroups();
+		removeLiveContainers();
+		process.exit(130);
+	};
+	process.on('SIGINT', stop);
+	process.on('SIGTERM', stop);
+}
+
 export type ContainerCall = { spec: CheckContainer; imageId: string; name: string; mounts: string[]; docker?: string };
 // `infra`: Docker refused, so the result says nothing about the command.
 export type UntrustedResult = ExecResult & { infra?: string; note?: string };
@@ -76,8 +88,9 @@ export async function runUntrusted(exec: Exec, { command, clone, env, timeoutMs,
 	try {
 		const result = await exec(docker, call.args, { env: call.env, timeoutMs });
 		if (result.timedOut || result.aborted) return result;
-		// 125 is the code of Docker, but the command can exit with it too. Only a container that never started is infra.
-		if (result.code === null || (result.code === 125 && !(await started(exec, docker, name)))) return { ...result, infra: `docker run failed: ${result.stderr.trim().slice(-200)}` };
+		// Docker ends with 125, or with 126 or 127 for an image without sh, but the command can exit with them too. Only a
+		// container that never started is infra.
+		if (result.code === null || ([125, 126, 127].includes(result.code) && !(await started(exec, docker, name)))) return { ...result, infra: `docker run failed: ${result.stderr.trim().slice(-200)}` };
 		if (result.code === 137) return { ...result, note: `killed, probably out of memory (limit ${spec.memory})` };
 		return result;
 	} finally {

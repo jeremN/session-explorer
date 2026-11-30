@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { cacheKey, readCache, writeCache } from './cache.ts';
 import { claudeInvocation, claudeOutcome, codexHome, codexInvocation, codexOutcome, opencodeConfigHome, opencodeInvocation, opencodeOutcome } from './agents.ts';
 import type { Invocation, Outcome } from './agents.ts';
-import { checkImage } from './check-container.ts';
+import { checkImage, stopOnSignal } from './check-container.ts';
 import { checkName, containerCheck, runCheck } from './check.ts';
 import { startServices, stopServices } from './services.ts';
 import type { Services } from './services.ts';
@@ -561,4 +561,7 @@ export async function runEval(argv: string[], exec: Exec = realExec): Promise<{ 
 	return { code: anyFailed ? 1 : 0, evalDir };
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) {
+	stopOnSignal();
+	process.exitCode = await main(process.argv.slice(2));
+}
