@@ -489,3 +489,103 @@ test('a resume refuses another image of the check, and starts no agent', async (
 		delete process.env.FAKE_DOCKER_IMAGE_ID;
 	}
 });
+
+// A command grader that finds nothing and leaves a file per call.
+const countingGrader = (name: string, extra: Record<string, unknown> = {}) => ({ name, kind: 'command', command: `printf '{"findings":[]}'`, timeoutSec: 60, ...extra });
+
+test('graders keeps only the named graders, and an empty list runs none', async () => {
+	const spec = () => specFile('picked', ['base', 'tested'], { graders: [countingGrader('one'), countingGrader('two')] });
+	const gradesOf = async (name: string, graders?: string[]) => {
+		const out = join(root, `out-${name}`);
+		const { result, out: text } = await quiet(() => runCampaign(argv(campaignFile(name, { specs: [spec()], runs: 1, ...(graders ? { graders } : {}) }), out), realExec));
+		assert.equal(result, 0, text);
+		return readJson(join(campaignDirOf(out), 'picked', 'eval.json')).runs.map((run: { grades?: object }) => Object.keys(run.grades ?? {}).sort().join());
+	};
+	assert.deepEqual(await gradesOf('graders-all'), ['one,two', 'one,two']);
+	assert.deepEqual(await gradesOf('graders-one', ['one']), ['one', 'one']);
+	assert.deepEqual(await gradesOf('graders-none', []), ['', '']);
+});
+
+test('graders: a spec may lack a grader, but a name that no spec has, a duplicate and a bad type are refused', () => {
+	const load = (path: string) => ({ name: basename(path), configs: [{ name: 'base' }, { name: 'tested' }], graders: path.endsWith('a') ? [countingGrader('one')] : [countingGrader('two')] }) as unknown as Spec;
+	const raw = (graders: unknown) => ({ name: 'c', specs: ['a', 'b'], reference: 'base', runs: 1, budget: { usd: 5 }, graders });
+	const specs = validateCampaign(raw(['one']), '/d', load).specs;
+	assert.deepEqual(specs.map(({ spec }) => spec.graders?.map((grader) => grader.name)), [['one'], undefined]);
+	assert.deepEqual(validateCampaign(raw([]), '/d', load).specs.map(({ spec }) => spec.graders), [undefined, undefined]);
+	for (const graders of [['three'], ['one', 'one'], 'one', [1]]) assert.throws(() => validateCampaign(raw(graders), '/d', load), (error: unknown) => error instanceof SpecError && error.message.includes('campaign.graders'));
+});
+
+test('--id names the folder, and is refused when it is malformed, exists or comes with --resume', async () => {
+	const out = join(root, 'out-id');
+	const file = campaignFile('with-id', { specs: [specFile('alpha')], runs: 1 });
+	const id = '20261130-101112-with-id';
+	const first = await quiet(() => runCampaign([...argv(file, out), '--id', id], realExec));
+	assert.equal(first.result, 0, first.out);
+	assert.equal(readJson(join(out, 'campaigns', id, 'campaign.json')).id, id);
+	for (const bad of [['--id', id], ['--id', '../x'], ['--id', '20261130-101112-A'], ['--id', '20261130-101113-x', '--resume', join(out, 'campaigns', id)]]) {
+		const agents = spy();
+		const { result } = await quiet(() => runCampaign([...argv(file, out), ...bad], agents.exec));
+		assert.equal(result, 2, bad.join(' '));
+		assert.equal(agents.agents().length, 0);
+	}
+});
+
+test('--dry-run --json prints one line: the runs, the maximum and the cap of the graders', async () => {
+	const plan = async (extra: Record<string, unknown>, spec: Record<string, unknown> = {}, args: string[] = []) => {
+		const out = join(root, 'out-json');
+		const { result, out: text } = await quiet(() => runCampaign([...argv(campaignFile('json-plan', { specs: [specFile('jalpha', ['base', 'tested'], spec)], ...extra }), out), '--dry-run', '--json', ...args], realExec));
+		assert.equal(result, 0, text);
+		assert.equal(existsSync(out), false);
+		assert.equal(text.split('\n').length, 1, text);
+		return JSON.parse(text);
+	};
+	const graders = [countingGrader('one')];
+	assert.deepEqual(await plan({}, {}, ['--id', '20261130-101112-x']), { id: '20261130-101112-x', runs: 4, maxUsd: 4, gradersUsd: 0 });
+	assert.equal((await plan({}, { graders })).gradersUsd, null);
+	assert.equal((await plan({}, { graders, budget: { perRunUsd: 1, perEvalUsd: 6, gradersUsd: 3 } })).gradersUsd, 3);
+	assert.equal((await plan({ budget: { usd: 50, gradersUsd: 2 } }, { graders })).gradersUsd, 2);
+	assert.equal((await plan({ graders: [] }, { graders })).gradersUsd, 0);
+	assert.equal((await plan({}, { graders }, ['--no-grade'])).gradersUsd, 0);
+	assert.equal((await plan({}, { graders: [{ name: 'p', kind: 'pattern', rules: [{ name: 'r', pattern: 'x', severity: 'minor' }] }] })).gradersUsd, 0);
+	assert.equal((await plan({ budget: { usd: 3 } })).maxUsd, 3);
+	const alone = await quiet(() => runCampaign([...argv(campaignFile('json-alone'), join(root, 'out-json-alone')), '--json'], realExec));
+	assert.equal(alone.result, 2);
+});
+
+test('a stop file ends the campaign after the current run, grades what finished, and --resume runs the rest', async () => {
+	const out = join(root, 'out-stop');
+	const file = campaignFile('stopped', { specs: [specFile('salpha', ['base', 'tested'], { graders: [countingGrader('one')] })] });
+	const id = '20261130-101112-stopped';
+	const first = spy((number, options) => {
+		if (number === 2) writeFileSync(join(out, 'campaigns', id, 'stop'), '');
+		return options;
+	});
+	const { result, out: text } = await quiet(() => runCampaign([...argv(file, out), '--id', id], first.exec));
+	assert.equal(result, 130, text);
+	assert.equal(first.agents().length, 2);
+	const dir = join(out, 'campaigns', id);
+	assert.equal(readJson(join(dir, 'campaign.json')).status, 'interrupted');
+	// The run that was going when the file came finished: it was not killed.
+	assert.deepEqual(readJson(join(dir, 'campaign.json')).results.map((entry: { status: string }) => entry.status), ['ok', 'ok', 'interrupted', 'interrupted']);
+	const runs = readJson(join(dir, 'salpha', 'eval.json')).runs;
+	assert.deepEqual(runs.map((run: { grades?: { one?: { status: string } } }) => run.grades?.one?.status), ['ok', 'ok', 'skipped', 'skipped']);
+
+	const second = spy();
+	const resumed = await quiet(() => runCampaign(['--resume', dir, '--claude', FAKE, '--out', out], second.exec));
+	assert.equal(resumed.result, 0, resumed.out);
+	assert.equal(second.agents().length, 2);
+	assert.equal(existsSync(join(dir, 'stop')), false);
+	assert.equal(readJson(join(dir, 'campaign.json')).status, 'done');
+});
+
+test('a stop file on the last run is a normal end', async () => {
+	const out = join(root, 'out-stop-last');
+	const file = campaignFile('stop-last', { specs: [specFile('alpha')], runs: 1 });
+	const id = '20261130-101112-stop-last';
+	const exec = spy((number, options) => {
+		if (number === 2) writeFileSync(join(out, 'campaigns', id, 'stop'), '');
+		return options;
+	});
+	assert.equal((await quiet(() => runCampaign([...argv(file, out), '--id', id], exec.exec))).result, 0);
+	assert.equal(readJson(join(out, 'campaigns', id, 'campaign.json')).status, 'done');
+});

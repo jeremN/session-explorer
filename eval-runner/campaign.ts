@@ -1,7 +1,7 @@
 // Campaign: several specs (tasks) under several configs, with one budget, one reference config and a report.
-// Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run] [--no-grade] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]
+// Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]
 // Exit codes: 0 done (or --help, or a dry run), 1 a run failed to start or an I/O error, 2 invalid file or arguments, 130 stopped by Ctrl-C.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -21,10 +21,13 @@ import { median } from './stats.ts';
 import type { RunRecord } from './stats.ts';
 import { changeNote, sourceStatus, treeWarning } from './workspace.ts';
 
-const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run] [--no-grade] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]
+const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]
 
   <campaign.json>  the campaign: the specs, the configs, the reference, the runs, the order and the budget
   --dry-run        validate the file and print the planned runs. Starts no agent and writes nothing.
+  --json           with --dry-run: print one JSON line { id, runs, maxUsd, gradersUsd } and nothing else.
+                   gradersUsd is the cap of the graders, or null when a spec sets none.
+  --id ID          the id of the campaign, YYYYMMDD-HHMMSS-<name>, and its folder. Not with --resume.
   --no-grade       do not run the graders of the specs after the runs. eval-runner/grade.ts runs them later.
   --resume DIR     run again the runs of the campaign directory DIR that are missing or interrupted. The file is optional.
   --keep           keep the clone of every run
@@ -36,6 +39,8 @@ const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run] [
 
   Ctrl-C stops the campaign: queued runs never start, running runs are killed, and campaign.json is written.
   A second Ctrl-C exits at once. --resume then runs what is left.
+  A file named stop in the folder of the campaign ends it after the running runs: the graders run, then --resume
+  runs what is left.
 `;
 
 export type Campaign = {
@@ -53,7 +58,7 @@ export type Campaign = {
 	file: Record<string, unknown>;
 };
 
-const KNOWN = ['name', 'specs', 'configs', 'reference', 'runs', 'order', 'concurrency', 'budget', 'retries'];
+const KNOWN = ['name', 'specs', 'configs', 'reference', 'runs', 'order', 'concurrency', 'budget', 'retries', 'graders'];
 const fail = (field: string, problem: string): never => {
 	throw new SpecError(`${field}: ${problem}`);
 };
@@ -108,6 +113,18 @@ export function validateCampaign(raw: unknown, dir: string, load: (path: string)
 	}
 	if (!configs.includes(reference)) fail('campaign.reference', `${reference} is not one of the configs: ${configs.join(', ')}`);
 	if (configs.length < 2) fail('campaign.configs', 'a campaign compares at least two configs');
+	// Without `graders`, every grader of each spec runs.
+	if (raw.graders !== undefined) {
+		if (!Array.isArray(raw.graders)) return fail('campaign.graders', 'required array of grader names');
+		const graders = (raw.graders as unknown[]).map((entry, index) => text(entry, `campaign.graders[${index}]`));
+		if (new Set(graders).size !== graders.length) fail('campaign.graders', 'duplicate grader name');
+		for (const grader of graders) if (!specs.some(({ spec }) => spec.graders?.some((entry) => entry.name === grader))) fail('campaign.graders', `no spec has the grader ${grader}`);
+		for (const { spec } of specs) {
+			const kept = (spec.graders ?? []).filter((grader) => graders.includes(grader.name));
+			if (kept.length > 0) spec.graders = kept;
+			else delete spec.graders;
+		}
+	}
 	// Each spec keeps the campaign configs, in the order of the campaign, and the campaign sets its runs.
 	for (const { spec } of specs) {
 		spec.configs = configs.map((config) => spec.configs.find((entry) => entry.name === config)!);
@@ -132,10 +149,10 @@ export function planCampaign(specs: { name: string }[], configs: string[], runs:
 	return all.filter((entry) => !skip.has(entry.key));
 }
 
-type CliOptions = { file?: string; resume?: string; dryRun: boolean; noGrade: boolean; keep: boolean; bin: Options['bin']; docker: string; out: string };
+type CliOptions = { file?: string; resume?: string; id?: string; dryRun: boolean; json: boolean; noGrade: boolean; keep: boolean; bin: Options['bin']; docker: string; out: string };
 
 function parseArgs(argv: string[]): CliOptions | 'help' {
-	const options: CliOptions = { dryRun: false, noGrade: false, keep: false, bin: { claude: 'claude', codex: 'codex', opencode: 'opencode' }, docker: 'docker', out: join(import.meta.dirname, 'out') };
+	const options: CliOptions = { dryRun: false, json: false, noGrade: false, keep: false, bin: { claude: 'claude', codex: 'codex', opencode: 'opencode' }, docker: 'docker', out: join(import.meta.dirname, 'out') };
 	for (let index = 0; index < argv.length; index++) {
 		const flag = argv[index];
 		const value = () => {
@@ -145,6 +162,8 @@ function parseArgs(argv: string[]): CliOptions | 'help' {
 		};
 		if (flag === '--help' || flag === '-h') return 'help';
 		else if (flag === '--dry-run') options.dryRun = true;
+		else if (flag === '--json') options.json = true;
+		else if (flag === '--id') options.id = value();
 		else if (flag === '--no-grade') options.noGrade = true;
 		else if (flag === '--keep') options.keep = true;
 		else if (flag === '--resume') options.resume = resolve(value());
@@ -158,6 +177,12 @@ function parseArgs(argv: string[]): CliOptions | 'help' {
 		else options.file = flag;
 	}
 	if (!options.file && !options.resume) throw new SpecError('<campaign.json>: required');
+	if (options.json && !options.dryRun) throw new SpecError('--json: only with --dry-run');
+	if (options.id !== undefined) {
+		if (options.resume) throw new SpecError('--id: not with --resume, which keeps the id of the campaign');
+		if (!/^[0-9]{8}-[0-9]{6}-[a-z0-9-]+$/.test(options.id)) throw new SpecError('--id: must match YYYYMMDD-HHMMSS-[a-z0-9-]+');
+		if (existsSync(join(options.out, 'campaigns', options.id))) throw new SpecError(`--id: ${options.id} exists`);
+	}
 	return options;
 }
 
@@ -249,7 +274,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 		return error.exitCode;
 	}
 
-	const campaignId = previous?.id ?? `${stamp()}-${campaign.name}`;
+	const campaignId = previous?.id ?? cli.id ?? `${stamp()}-${campaign.name}`;
 	const campaignsDir = join(cli.out, 'campaigns');
 	const campaignDir = cli.resume ?? join(campaignsDir, campaignId);
 	// A campaign never reads or writes the run cache: a reused run would break the order and the counts.
@@ -287,6 +312,15 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	const spentBefore = previous?.spent ?? 0;
 	const maxSpend = Math.min(planned.reduce((sum, job) => sum + perRun(job.spec), 0), campaign.budget.usd - spentBefore);
 
+	if (cli.json) {
+		// The caps that the runner enforces. A spec with a command grader and no cap has none: null says so.
+		const graded = cli.noGrade ? [] : specsOf.filter((spec) => spec.graders?.some((grader) => grader.kind === 'command'));
+		const caps = graded.map((spec) => spec.budget.gradersUsd);
+		const left = campaign.budget.gradersUsd === undefined ? undefined : Math.max(0, campaign.budget.gradersUsd - (previous?.gradersSpent ?? 0));
+		const gradersUsd = graded.length === 0 ? 0 : (left ?? (caps.some((cap) => cap === undefined) ? null : caps.reduce<number>((sum, cap) => sum + cap!, 0)));
+		console.log(JSON.stringify({ id: campaignId, runs: planned.length, maxUsd: dollars(maxSpend), gradersUsd: gradersUsd === null ? null : dollars(gradersUsd) }));
+		return 0;
+	}
 	console.log(`Campaign ${campaignId}: ${planned.length} runs (${specsOf.length} specs x ${campaign.configs.length} configs x ${campaign.runs}, order ${campaign.order}, concurrency ${campaign.concurrency}${previous ? `, ${have.size} already done` : ''})`);
 	console.log(`Reference: ${campaign.reference}`);
 	for (const [position, job] of planned.entries()) console.log(`[${position + 1}] ${job.spec} ${job.id}`);
@@ -297,6 +331,14 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	const controller = new AbortController();
 	if (outer?.aborted) controller.abort();
 	outer?.addEventListener('abort', () => controller.abort(), { once: true });
+	// A stop file ends the campaign after the running runs: no job starts, and nothing is killed. A kill stops the jobs too.
+	const stopper = new AbortController();
+	controller.signal.addEventListener('abort', () => stopper.abort(), { once: true });
+	if (controller.signal.aborted) stopper.abort();
+	const stopFile = join(campaignDir, 'stop');
+	const checkStop = () => {
+		if (existsSync(stopFile)) stopper.abort();
+	};
 	let fatal = false;
 	let anyFailed = false;
 
@@ -306,6 +348,8 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 		state.costs = state.runs.map((run) => run.cliCostUsd).filter((value): value is number => typeof value === 'number');
 	}
 	mkdirSync(campaignDir, { recursive: true });
+	// The stop of the earlier start.
+	if (previous) rmSync(stopFile, { force: true });
 	const attempts = new Map<string, { attempts: number; costUsd: number }>(previous?.results.map((result) => [`${result.spec}/${result.id}`, { attempts: result.attempts, costUsd: result.costUsd }]));
 	let gradersSpent = previous?.gradersSpent ?? 0;
 	const totalSpent = () => [...states.values()].reduce((sum, state) => sum + state.spent, 0);
@@ -363,7 +407,8 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	const jobs: Job[] = planned.map((job) => ({
 		id: job.key,
 		estimateUsd: () => estimate(job.spec),
-		run: async (signal) => {
+		// The signal of the scheduler is the stop: a running run gets the one of the kill.
+		run: async () => {
 			const state = states.get(job.spec)!;
 			const { prepared } = state;
 			const config = prepared.spec.configs.find((entry) => entry.name === job.config)!;
@@ -377,7 +422,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 				console.log(`${job.spec} ${job.id} error: ${prepared.editErrors[job.config]}`);
 				return { costUsd: 0 };
 			}
-			const context = { exec, spec: prepared.spec, options, baseSha: prepared.baseSha, evalId: prepared.evalId, evalDir: prepared.evalDir, image: prepared.image, opencodeVersion: prepared.versions.opencode, mirror: prepared.mirror, imageId: prepared.imageId, signal };
+			const context = { exec, spec: prepared.spec, options, baseSha: prepared.baseSha, evalId: prepared.evalId, evalDir: prepared.evalDir, image: prepared.image, opencodeVersion: prepared.versions.opencode, mirror: prepared.mirror, imageId: prepared.imageId, signal: controller.signal };
 			// The baseline is the status right before this run, so an edit of the user between two runs never counts.
 			const statusBefore = await sourceStatus(exec, prepared.spec.task.repo);
 			const { record, failed, transient } = await runOne(context, { id: job.id, config, index: job.index });
@@ -405,11 +450,15 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 			writeCampaign('running');
 			finished += 1;
 			console.log(`[${finished}/${planned.length}] ${job.spec} ${job.id} ${record.status}${transient ? ' (transient)' : ''}, check ${record.acceptance?.passed ? 'passed' : 'failed'}, ${record.metrics?.cost ?? '?'} $, ${record.wallSec ?? '?'} s`);
+			checkStop();
 			return { costUsd, transient: transient && !fatal, interrupted: record.status === 'interrupted' };
 		}
 	}));
 
-	const results = await schedule(jobs, { concurrency: campaign.concurrency, budgetUsd: campaign.budget.usd - spentBefore, retries: campaign.retries, backoffMs, signal: controller.signal });
+	const stopTimer = setInterval(checkStop, 1000);
+	checkStop();
+	const results = await schedule(jobs, { concurrency: campaign.concurrency, budgetUsd: campaign.budget.usd - spentBefore, retries: campaign.retries, backoffMs, signal: stopper.signal });
+	clearInterval(stopTimer);
 	// A run that never started has no record yet. The eval keeps it, so a reader sees what the campaign planned.
 	for (const [position, result] of results.entries()) {
 		const job = planned[position];
@@ -422,6 +471,8 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	if (budgetStopped > 0) console.log(`${budgetStopped} runs not started: ${BUDGET_NOTE}.`);
 	for (const name of states.keys()) save(name);
 	const interrupted = controller.signal.aborted;
+	// A stop that came during the last run left nothing out: the campaign is done.
+	const stopped = !interrupted && stopper.signal.aborted && results.some((result) => result.status === 'interrupted');
 
 	// One status per repo, taken after the runs: a change after it comes from the graders.
 	const repos = [...new Set([...states.values()].map((state) => state.prepared.spec.task.repo))];
@@ -447,7 +498,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	} catch (error) {
 		console.log(`No report: ${(error as Error).message}`);
 	}
-	writeCampaign(interrupted ? 'interrupted' : 'done');
+	writeCampaign(interrupted || stopped ? 'interrupted' : 'done');
 	for (const state of states.values()) {
 		try {
 			rmdirSync(join(tmpdir(), 'eval-runner', state.prepared.evalId));
@@ -461,8 +512,8 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 		if (warning) console.error(warning);
 	}
 	console.log(`Spent ${dollars(totalSpent())} $${gradersSpent > 0 ? `, graders ${dollars(gradersSpent)} $` : ''}. Results in ${campaignDir}`);
-	if (interrupted && !fatal) console.log(`Interrupted. Run again with: --resume ${campaignDir}`);
-	return fatal ? 1 : interrupted ? 130 : anyFailed ? 1 : 0;
+	if ((interrupted || stopped) && !fatal) console.log(`Interrupted. Run again with: --resume ${campaignDir}`);
+	return fatal ? 1 : interrupted || stopped ? 130 : anyFailed ? 1 : 0;
 }
 
 function readEvalSpent(evalDir: string): number | undefined {

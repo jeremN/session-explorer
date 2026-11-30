@@ -550,7 +550,7 @@ pnpm eval:campaign campaign.json --resume eval-runner/out/campaigns/<id>   # run
 pnpm eval:campaign-report <evalDir>... --reference bare   # the report of finished evals, no run
 ```
 
-Options: `[--dry-run] [--no-grade] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]`. Exit codes: 0 done, 1 a run failed to start or an I/O error, 2 invalid file or arguments, 130 stopped by Ctrl-C.
+Options: `[--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]`. Exit codes: 0 done, 1 a run failed to start or an I/O error, 2 invalid file or arguments, 130 stopped by Ctrl-C.
 
 #### Campaign file
 
@@ -567,6 +567,7 @@ One JSON file. Paths in `specs` resolve against the folder of the campaign file.
 | `concurrency` | Runs at the same time, 1 to 16. Default 1. |
 | `budget` | `{ usd, gradersUsd? }`. `usd` is the budget of all the agent runs of all the specs. `gradersUsd` is the budget of all the command graders. |
 | `retries` | Retries of a transient failure, 0 to 5. Default 0. |
+| `graders` | Optional grader names. Only these graders of each spec run, and `[]` runs none. A name that no spec has is an error. Default: every grader. |
 
 ```json
 {
@@ -612,6 +613,8 @@ A run that fails for a transient reason runs again, up to `retries` times, after
 - Ctrl-C (SIGINT or SIGTERM) stops the campaign. Queued runs never start. Running agents get SIGTERM, then SIGKILL after 10 s, on their whole process group. These runs get the status `interrupted` and do not count in `n`. The runner writes `campaign.json` and exits with 130. It skips the graders.
 - A run that is in its acceptance check finishes the check first.
 - A second Ctrl-C kills every agent group and exits at once. A container of a killed agent can stay: `docker ps` shows it, and its name starts with `eval-`.
+- A file named `stop` in the folder of the campaign ends it after the running runs. Nothing is killed, the graders run, the status is `interrupted` and the exit code is 130.
+- `--id <id>` (`YYYYMMDD-HHMMSS-<name>`) sets the id, so a caller knows the folder before the start. `--dry-run --json` prints one line, `{ id, runs, maxUsd, gradersUsd }`. `gradersUsd` is `null` when a command grader has no cap.
 - `--resume <campaignDir>` runs only the runs that are missing or `interrupted`. It keeps the finished runs, the SHA of each base commit and the spend. The campaign file is optional on a resume: without it, the runner reads the file that `campaign.json` holds. A run that stopped on the budget stays stopped. To run more, start a new campaign.
 
 #### The report
