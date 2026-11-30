@@ -143,3 +143,19 @@ test('a failed check in a container says when the diff changes the dependencies'
 	assert.match((await runCheck(realExec, task, join(root, 'specs'), clone, clone, where)).note!, /package\.json, and the check has no network/);
 	assert.equal((await runCheck(realExec, { ...task, acceptance: { command: 'true', timeoutSec: 5 } }, join(root, 'specs'), clone, clone, where)).note, undefined);
 });
+
+test('a diff with binary and Latin-1 files is checked: a pass passes, and a failure is no infra', async () => {
+	writeFileSync(join(repo, 'logo.bin'), Buffer.from([0, 1, 1, 255]));
+	await git('add', '-A');
+	await git('commit', '-q', '-m', 'logo');
+	const env = { FAKE_CLAUDE_BINARY: '1' };
+	const bytes = 'node -e "const { readFileSync } = require(\'fs\'); console.log([\'added.bin\', \'logo.bin\', \'latin1.txt\'].map((file) => readFileSync(file).toString(\'hex\')).join())"';
+	const passed = await runSpec('binary', { acceptance: { command: bytes } }, { env });
+	assert.equal(passed.run.acceptance.passed, true, passed.run.acceptance.note);
+	assert.equal(readFileSync(join(passed.dir!, 'runs', 'baseline-1', 'acceptance.log'), 'utf8').trim(), '000102ff,000909fe,e90a');
+	const failed = await runSpec('binary-failed', { acceptance: { command: 'exit 1' } }, { env });
+	assert.deepEqual([failed.run.acceptance.passed, failed.run.acceptance.infra, failed.run.acceptance.exitCode], [false, undefined, 1]);
+	// diff.patch keeps its form: it names a binary file and holds no content of it.
+	assert.match(readFileSync(join(passed.dir!, 'runs', 'baseline-1', 'diff.patch'), 'utf8'), /Binary files .*added\.bin differ/);
+	assert.deepEqual(readdirSync(tmp).filter((name) => name.startsWith('eval-check-')), []);
+});

@@ -33,6 +33,12 @@ if (process.env.FAKE_CLAUDE_ARGV) {
 	);
 }
 const mode = process.env.FAKE_CLAUDE_MODE;
+// FAKE_CLAUDE_BINARY: the agent adds a binary file and a Latin-1 file, and changes logo.bin when the repo has one.
+if (process.env.FAKE_CLAUDE_BINARY) {
+	writeFileSync('added.bin', Buffer.from([0, 1, 2, 255]));
+	writeFileSync('latin1.txt', Buffer.from([0xe9, 0x0a]));
+	if (existsSync('logo.bin')) writeFileSync('logo.bin', Buffer.from([0, 9, 9, 254]));
+}
 // FAKE_CLAUDE_HOOK_COSTS: comma-separated costs a hook appends to EVAL_COST_LOG, one JSON line each; "bad" writes a line that is no cost.
 if (process.env.FAKE_CLAUDE_HOOK_COSTS && process.env.EVAL_COST_LOG) {
 	const { appendFileSync } = await import('node:fs');

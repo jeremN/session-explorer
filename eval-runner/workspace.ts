@@ -230,6 +230,13 @@ export async function collectDiff(exec: Exec, dir: string, setupSha: string, git
 	return { patch, files, added, deleted };
 }
 
+// The whole change of the clone, binary content included, for a clone made again at once. Call it right after collectDiff:
+// it reads the index of that call. git writes the file itself, so a text that is not UTF-8 keeps its bytes.
+export async function writeFullPatch(exec: Exec, dir: string, setupSha: string, gitDir: string, file: string, fileMode = true) {
+	lockGitDir(gitDir, fileMode);
+	await git(exec, dir, ['--git-dir', gitDir, '--work-tree', dir, 'diff', '--cached', '--no-ext-diff', '--no-textconv', '--binary', `--output=${file}`, setupSha], true);
+}
+
 export async function removeWorkspace(dir: string) {
 	rmSync(dir, { recursive: true, force: true });
 }

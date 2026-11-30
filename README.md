@@ -479,7 +479,8 @@ Rules:
 - The id of the image is part of the cache key. A rebuilt image gives new runs, and a campaign does not resume with another image.
 - The check uses a new clone: the base, the setup, the saved diff, the hidden tests. So the agent leaves nothing else for it, and a run costs one more setup. `setup` replaces `task.setup` for this clone. It runs on the host with the network, before the diff.
 - Files that git ignores and that the agent made do not reach the check.
-- `acceptance.infra` with a `note` means that the clone or the container could not be made: the setup failed, the saved diff does not give the same change (a binary file), a file is a hard link, or Docker refused. Such a run says nothing about the agent, and the routing table leaves it out.
+- `acceptance.infra` with a `note` means that the clone or the container could not be made: the setup failed, the diff does not give the same change, a file is a hard link, or Docker refused. Such a run says nothing about the agent, and the routing table leaves it out.
+- A run keeps a whole patch, binary content included, until its check ends. `diff.patch` has no binary content, so `recheck` refuses a run with a binary file, and a command grader gives an error for it.
 - A diff that adds a package fails its check, because the check has no network. The `note` names the manifest.
 - A spec folder that holds your home folder or the temporary folder is an error. The container can read the other files of the spec folder.
 
