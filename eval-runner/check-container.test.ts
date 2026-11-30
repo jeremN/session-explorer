@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { linkSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -29,7 +29,7 @@ const run = (exec: Exec, extra: object = {}) => runUntrusted(exec, { command: 'n
 test('checkArgs: no network, no capability, a read-only root, the clone and read-only folders, and no value in the argv', () => {
 	const { args, env } = checkArgs(options);
 	assert.deepEqual(args, [
-		...['run', '--rm', '--init', '--pull', 'never', '--name', 'run-1-check', '--network', 'none', '--user', '501:20'],
+		...['run', '--init', '--pull', 'never', '--name', 'run-1-check', '--network', 'none', '--user', '501:20'],
 		...['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--read-only'],
 		...['--memory', '4g', '--memory-swap', '4g', '--cpus', '2'],
 		...['--tmpfs', '/tmp:mode=1777,exec', '--tmpfs', '/home/agent:mode=1777,exec'],
@@ -78,6 +78,12 @@ test('exit 125 is an infra failure, 137 gets a note, 126, 127 and a timeout are 
 		const { infra, note, code } = await run(fake(result).exec);
 		return { infra, note, code };
 	};
+	// The code of an agent can exit 125 itself: that is a failure, not infra.
+	const started = fake({ code: 125 });
+	const own: Exec = async (command, args, given) => (args[0] === 'inspect' ? { code: 0, stdout: '2026-11-30T10:00:00Z\n', stderr: '', timedOut: false } : started.exec(command, args, given));
+	assert.equal((await run(own)).infra, undefined);
+	const never: Exec = async (command, args, given) => (args[0] === 'inspect' ? { code: 0, stdout: '0001-01-01T00:00:00Z\n', stderr: '', timedOut: false } : started.exec(command, args, given));
+	assert.match((await run(never)).infra!, /docker run failed/);
 	const refused = await of({ code: 125, stderr: 'docker: no such image' });
 	assert.match(refused.infra!, /no such image/);
 	assert.match((await of({ code: 137 })).note!, /out of memory \(limit 4g\)/);
@@ -112,4 +118,17 @@ test('hardLink names a file that another folder can share, and nothing in a plai
 	assert.equal(await hardLink(realExec, clone), join(clone, 'linked'));
 	// A search that fails proves nothing.
 	await assert.rejects(hardLink(realExec, join(root, 'no-such-clone')), /hard link/);
+});
+
+test('an aborted signal still removes the container', async () => {
+	// A campaign gives its signal to each call of its graders, so the cleanup call does not start either.
+	const log = join(root, 'rm.log');
+	const docker = join(root, 'docker.sh');
+	writeFileSync(docker, `#!/bin/sh\necho "$@" >> "${log}"\n`, { mode: 0o755 });
+	const controller = new AbortController();
+	controller.abort();
+	const exec: Exec = (command, args, given) => realExec(command, args, { ...given, signal: controller.signal });
+	const result = await run(exec, { docker });
+	assert.equal(result.aborted, true);
+	assert.match(readFileSync(log, 'utf8'), /rm --force run-1-check/);
 });

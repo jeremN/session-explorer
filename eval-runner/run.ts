@@ -9,7 +9,8 @@ import { dirname, join, resolve } from 'node:path';
 import { cacheKey, readCache, writeCache } from './cache.ts';
 import { claudeInvocation, claudeOutcome, codexHome, codexInvocation, codexOutcome, opencodeConfigHome, opencodeInvocation, opencodeOutcome } from './agents.ts';
 import type { Invocation, Outcome } from './agents.ts';
-import { runCheck } from './check.ts';
+import { checkImage } from './check-container.ts';
+import { checkName, containerCheck, runCheck } from './check.ts';
 import { startServices, stopServices } from './services.ts';
 import type { Services } from './services.ts';
 import { setupFiles } from './command.ts';
@@ -129,7 +130,7 @@ function outcomeOf(config: Config, stdout: string, prompt: string, start: number
 }
 
 // `signal`: a campaign aborts the run with it. Only the setup and the agent carry it: the cleanup always runs.
-export type RunContext = { exec: Exec; spec: Spec; options: Options; baseSha: string; evalId: string; evalDir: string; image: string; opencodeVersion?: string; mirror?: string; signal?: AbortSignal };
+export type RunContext = { exec: Exec; spec: Spec; options: Options; baseSha: string; evalId: string; evalDir: string; image: string; opencodeVersion?: string; mirror?: string; imageId?: string; signal?: AbortSignal };
 // `transient`: the run failed for a reason that a new run can fix (an overloaded API, an agent killed by a signal).
 export type RunOutcome = { record: RunRecord; failed: boolean; transient: boolean };
 
@@ -139,7 +140,7 @@ const TRANSIENT = /overloaded|\b529\b|rate.?limit|ECONNRESET|ETIMEDOUT|EAI_AGAIN
 // A process that never started (a missing executable) is not transient: a new run fails the same way.
 const NOT_STARTED = /\bspawn\b|ENOENT|EACCES/;
 
-export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, image, opencodeVersion, mirror, signal }: RunContext, planned: Planned): Promise<RunOutcome> {
+export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, image, opencodeVersion, mirror, imageId, signal }: RunContext, planned: Planned): Promise<RunOutcome> {
 	const sessionId = randomUUID();
 	const name = containerName(evalId, planned.id);
 	const runDir = join(evalDir, 'runs', planned.id);
@@ -251,7 +252,9 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		writeFileSync(join(runDir, 'diff.patch'), patch);
 		record.diff = diff;
 
-		record.acceptance = await runCheck(exec, spec.task, spec.dir, clone, runDir);
+		record.acceptance = spec.task.container
+			? await containerCheck(exec, { task: spec.task, baseSha, specDir: spec.dir, setup: setupFiles(planned.config), mirror, saved: diff, runDir, where: { imageId: imageId ?? '', name: checkName(evalId, planned.id), docker: options.docker } })
+			: await runCheck(exec, spec.task, spec.dir, clone, runDir);
 	} catch (error) {
 		if (error instanceof Interrupted) {
 			// The agent never finished: the run is no sample, and its files are partial.
@@ -308,6 +311,8 @@ export type Prepared = {
 	cacheDir: string;
 	// The bare mirror that the runs and the blind graders clone from. Not set with `task.mirror: false` or `--dry-run`.
 	mirror?: string;
+	// The id of the image of task.container.
+	imageId?: string;
 	// The runs reused from the cache, and how many each config has.
 	reused: RunRecord[];
 	have: Record<string, number>;
@@ -343,6 +348,16 @@ export async function prepareEval(exec: Exec, spec: Spec, options: Options, { ev
 		console.error(problem);
 		return { code: 2 };
 	}
+	// The image of the check. Its id is part of the key, so --dry-run needs Docker too.
+	let imageId: string | undefined;
+	if (spec.task.container) {
+		const found = await checkImage(exec, spec.task.container.image, options.docker);
+		if ('problem' in found) {
+			console.error(found.problem);
+			return { code: 2 };
+		}
+		imageId = found.id;
+	}
 	// The files that the edits of each config give at the base. The cache key and edits.patch read them. An edit that
 	// fails ends the runs of its config before the agent starts, so it costs nothing.
 	const edited: Record<string, EditedFile[]> = {};
@@ -369,7 +384,7 @@ export async function prepareEval(exec: Exec, spec: Spec, options: Options, { ev
 		if (!announcedMirrors.has(mirror)) console.log(`Mirror of ${spec.task.repo}: ${mirror}`);
 		announcedMirrors.add(mirror);
 	}
-	const keys = Object.fromEntries(spec.configs.map((config) => [config.name, cacheKey({ task: spec.task, baseSha, config, cliVersion: versionOf(config), specDir: spec.dir, edited: edited[config.name] })]));
+	const keys = Object.fromEntries(spec.configs.map((config) => [config.name, cacheKey({ task: spec.task, baseSha, config, cliVersion: versionOf(config), specDir: spec.dir, edited: edited[config.name], imageId })]));
 	// The newest cached runs of each config, at most `spec.runs`. An unknown CLI version never reuses a run.
 	const cached = Object.fromEntries(spec.configs.map((config) => [config.name, !cache || options.noCache || versionOf(config) === 'unknown' || editErrors[config.name] ? [] : readCache(cacheDir, keys[config.name]).slice(-spec.runs)]));
 	// A reused run carries no grade: recheck.ts copies a graded record into the cache, and the graders of this spec grade it again.
@@ -383,7 +398,7 @@ export async function prepareEval(exec: Exec, spec: Spec, options: Options, { ev
 		record.steps = behavior.steps;
 	}
 	const have = Object.fromEntries(spec.configs.map((config) => [config.name, cached[config.name].length]));
-	return { spec, options, baseSha, evalId, evalDir, image, versions, cliVersion, edited, editErrors, keys, cacheDir, mirror, reused, have, editsPatches: {} };
+	return { spec, options, baseSha, evalId, evalDir, image, versions, cliVersion, edited, editErrors, keys, cacheDir, mirror, imageId, reused, have, editsPatches: {} };
 }
 
 // Creates the eval directory and writes what each config measured: the diff of its edited files against the base.
@@ -397,7 +412,7 @@ export async function startEval(exec: Exec, prepared: Prepared) {
 	}
 }
 
-export function saveEval({ spec, evalId, evalDir, cliVersion, baseSha, editsPatches }: Prepared, runs: RunRecord[], spent: number) {
+export function saveEval({ spec, evalId, evalDir, cliVersion, baseSha, editsPatches, imageId }: Prepared, runs: RunRecord[], spent: number) {
 	const stats = aggregate(runs, spec.configs.map((config) => config.name));
 	const saved = {
 		schema: 'eval-runner/v1',
@@ -406,6 +421,7 @@ export function saveEval({ spec, evalId, evalDir, cliVersion, baseSha, editsPatc
 		generatedAt: new Date().toISOString(),
 		cliVersion,
 		baseSha,
+		...(imageId ? { checkImage: imageId } : {}),
 		spec,
 		spent: dollars(spent),
 		configs: spec.configs.map((config) => ({ name: config.name, agent: config.agent ?? 'claude', model: config.model ?? null, ...stats[config.name], ...(editsPatches[config.name] ? { editsPatch: editsPatches[config.name] } : {}) })),
@@ -464,7 +480,7 @@ export async function runEval(argv: string[], exec: Exec = realExec): Promise<{ 
 	const evalDir = join(options.out, evalId);
 	const prepared = await prepareEval(exec, spec, options, { evalId, evalDir });
 	if ('code' in prepared) return prepared;
-	const { baseSha, image, versions, edited, editErrors, keys, cacheDir, mirror, reused, have } = prepared;
+	const { baseSha, image, versions, edited, editErrors, keys, cacheDir, mirror, imageId, reused, have } = prepared;
 	const planned = planRuns(spec.configs, spec.runs, have);
 	const maxSpend = Math.min(planned.length * spec.budget.perRunUsd, spec.budget.perEvalUsd);
 
@@ -480,7 +496,7 @@ export async function runEval(argv: string[], exec: Exec = realExec): Promise<{ 
 	if (options.dryRun) return { code: 0 };
 
 	await startEval(exec, prepared);
-	const context: RunContext = { exec, spec, options, baseSha, evalId, evalDir, image, opencodeVersion: versions.opencode, mirror };
+	const context: RunContext = { exec, spec, options, baseSha, evalId, evalDir, image, opencodeVersion: versions.opencode, mirror, imageId };
 	// The guard window of the last run: the status of the source right before it and right after it. An edit of the user
 	// between two runs is in no window, so it never counts.
 	let guard: { before: string; after: string } | undefined;

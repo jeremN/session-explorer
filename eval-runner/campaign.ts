@@ -371,7 +371,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 				console.log(`${job.spec} ${job.id} error: ${prepared.editErrors[job.config]}`);
 				return { costUsd: 0 };
 			}
-			const context = { exec, spec: prepared.spec, options, baseSha: prepared.baseSha, evalId: prepared.evalId, evalDir: prepared.evalDir, image: prepared.image, opencodeVersion: prepared.versions.opencode, mirror: prepared.mirror, signal };
+			const context = { exec, spec: prepared.spec, options, baseSha: prepared.baseSha, evalId: prepared.evalId, evalDir: prepared.evalDir, image: prepared.image, opencodeVersion: prepared.versions.opencode, mirror: prepared.mirror, imageId: prepared.imageId, signal };
 			// The baseline is the status right before this run, so an edit of the user between two runs never counts.
 			const statusBefore = await sourceStatus(exec, prepared.spec.task.repo);
 			const { record, failed, transient } = await runOne(context, { id: job.id, config, index: job.index });

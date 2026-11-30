@@ -99,3 +99,38 @@ test('recheck with --spec takes its hidden tests and removes the cached copies o
 	const cache = readFileSync(join(out, 'cache', 'key.jsonl'), 'utf8').trim().split('\n');
 	assert.deepEqual(cache.map((line) => JSON.parse(line).evalId), ['other']);
 });
+
+test('recheck --spec takes the container of the spec, and stops without its image', async () => {
+	const docker = join(import.meta.dirname, 'fixtures', 'fake-docker.mjs');
+	const log = join(root, 'recheck-docker.log');
+	const { evalDir, task } = await fixture('container');
+	mkdirSync(join(root, 'container', 'specs'));
+	const spec = join(root, 'container', 'specs', 'spec.json');
+	const write = (container?: object) => writeFileSync(spec, JSON.stringify({ name: 'demo', task: { ...task, ...(container ? { container } : {}) }, budget: { perRunUsd: 1, perEvalUsd: 1 }, configs: [{ name: 'sonnet', model: 'sonnet' }] }));
+	const saved = () => JSON.parse(readFileSync(join(evalDir, 'eval.json'), 'utf8'));
+	write({ image: 'app:1', setup: { command: 'echo check > made-by-setup && rm made-by-setup' } });
+	process.env.FAKE_DOCKER_LOG = log;
+	Object.assign(console, { log: () => {}, error: () => {} });
+	try {
+		process.env.FAKE_DOCKER_NO_IMAGE = '1';
+		const before = readFileSync(join(evalDir, 'eval.json'), 'utf8');
+		assert.equal(await main([evalDir, '--spec', spec, '--docker', docker]), 2);
+		assert.equal(readFileSync(join(evalDir, 'eval.json'), 'utf8'), before);
+		delete process.env.FAKE_DOCKER_NO_IMAGE;
+		assert.equal(await main([evalDir, '--spec', spec, '--docker', docker]), 0);
+		assert.equal(saved().runs[0].acceptance.passed, true);
+		assert.equal(saved().spec.task.container.image, 'app:1');
+		assert.equal(readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('"--entrypoint"')).length, 1);
+		// The container of the saved task is used without --spec too, and a spec without one removes it.
+		assert.equal(await main([evalDir, '--docker', docker]), 0);
+		assert.equal(readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('"--entrypoint"')).length, 2);
+		write();
+		assert.equal(await main([evalDir, '--spec', spec, '--docker', docker]), 0);
+		assert.equal('container' in saved().spec.task, false);
+		assert.equal(readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('"--entrypoint"')).length, 2);
+	} finally {
+		Object.assign(console, quiet);
+		delete process.env.FAKE_DOCKER_LOG;
+		delete process.env.FAKE_DOCKER_NO_IMAGE;
+	}
+});

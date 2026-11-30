@@ -80,7 +80,7 @@ A grader that runs `claude` or `codex` finds its login through `HOME`. A login i
 
 Each container gets:
 
-- `docker run --rm --init --network none --user <uid>:<gid> --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 512 --memory … --memory-swap <same> --cpus …`;
+- `docker run --init --network none --user <uid>:<gid> --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 512 --memory … --memory-swap <same> --cpus …`;
 - tmpfs: `/tmp`, and `/home/agent` as `HOME`;
 - mounts: the clone at `/work`, read and write. The spec folder at its own absolute path, read-only, always. For a grader: `eval-runner/graders/` at its own path, read-only, and the copy of the diff (`EVAL_DIFF`), read-only;
 - the `EVAL_*` variables of today, `container.env`, and nothing else. Variables go by name (`-e NAME`), as in `containerize`, except `HOME`, which goes as `-e HOME=/home/agent`: by name it would change the home of the Docker client. The Docker client itself keeps the whole environment of the runner, because it needs `DOCKER_HOST`, `DOCKER_CONTEXT` and `HOME`. Only the `-e` names reach the container.
@@ -91,7 +91,7 @@ A spec folder can hold other tasks, so the container can read their text. It has
 
 The name of the container is `containerName(evalId, runId)` with the suffix `-check` or `-grade-<grader>-<sample>`. The runner removes it by name after each call, also after a timeout or an abort. An acceptance log and a grade log keep their place and size limit.
 
-**Docker errors are not agent errors.** Exit code 125 from `docker run` (the daemon refused) is an infra failure: `acceptance.infra: true`, or a grade with the status `error`. Codes 126 and 127 belong to the command, as today. Exit code 137 without a timeout gets the note "killed, probably out of memory (limit 4g)".
+**Docker errors are not agent errors.** Exit code 125 from `docker run`, for a container that never started (`docker inspect`), is an infra failure. The command can exit 125 itself, and that is a failure. An infra failure is `acceptance.infra: true`, or a grade with the status `error`. Codes 126 and 127 belong to the command, as today. Exit code 137 without a timeout gets the note "killed, probably out of memory (limit 4g)".
 
 ## The clone of the check
 

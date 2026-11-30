@@ -28,8 +28,9 @@ export type RunRecord = {
 	status: Status;
 	sessionId?: string;
 	// `tests`: what the test runner of the check counted (see testcount.ts), when the check is a test run.
-	// `infra`: the check exited with task.acceptance.infraExitCode, so it failed before it judged the agent.
-	acceptance?: { exitCode: number | null; passed: boolean; timedOut: boolean; durationMs: number; tests?: TestCount; infra?: boolean };
+	// `infra`: the check exited with task.acceptance.infraExitCode, so it failed before it judged the agent. Or its container
+	// or its clone could not be made; `note` then says why.
+	acceptance?: { exitCode: number | null; passed: boolean; timedOut: boolean; durationMs: number; tests?: TestCount; infra?: boolean; note?: string };
 	// recheck.ts ran the check again on the saved diff: when, and the acceptance it replaced.
 	rechecked?: { at: string; previous?: RunRecord['acceptance'] };
 	wallSec?: number;

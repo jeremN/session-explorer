@@ -183,11 +183,12 @@ export async function createWorkspace(exec: Exec, { repo, baseSha, dir, gitDir, 
 }
 
 // A new clone at the base, the setup files of the config, the setup command of the task, then the saved diff.patch of
-// a run. recheck.ts runs the check on it again, and grade.ts grades it.
-export async function rebuildRun(exec: Exec, { task, baseSha, specDir, setup, patch, dir, gitDir, mirror }: { task: Spec['task']; baseSha: string; specDir: string; setup: Setup; patch: string; dir: string; gitDir: string; mirror?: string }) {
+// a run. recheck.ts runs the check on it again, and grade.ts grades it. `setupCommand` replaces the setup command of the task.
+export async function rebuildRun(exec: Exec, { task, baseSha, specDir, setup, patch, dir, gitDir, mirror, setupCommand }: { task: Spec['task']; baseSha: string; specDir: string; setup: Setup; patch: string; dir: string; gitDir: string; mirror?: string; setupCommand?: Spec['task']['setup'] }) {
 	const workspace = await createWorkspace(exec, { repo: mirror ?? task.repo, baseSha, dir, gitDir, setup });
-	if (task.setup) {
-		const prepared = await exec('sh', ['-c', task.setup.command], { cwd: dir, env: { EVAL_SPEC_DIR: specDir }, timeoutMs: task.setup.timeoutSec * 1000 });
+	const command = setupCommand ?? task.setup;
+	if (command) {
+		const prepared = await exec('sh', ['-c', command.command], { cwd: dir, env: { EVAL_SPEC_DIR: specDir }, timeoutMs: command.timeoutSec * 1000 });
 		if (prepared.code !== 0 || prepared.timedOut) throw new Error(`setup failed: ${(prepared.stdout + prepared.stderr).trim().slice(-200)}`);
 	}
 	if (readFileSync(patch, 'utf8').trim()) {

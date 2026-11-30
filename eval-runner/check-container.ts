@@ -29,7 +29,7 @@ function mountOf(path: string, target: string, readonly: boolean) {
 // no value shows in the argv. HOME goes by value: by name it would change the home of the client.
 export function checkArgs({ container, imageId, name, clone, user, command, mounts, env: extra }: { container: CheckContainer; imageId: string; name: string; clone: string; user: string; command: string; mounts: string[]; env: Record<string, string> }) {
 	const env = { ...container.env, ...extra };
-	const args = ['run', '--rm', '--init', '--pull', 'never', '--name', name, '--network', 'none', '--user', user, ...SAFETY_FLAGS, '--read-only'];
+	const args = ['run', '--init', '--pull', 'never', '--name', name, '--network', 'none', '--user', user, ...SAFETY_FLAGS, '--read-only'];
 	args.push('--memory', container.memory, '--memory-swap', container.memory, '--cpus', String(container.cpus));
 	// Docker mounts a tmpfs with noexec, and a tool can run a binary from /tmp.
 	for (const path of ['/tmp', HOME]) args.push('--tmpfs', `${path}:mode=1777,exec`);
@@ -53,13 +53,19 @@ export async function hardLink(exec: Exec, clone: string): Promise<string | unde
 // The containers that run now. A second Ctrl-C kills the clients at once and leaves their containers.
 const live = new Set<{ name: string; docker: string }>();
 export const liveContainers = (): ReadonlySet<{ name: string; docker: string }> => live;
+const removeNow = ({ name, docker }: { name: string; docker: string }) => spawnSync(docker, ['rm', '--force', name], { stdio: 'ignore', timeout: 10_000 });
 export function removeLiveContainers() {
-	for (const { name, docker } of live) spawnSync(docker, ['rm', '--force', name], { stdio: 'ignore', timeout: 10_000 });
+	for (const entry of live) removeNow(entry);
 }
 
 export type ContainerCall = { spec: CheckContainer; imageId: string; name: string; mounts: string[]; docker?: string };
 // `infra`: Docker refused, so the result says nothing about the command.
 export type UntrustedResult = ExecResult & { infra?: string; note?: string };
+
+async function started(exec: Exec, docker: string, name: string) {
+	const state = await exec(docker, ['inspect', '--format', '{{.State.StartedAt}}', name]);
+	return state.code === 0 && state.stdout.trim() !== '' && !state.stdout.startsWith('0001-01-01');
+}
 
 export async function runUntrusted(exec: Exec, { command, clone, env, timeoutMs, passEnv, container }: { command: string; clone: string; env: Record<string, string>; timeoutMs: number; passEnv?: string[]; container?: ContainerCall }): Promise<UntrustedResult> {
 	if (!container) return await exec('sh', ['-c', command], { cwd: clone, env, cleanEnv: true, passEnv, timeoutMs });
@@ -70,12 +76,15 @@ export async function runUntrusted(exec: Exec, { command, clone, env, timeoutMs,
 	try {
 		const result = await exec(docker, call.args, { env: call.env, timeoutMs });
 		if (result.timedOut || result.aborted) return result;
-		if (result.code === 125 || result.code === null) return { ...result, infra: `docker run failed: ${result.stderr.trim().slice(-200)}` };
+		// 125 is the code of Docker, but the command can exit with it too. Only a container that never started is infra.
+		if (result.code === null || (result.code === 125 && !(await started(exec, docker, name)))) return { ...result, infra: `docker run failed: ${result.stderr.trim().slice(-200)}` };
 		if (result.code === 137) return { ...result, note: `killed, probably out of memory (limit ${spec.memory})` };
 		return result;
 	} finally {
 		// A killed client leaves its container running.
-		await exec(docker, ['rm', '--force', name]);
+		const removed = await exec(docker, ['rm', '--force', name]);
+		// The exec of an aborted campaign starts nothing more.
+		if (removed.aborted) removeNow(entry);
 		live.delete(entry);
 	}
 }
