@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -74,6 +74,24 @@ test('review-codex.mjs reads the last message file', () => {
 	assert.deepEqual(JSON.parse(result.stdout), { findings: [], costUsd: 0 });
 	const argv = readFileSync(join(bin, 'argv'), 'utf8').split('\n');
 	assert.equal(argv[argv.indexOf('--sandbox') + 1], 'read-only');
+});
+
+test('review-codex.mjs gives Codex a home with only the login, and no web search or project doc', () => {
+	const source = mkdtempSync(join(root, 'codex-home-'));
+	writeFileSync(join(source, 'auth.json'), '{}');
+	writeFileSync(join(source, 'config.toml'), '[mcp_servers.x]');
+	writeFileSync(join(source, 'AGENTS.md'), 'rules');
+	const seen = join(source, 'seen');
+	const bin = fakeBin('codex', `ls -A "$CODEX_HOME" > "${seen}"; echo "$CODEX_HOME" >> "${seen}"; while [ "$#" -gt 0 ]; do if [ "$1" = --output-last-message ]; then printf '{"findings":[]}' > "$2"; fi; shift; done`);
+	const result = runGrader('review-codex.mjs', bin, { CODEX_HOME: source });
+	assert.equal(result.status, 0, result.stderr);
+	const [file, home, ...rest] = readFileSync(seen, 'utf8').trim().split('\n');
+	assert.equal(file, 'auth.json');
+	assert.deepEqual(rest, []);
+	assert.notEqual(home, source);
+	assert.ok(!existsSync(home), 'the copy of the login stays');
+	const argv = readFileSync(join(bin, 'argv'), 'utf8').split('\n');
+	for (const arg of ['web_search="disabled"', 'project_doc_max_bytes=0', '--ignore-rules']) assert.ok(argv.includes(arg), arg);
 });
 
 test('a missing CLI is an error that names it', () => {
@@ -193,5 +211,53 @@ test('mutation.mjs stops Stryker when it gets SIGTERM', async () => {
 	await new Promise((resolve) => child.on('close', resolve));
 	await new Promise((resolve) => setTimeout(resolve, 200));
 	assert.throws(() => process.kill(pid, 0), 'the fake stryker still runs');
-	assert.ok(!existsSync(join(dir, '.eval-mutation')), 'the temp folder stays');
+	assert.ok(!readdirSync(dir).some((name) => name.startsWith('.eval-mutation')), 'the temp folder stays');
+});
+
+const runMutation = (dir: string, env: Record<string, string>) => spawnSync(process.execPath, [join(import.meta.dirname, 'graders', 'mutation.mjs')], { cwd: dir, encoding: 'utf8', env });
+const sourceAndTest = { 'src/a.ts': 'export const a = 1;\n', 'src/a.test.ts': 'test\n' };
+
+test('mutation.mjs does not write through a planted .eval-mutation link, nor read a planted report', () => {
+	const { dir, env } = mutationPackage('exit 0', sourceAndTest);
+	const outside = mkdtempSync(join(root, 'outside-'));
+	writeFileSync(join(outside, 'mutation.json'), '{"files":{}}');
+	symlinkSync(outside, join(dir, '.eval-mutation'));
+	const result = runMutation(dir, env);
+	assert.equal(result.status, 1, result.stdout);
+	assert.match(result.stderr, /wrote no report/);
+	assert.deepEqual(readdirSync(outside), ['mutation.json']);
+});
+
+test('mutation.mjs refuses a package folder that links outside the clone', () => {
+	const outside = mutationPackage('exit 0', sourceAndTest);
+	const clone = mkdtempSync(join(root, 'clone-'));
+	symlinkSync(outside.dir, join(clone, 'pkg'));
+	const diff = join(clone, 'diff.patch');
+	writeFileSync(diff, readFileSync(join(outside.dir, 'diff.patch'), 'utf8').replaceAll('src/', 'pkg/src/'));
+	const result = runMutation(clone, { ...outside.env, EVAL_DIFF: diff, MUTATION_PACKAGE: 'pkg' });
+	assert.equal(result.status, 1, result.stdout);
+	assert.match(result.stderr, /outside the clone/);
+});
+
+test('mutation.mjs keeps a vitest cache that links outside the clone', () => {
+	const { dir, env } = mutationPackage('exit 0', sourceAndTest);
+	const outside = mkdtempSync(join(root, 'vite-'));
+	mkdirSync(join(outside, 'vitest'));
+	mkdirSync(join(dir, 'node_modules'));
+	symlinkSync(outside, join(dir, 'node_modules', '.vite'));
+	runMutation(dir, env);
+	assert.ok(existsSync(join(outside, 'vitest')));
+});
+
+test('mutation.mjs is an error when Stryker fails, even with a report', () => {
+	const report = '{"files":{"src/a.ts":{"mutants":[{"status":"Killed","mutatorName":"m","location":{"start":{"line":1}}}]}}}';
+	const body = `for last; do :; done\nprintf '%s' '${report}' > "$(dirname "$last")/mutation.json"`;
+	const good = mutationPackage(`${body}\nexit 0`, sourceAndTest);
+	const ok = runMutation(good.dir, good.env);
+	assert.equal(ok.status, 0, ok.stderr);
+	assert.deepEqual(JSON.parse(ok.stdout).findings, []);
+	const bad = mutationPackage(`${body}\nexit 1`, sourceAndTest);
+	const failed = runMutation(bad.dir, bad.env);
+	assert.equal(failed.status, 1, failed.stdout);
+	assert.equal(failed.stdout, '');
 });

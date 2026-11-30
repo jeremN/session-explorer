@@ -7,12 +7,11 @@
 // \.(test|spec)\.[cm]?[jt]s$), MUTATION_STRYKER_CONFIG (default stryker.config.json), MUTATION_VITE_CONFIG (default
 // vite.config.ts), MUTATION_TIMEOUT_SEC (default 900).
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join, sep } from 'node:path';
 
 import { addedLines, findingsOf, inPackage, selectFiles } from './mutation-lib.mjs';
 
-const TMP = '.eval-mutation';
 const env = process.env;
 const log = (text) => process.stderr.write(`[mutation] ${text}\n`);
 const fail = (text) => {
@@ -34,6 +33,10 @@ const strykerConfig = env.MUTATION_STRYKER_CONFIG || 'stryker.config.json';
 const viteConfig = env.MUTATION_VITE_CONFIG || 'vite.config.ts';
 const timeoutSec = Number(env.MUTATION_TIMEOUT_SEC) > 0 ? Number(env.MUTATION_TIMEOUT_SEC) : 900;
 const pkgDir = join(process.cwd(), pkg);
+// The clone is untrusted: a folder of it can be a link to a folder of the host.
+const inClone = (path) => `${realpathSync(path)}${sep}`.startsWith(`${realpathSync(process.cwd())}${sep}`);
+if (!existsSync(pkgDir)) fail(`MUTATION_PACKAGE: ${pkg} does not exist in the clone.`);
+if (!inClone(pkgDir)) fail(`MUTATION_PACKAGE: ${pkg} is outside the clone.`);
 
 const added = addedLines(readFileSync(env.EVAL_DIFF, 'utf8'));
 const selected = selectFiles(added, { pkg, source: regex('MUTATION_SOURCE', /^src\/.*\.(ts|js|svelte)$/), exclude: regex('MUTATION_EXCLUDE', undefined), test: regex('MUTATION_TEST', /\.(test|spec)\.[cm]?[jt]s$/) });
@@ -54,13 +57,14 @@ if (!tests.length) {
 	process.exit(0);
 }
 
-const tmpDir = join(pkgDir, TMP);
+// A new folder with a random name: the agent cannot put a link or a report there before the run.
+const tmpDir = mkdtempSync(join(pkgDir, '.eval-mutation-'));
+const TMP = basename(tmpDir);
 const reportRel = `${TMP}/mutation.json`;
 const cleanup = () => {
 	for (const path of [tmpDir, join(pkgDir, '.stryker-tmp'), join(pkgDir, 'reports')]) rmSync(path, { recursive: true, force: true });
 };
 
-mkdirSync(tmpDir, { recursive: true });
 // process.exit skips a finally block: the exit handler removes the temp files on every path.
 process.on('exit', cleanup);
 // Stryker runs in its own process group: an outer kill (the grader timeout, Ctrl-C) must stop it too.
@@ -77,12 +81,14 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
 	const base = JSON.parse(readFileSync(join(pkgDir, strykerConfig), 'utf8'));
 	const include = tests.map((file) => inPackage(file, pkg));
 	writeFileSync(join(tmpDir, 'vite.config.ts'), `import base from '../${viteConfig}';\nconst b: any = base;\nexport default { ...b, test: { ...b.test, include: ${JSON.stringify(include)} } };\n`);
-	const config = { ...base, vitest: { configFile: `${TMP}/vite.config.ts`, related: false }, mutate, incremental: false, ignoreStatic: true, concurrency: 1, timeoutMS: 20000, reporters: ['clear-text', 'json'], jsonReporter: { fileName: reportRel } };
+	// No break threshold: a low score exits 0, so any other exit code is an error.
+	const config = { ...base, thresholds: { ...base.thresholds, break: null }, vitest: { configFile: `${TMP}/vite.config.ts`, related: false }, mutate, incremental: false, ignoreStatic: true, concurrency: 1, timeoutMS: 20000, reporters: ['clear-text', 'json'], jsonReporter: { fileName: reportRel } };
 	delete config.incrementalFile;
 	delete config.htmlReporter;
 	writeFileSync(join(tmpDir, 'stryker.config.json'), JSON.stringify(config, null, 1));
 	// A stale vitest cache gives ENOTEMPTY.
-	rmSync(join(pkgDir, 'node_modules/.vite/vitest'), { recursive: true, force: true });
+	const viteCache = join(pkgDir, 'node_modules/.vite');
+	if (existsSync(viteCache) && inClone(viteCache)) rmSync(join(viteCache, 'vitest'), { recursive: true, force: true });
 	log(`tests: ${tests.join(', ')}`);
 	log(`mutate: ${mutate.join(', ')}`);
 
@@ -116,6 +122,6 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
 	const total = Object.values(counts).reduce((a, b) => a + b, 0);
 	const killed = (counts.Killed ?? 0) + (counts.Timeout ?? 0);
 	log(`score ${total ? ((100 * killed) / total).toFixed(1) : 'n/a'}% (${killed}/${total}) ${JSON.stringify(counts)} in ${wall} s, stryker exit ${result.code}`);
-	if (result.code !== 0 && total === 0) fail(`stryker failed: ${result.tail.trim().slice(-600)}`);
+	if (result.code !== 0) fail(`stryker failed (exit ${result.code}): ${result.tail.trim().slice(-600)}`);
 	out(findings);
 }
