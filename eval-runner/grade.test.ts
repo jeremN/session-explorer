@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
-import { main, patternFindings } from './grade.ts';
+import { gradeKey, main, patternFindings } from './grade.ts';
 import type { PatternGrader } from './spec.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'eval-grade-test-'));
@@ -463,4 +463,11 @@ test('a blind grader clones the base from the mirror in the cache, not from the 
 		assert.ok(args.includes(mirror), args.join(' '));
 		assert.ok(!args.includes(repo), args.join(' '));
 	}
+});
+
+test('a description does not change the grade key', () => {
+	const target = { baseSha: 'abc', spec: { dir: '/specs' } } as Parameters<typeof gradeKey>[0];
+	const grader = { name: 'review', kind: 'command' as const, command: 'true', timeoutSec: 60, blind: false };
+	const config = { name: 'baseline', model: 'sonnet' };
+	assert.equal(gradeKey(target, { ...grader, description: 'An opus review.' }, 'diff', { ...config, description: 'As installed.' }), gradeKey(target, grader, 'diff', config));
 });

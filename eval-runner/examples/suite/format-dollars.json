@@ -1,0 +1,21 @@
+{
+	"name": "format-dollars",
+	"task": {
+		"repo": "${EVAL_RUNNER}/..",
+		"base": "HEAD",
+		"category": "fast",
+		"summary": "Add a small price formatter and its test. A short task to try the runner.",
+		"prompt": "Add and export a function formatDollars(value) to session-explorer/price.ts. It takes a number of dollars and returns a string with two decimals, a space and a dollar sign. formatDollars(1.5) returns \"1.50 $\". Add a test to session-explorer/price.test.ts and run `node --test session-explorer/price.test.ts`. Change no other file.",
+		"timeoutSec": 900,
+		"acceptance": { "command": "node \"${EVAL_RUNNER}/examples/check-format-dollars.ts\"", "timeoutSec": 120 }
+	},
+	"budget": { "perRunUsd": 1, "perEvalUsd": 6, "gradersUsd": 3 },
+	"runs": 3,
+	"configs": [
+		{ "name": "baseline", "model": "sonnet", "description": "Claude Code with sonnet, as installed." },
+		{ "name": "terse-claude-md", "model": "sonnet", "claudeMd": { "file": "${EVAL_RUNNER}/examples/terse.md" }, "description": "The same, with a CLAUDE.md that asks for short answers." }
+	],
+	"graders": [
+		{ "name": "review", "kind": "command", "command": "node \"${EVAL_RUNNER}/graders/review.mjs\"", "timeoutSec": 900, "blind": true, "description": "An opus review of the diff against the review rules of the repository." }
+	]
+}

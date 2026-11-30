@@ -26,7 +26,8 @@ function contentOf(path: string): string {
 
 // `edited`: the files that the edits of the config give at the base (edits.ts), by path.
 export function cacheKey({ task, baseSha, config, cliVersion, specDir, edited }: { task: Spec['task']; baseSha: string; config: Record<string, unknown>; cliVersion: string; specDir: string; edited?: { path: string; after: string }[] }) {
-	const { name: _name, ...rest } = config;
+	// The name and the description are labels: they do not change what the agent gets.
+	const { name: _name, description: _description, ...rest } = config;
 	const files: Record<string, unknown> = { ...rest };
 	for (const field of ['claudeMd', 'userClaudeMd'] as const) {
 		const md = rest[field] as { file?: string } | undefined;

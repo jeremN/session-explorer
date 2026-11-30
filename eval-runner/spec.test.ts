@@ -331,3 +331,57 @@ test('task.mirror: false opts out of the mirror, and only false is kept', () => 
 	assert.equal('mirror' in validateSpec(base(), '/s').task, false);
 	failure(task('no'), 'spec.task.mirror');
 });
+
+test('loadSpec reads the variables of the config', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'spec-vars-'));
+	const config = join(dir, 'config.json');
+	writeFileSync(config, JSON.stringify({ vars: { REPO: join(dir, 'repo') } }));
+	writeFileSync(join(dir, 'spec.json'), JSON.stringify({ ...base(), task: { ...base().task, repo: '${REPO}' } }));
+	const previous = process.env.SESSION_EXPLORER_CONFIG;
+	process.env.SESSION_EXPLORER_CONFIG = config;
+	try {
+		assert.equal(loadSpec(join(dir, 'spec.json')).task.repo, join(dir, 'repo'));
+	} finally {
+		if (previous === undefined) delete process.env.SESSION_EXPLORER_CONFIG;
+		else process.env.SESSION_EXPLORER_CONFIG = previous;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('accepts a task summary and config and grader descriptions', () => {
+	const spec = validateSpec(
+		{
+			...base(),
+			task: { ...base().task, summary: 'Add a price formatter.' },
+			configs: [{ name: 'baseline', description: 'Claude Code as installed.' }],
+			graders: [{ name: 'review', kind: 'command', command: 'true', blind: true, description: 'An opus review.' }]
+		},
+		'/specs/demo'
+	);
+	assert.equal(spec.task.summary, 'Add a price formatter.');
+	assert.equal(spec.configs[0].description, 'Claude Code as installed.');
+	assert.equal(spec.graders?.[0].description, 'An opus review.');
+});
+
+test('rejects an empty description', () => {
+	failure({ ...base(), configs: [{ name: 'baseline', description: '' }] }, 'spec.configs[0].description');
+	failure({ ...base(), task: { ...base().task, summary: '' } }, 'spec.task.summary');
+});
+
+test('the example suite loads without a config', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'spec-example-'));
+	writeFileSync(join(dir, 'config.json'), '{}');
+	const previous = process.env.SESSION_EXPLORER_CONFIG;
+	process.env.SESSION_EXPLORER_CONFIG = join(dir, 'config.json');
+	try {
+		const spec = loadSpec(join(import.meta.dirname, 'examples', 'suite', 'format-dollars.json'));
+		assert.equal(spec.task.repo, join(import.meta.dirname, '..'));
+		assert.ok(spec.task.summary);
+		assert.ok(spec.configs.every((config) => config.description));
+		assert.ok(spec.graders?.every((grader) => grader.description));
+	} finally {
+		if (previous === undefined) delete process.env.SESSION_EXPLORER_CONFIG;
+		else process.env.SESSION_EXPLORER_CONFIG = previous;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
