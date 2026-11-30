@@ -1,14 +1,20 @@
 // Session Explorer build: writes one index and one event file per Claude Code session.
 // Usage: node build.ts [--days 30] [--projects <regex>] [--waste] [--serve] [--port 4173]
+import { randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, extname, join, resolve, sep } from 'node:path';
 
 import { listJsonl, loadConfig, readLines, traceTasks } from '../context-tracer/tracer.ts';
 import type { TaskSpan } from '../context-tracer/tracer.ts';
+import { allowedHost, handleApi, withToken } from './api.ts';
 import { behaviorOf } from './behavior.ts';
 import type { BehaviorMetrics } from './behavior.ts';
+import { createLauncher, listSuites } from './launcher.ts';
+import type { Launcher, Suite } from './launcher.ts';
 import { parseSession } from './parse.ts';
 import type { AgentMeta, ParsedSession, SessionEvent } from './parse.ts';
 import { RATES, costOf, modelKey } from './price.ts';
@@ -93,10 +99,7 @@ export function resolveRequest(url: string, viewerDir: string, outDir: string, e
 	}
 }
 
-// A web page can point its own domain at 127.0.0.1 (DNS rebinding). The Host header then names that domain.
-export function allowedHost(host: string | undefined, port: number) {
-	return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
-}
+export { allowedHost };
 
 export function readAgentMeta(subagentFiles: string[]) {
 	const meta: Record<string, AgentMeta> = {};
@@ -111,27 +114,54 @@ export function readAgentMeta(subagentFiles: string[]) {
 	return meta;
 }
 
-function serve(viewerDir: string, outDir: string, evalDir: string, port: number) {
-	const server = createServer((request, response) => {
+export function createApp({ viewerDir, outDir, evalDir, launcher, suites, token }: { viewerDir: string; outDir: string; evalDir: string; launcher: Launcher; suites: () => Suite[]; token: string }): Server {
+	const server = createServer(async (request, response) => {
+		const { port } = server.address() as AddressInfo;
 		if (!allowedHost(request.headers.host, port)) {
 			response.writeHead(403).end('Forbidden');
 			return;
 		}
+		if (await handleApi(request, response, { launcher, suites, token, port })) return;
 		const file = resolveRequest(request.url ?? '/', viewerDir, outDir, evalDir);
 		const type = file && MIME[extname(file)];
-		if (!file || !type || !existsSync(file)) {
+		// Only the viewer runs in the page. A page or a script of the results would have its origin, so it could read the token.
+		const inViewer = file?.startsWith(resolve(viewerDir) + sep);
+		if (!file || !type || !existsSync(file) || (!inViewer && !['.json', '.patch'].includes(extname(file)))) {
 			response.writeHead(404).end('Not found');
 			return;
 		}
-		response.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+		const headers = { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+		if (file === join(resolve(viewerDir), 'index.html')) {
+			// No other site can frame the launch button.
+			response.writeHead(200, { ...headers, 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }).end(withToken(readFileSync(file, 'utf8'), token));
+			return;
+		}
+		response.writeHead(200, headers);
 		createReadStream(file).pipe(response);
 	});
+	return server;
+}
+
+function serve(viewerDir: string, outDir: string, evalDir: string, port: number) {
+	// The config and the specs are read at each request: an edit shows without a restart.
+	const suites = () => listSuites(loadConfig(), evalDir);
+	const launcher = createLauncher({ suites, outDir: evalDir });
+	const server = createApp({ viewerDir, outDir, evalDir, launcher, suites, token: randomBytes(32).toString('hex') });
 	server.on('error', (error: NodeJS.ErrnoException) => {
 		// No fallback to another port: a silent port change hides which server answers.
 		console.error(error.code === 'EADDRINUSE' ? `Port ${port} is in use. Stop the other server or pass --port.` : error.message);
 		process.exit(1);
 	});
-	server.listen(port, '127.0.0.1', () => console.log(`Session Explorer: http://127.0.0.1:${port}`));
+	server.listen(port, '127.0.0.1', () => {
+		console.log(`Session Explorer: http://127.0.0.1:${port}`);
+		// The campaign outlives the server: it ends after its current run.
+		for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+			process.once(signal, () => {
+				launcher.close();
+				process.exit(signal === 'SIGINT' ? 130 : 143);
+			});
+		}
+	});
 }
 
 function main() {
