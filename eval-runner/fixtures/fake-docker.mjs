@@ -22,7 +22,11 @@ if (args[0] === 'version') {
 	console.log('29.0.0');
 	process.exit(0);
 }
-if (args[0] === 'image') process.exit(process.env.FAKE_DOCKER_NO_IMAGE ? 1 : 0);
+if (args[0] === 'image') {
+	if (process.env.FAKE_DOCKER_NO_IMAGE) process.exit(1);
+	console.log(process.env.FAKE_DOCKER_IMAGE_ID ?? 'sha256:fake');
+	process.exit(0);
+}
 if (args[0] === 'rm' || args[0] === 'network') process.exit(0);
 // A service (task.services): `port` prints the published address, `exec` runs its ready command. FAKE_DOCKER_SERVICE_DOWN: never ready.
 if (args[0] === 'port') {
@@ -31,6 +35,11 @@ if (args[0] === 'port') {
 }
 if (args[0] === 'exec') process.exit(process.env.FAKE_DOCKER_SERVICE_DOWN ? 1 : 0);
 if (args[0] === 'inspect') {
+	// A check container that the test refuses never started.
+	if (args[2] === '{{.State.StartedAt}}') {
+		console.log(process.env.FAKE_DOCKER_CHECK_EXIT ? '0001-01-01T00:00:00Z' : '2026-11-30T10:00:00Z');
+		process.exit(0);
+	}
 	console.log('true');
 	process.exit(0);
 }
@@ -41,6 +50,19 @@ if (args[0] === 'logs') {
 }
 if (args[0] === 'run' && args[1] === '-d') process.exit(0);
 if (args[0] !== 'run') process.exit(2);
+
+// A check container: the command runs with sh in the folder mounted at /work, with only the variables of `-e`.
+// FAKE_DOCKER_CHECK_EXIT: docker itself ends with this code.
+if (args.includes('--entrypoint')) {
+	if (process.env.FAKE_DOCKER_CHECK_EXIT) {
+		console.error('docker: refused by the test');
+		process.exit(Number(process.env.FAKE_DOCKER_CHECK_EXIT));
+	}
+	const work = args.find((value) => value.startsWith('type=bind') && value.endsWith('target=/work'));
+	const passed = args.flatMap((value, position) => (args[position - 1] === '-e' ? [value] : [])).map((value) => (value.includes('=') ? value.split(/=(.*)/s).slice(0, 2) : [value, process.env[value]]));
+	const run = spawn('sh', ['-c', args.at(-1)], { cwd: /source=([^,]+)/.exec(work)[1], env: { PATH: process.env.PATH, ...Object.fromEntries(passed) }, stdio: 'inherit' });
+	process.exit(await new Promise((resolve) => run.on('exit', (code) => resolve(code ?? 1))));
+}
 
 const WITH_VALUE = new Set(['--name', '--user', '--cap-drop', '--security-opt', '--pids-limit', '--memory', '--cpus', '--network', '--dns', '-v', '-w', '-e']);
 const mounts = {};

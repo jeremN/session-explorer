@@ -24,8 +24,9 @@ function contentOf(path: string): string {
 	return sha(files.map((name) => `${name}\0${sha(readFileSync(join(path, name)))}`).join('\n'));
 }
 
+// `imageId`: the id of the image of task.container, so a rebuilt image gives new runs.
 // `edited`: the files that the edits of the config give at the base (edits.ts), by path.
-export function cacheKey({ task, baseSha, config, cliVersion, specDir, edited }: { task: Spec['task']; baseSha: string; config: Record<string, unknown>; cliVersion: string; specDir: string; edited?: { path: string; after: string }[] }) {
+export function cacheKey({ task, baseSha, config, cliVersion, specDir, edited, imageId }: { task: Spec['task']; baseSha: string; config: Record<string, unknown>; cliVersion: string; specDir: string; edited?: { path: string; after: string }[]; imageId?: string }) {
 	// The name and the description are labels: they do not change what the agent gets.
 	const { name: _name, description: _description, ...rest } = config;
 	const files: Record<string, unknown> = { ...rest };
@@ -40,8 +41,8 @@ export function cacheKey({ task, baseSha, config, cliVersion, specDir, edited }:
 	for (const field of ['settings', 'mcpConfig'] as const) if (typeof rest[field] === 'string') files[field] = { content: contentOf(rest[field] as string) };
 	for (const field of ['skills', 'plugins'] as const) if (Array.isArray(rest[field])) files[field] = (rest[field] as string[]).map((path) => contentOf(path));
 	const prompt = task.prompt ?? (task.promptFile ? contentOf(task.promptFile) : '');
-	// services only when set: an eval without services keeps the key it had before the field existed.
-	return sha(JSON.stringify({ schema: SCHEMA, baseSha, prompt, timeoutSec: task.timeoutSec, acceptance: task.acceptance, setup: task.setup ?? null, specDir, hiddenTests: task.hiddenTests ?? null, ...(task.services ? { services: task.services } : {}), config: files, cliVersion }));
+	// services and container only when set: an eval without them keeps the key it had before the fields existed.
+	return sha(JSON.stringify({ schema: SCHEMA, baseSha, prompt, timeoutSec: task.timeoutSec, acceptance: task.acceptance, setup: task.setup ?? null, specDir, hiddenTests: task.hiddenTests ?? null, ...(task.services ? { services: task.services } : {}), ...(task.container ? { container: { ...task.container, imageId } } : {}), config: files, cliVersion }));
 }
 
 export function readCache(dir: string, key: string): CacheEntry[] {

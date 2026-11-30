@@ -135,3 +135,16 @@ test('killLiveGroups kills the running process groups at once', async () => {
 	assert.ok(Date.now() - started < 5000);
 	assert.equal(result.code, null);
 });
+
+test('cleanEnv hides the host variables that passEnv does not name, and keeps PATH, HOME and env', async () => {
+	process.env.EVAL_CANARY_HOST = 'secret';
+	try {
+		const command = 'echo "[$EVAL_CANARY_HOST][$OWN][${PATH:+path}][${HOME:+home}]"';
+		const run = async (options: object) => (await realExec('sh', ['-c', command], { env: { OWN: 'mine' }, ...options })).stdout.trim();
+		assert.equal(await run({ cleanEnv: true }), '[][mine][path][home]');
+		assert.equal(await run({ cleanEnv: true, passEnv: ['EVAL_CANARY_HOST', 'EVAL_NOT_SET'] }), '[secret][mine][path][home]');
+		assert.equal(await run({}), '[secret][mine][path][home]');
+	} finally {
+		delete process.env.EVAL_CANARY_HOST;
+	}
+});

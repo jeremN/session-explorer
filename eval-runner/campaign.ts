@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { buildReport, renderReport } from './campaign-report.ts';
 import type { Report } from './campaign-report.ts';
+import { removeLiveContainers } from './check-container.ts';
 import { killLiveGroups, realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
 import { gradeRuns } from './grade.ts';
@@ -265,7 +266,13 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 		let runs: RunRecord[] = [];
 		if (previous) {
 			try {
-				runs = (JSON.parse(readFileSync(join(prepared.evalDir, 'eval.json'), 'utf8')).runs as RunRecord[]).filter((run) => run.status !== 'interrupted');
+				const saved = JSON.parse(readFileSync(join(prepared.evalDir, 'eval.json'), 'utf8')) as { runs: RunRecord[]; checkImage?: string };
+				runs = saved.runs.filter((run) => run.status !== 'interrupted');
+				// Runs of two images are not comparable.
+				if (runs.length > 0 && saved.checkImage !== prepared.imageId) {
+					console.error(`${spec.name}: the image ${spec.task.container?.image ?? '(none)'} changed since the campaign started. Put the image back, or start a new campaign.`);
+					return 2;
+				}
 			} catch {
 				runs = [];
 			}
@@ -370,7 +377,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 				console.log(`${job.spec} ${job.id} error: ${prepared.editErrors[job.config]}`);
 				return { costUsd: 0 };
 			}
-			const context = { exec, spec: prepared.spec, options, baseSha: prepared.baseSha, evalId: prepared.evalId, evalDir: prepared.evalDir, image: prepared.image, opencodeVersion: prepared.versions.opencode, mirror: prepared.mirror, signal };
+			const context = { exec, spec: prepared.spec, options, baseSha: prepared.baseSha, evalId: prepared.evalId, evalDir: prepared.evalDir, image: prepared.image, opencodeVersion: prepared.versions.opencode, mirror: prepared.mirror, imageId: prepared.imageId, signal };
 			// The baseline is the status right before this run, so an edit of the user between two runs never counts.
 			const statusBefore = await sourceStatus(exec, prepared.spec.task.repo);
 			const { record, failed, transient } = await runOne(context, { id: job.id, config, index: job.index });
@@ -428,7 +435,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 			if (!prepared.spec.graders) continue;
 			const left = campaign.budget.gradersUsd === undefined ? prepared.spec.budget.gradersUsd : Math.max(0, campaign.budget.gradersUsd - gradersSpent);
 			const spec = { ...prepared.spec, budget: { ...prepared.spec.budget, ...(left === undefined ? {} : { gradersUsd: left }) } };
-			const { spentUsd } = await gradeRuns({ evalId: prepared.evalId, evalDir: prepared.evalDir, baseSha: prepared.baseSha, spec, runs: state.runs, mirror: prepared.mirror }, { exec: guarded });
+			const { spentUsd } = await gradeRuns({ evalId: prepared.evalId, evalDir: prepared.evalDir, baseSha: prepared.baseSha, spec, runs: state.runs, mirror: prepared.mirror, imageId: prepared.imageId }, { exec: guarded, docker: options.docker });
 			gradersSpent += spentUsd;
 			saveEval(prepared, state.runs, state.spent);
 		}
@@ -477,6 +484,8 @@ if (import.meta.main) {
 		} else {
 			// The agents run detached, so they would outlive the runner.
 			killLiveGroups();
+			// A killed Docker client leaves its container.
+			removeLiveContainers();
 			process.exit(130);
 		}
 	};

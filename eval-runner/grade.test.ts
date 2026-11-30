@@ -247,7 +247,7 @@ test('a grade is reused from the cache at no cost, and --force runs the grader a
 });
 
 test('a grade saved by another process while this one runs stays in eval.json', async () => {
-	const { evalDir } = await fixture('rival', [review('rival')]);
+	const { evalDir } = await fixture('rival', [review('rival', { passEnv: ['FAKE_EVAL_JSON'] })]);
 	process.env.FAKE_EVAL_JSON = join(evalDir, 'eval.json');
 	try {
 		await quiet(() => main([evalDir, '--runs', 'zebra-config-1']));
@@ -470,4 +470,124 @@ test('a description does not change the grade key', () => {
 	const grader = { name: 'review', kind: 'command' as const, command: 'true', timeoutSec: 60, blind: false };
 	const config = { name: 'baseline', model: 'sonnet' };
 	assert.equal(gradeKey(target, { ...grader, description: 'An opus review.' }, 'diff', { ...config, description: 'As installed.' }), gradeKey(target, grader, 'diff', config));
+});
+
+test('golden: a grader without the newer fields keeps its key', () => {
+	const target = { baseSha: 'abc', spec: { dir: '/specs' } } as Parameters<typeof gradeKey>[0];
+	assert.equal(gradeKey(target, { name: 'review', kind: 'command', command: 'true', timeoutSec: 60, blind: false }, 'diff', { name: 'baseline', model: 'sonnet' }), 'bfcedccbbd949ebd89ba6b3840bec00c3723f3f4b771f781d0baf85fa584befb');
+});
+
+test('a command grader does not see a host variable, unless passEnv names it', async () => {
+	const command = `printf '{"findings":[{"severity":"minor","summary":"[%s]"}]}' "$EVAL_CANARY_HOST"`;
+	const grader = (name: string, extra = {}) => ({ name, kind: 'command', command, timeoutSec: 60, blind: true, ...extra });
+	const { evalDir } = await fixture('clean-env', [grader('closed'), grader('open', { passEnv: ['EVAL_CANARY_HOST', 'EVAL_NOT_SET'] })]);
+	process.env.EVAL_CANARY_HOST = 'secret';
+	try {
+		const { code, lines } = await quiet(() => main([evalDir]));
+		assert.equal(code, 0, lines.join('\n'));
+	} finally {
+		delete process.env.EVAL_CANARY_HOST;
+	}
+	const { grades } = saved(evalDir).runs[0];
+	assert.equal(grades.closed.findings[0].summary, '[]');
+	assert.equal(grades.open.findings[0].summary, '[secret]');
+});
+
+test('the container changes the grade key of a grader that runs in it, and of no other', () => {
+	const container = { image: 'app:1', memory: '4g', cpus: 2, env: {} };
+	const target = (imageId?: string, fields: object = container) => ({ baseSha: 'abc', imageId, spec: { dir: '/specs', task: { container: fields } } }) as unknown as Parameters<typeof gradeKey>[0];
+	const host = { name: 'review', kind: 'command' as const, command: 'true', timeoutSec: 60, blind: false };
+	const inside = { ...host, container: true as const };
+	const config = { name: 'baseline', model: 'sonnet' };
+	assert.equal(gradeKey(target('sha256:1'), host, 'diff', config), 'bfcedccbbd949ebd89ba6b3840bec00c3723f3f4b771f781d0baf85fa584befb');
+	const keys = [gradeKey(target('sha256:1'), host, 'diff', config), gradeKey(target('sha256:1'), inside, 'diff', config), gradeKey(target('sha256:2'), inside, 'diff', config), gradeKey(target('sha256:1', { ...container, memory: '8g' }), inside, 'diff', config)];
+	assert.equal(new Set(keys).size, keys.length);
+});
+
+// A saved eval whose task has a container, and the calls of the fake docker.
+const DOCKER = join(import.meta.dirname, 'fixtures', 'fake-docker.mjs');
+async function inContainer(name: string, graders: unknown[], container: object | null, env: Record<string, string> = {}, args: string[] = []) {
+	const made = existsSync(join(root, name)) ? { evalDir: join(root, name, 'out', 'e1'), specDir: join(root, name, 'spec') } : await fixture(name, graders);
+	const file = join(made.evalDir, 'eval.json');
+	const ev = saved(made.evalDir);
+	if (container) writeFileSync(file, JSON.stringify({ ...ev, spec: { ...ev.spec, task: { ...ev.spec.task, container: { image: 'app:1', memory: '4g', cpus: 2, env: {}, ...container } } } }));
+	const log = join(root, `${name}-docker.log`);
+	rmSync(log, { force: true });
+	Object.assign(process.env, { FAKE_DOCKER_LOG: log, ...env });
+	try {
+		const { code, lines } = await quiet(() => main([made.evalDir, '--docker', DOCKER, ...args]));
+		const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
+		return { ...made, code, lines, calls, checks: calls.filter((call) => call.args.includes('--entrypoint')), grades: saved(made.evalDir).runs[0].grades };
+	} finally {
+		for (const key of ['FAKE_DOCKER_LOG', ...Object.keys(env)]) delete process.env[key];
+	}
+}
+const inside = (extra: Record<string, unknown> = {}) => ({ name: 'mutation', kind: 'command', command: `test -f "$EVAL_DIFF" && printf '{"findings":[{"severity":"minor","summary":"[%s][%s]"}]}' "$EVAL_CANARY_HOST" "$(cat made 2>/dev/null)"`, timeoutSec: 60, blind: true, container: true, ...extra });
+
+test('a grader with container runs there, with read-only folders and no host variable; the others stay on the host', async () => {
+	const host = { ...inside({ name: 'host' }), container: undefined };
+	const { code, lines, checks, grades, specDir } = await inContainer('grade-inside', [inside({ samples: 2 }), host], { setup: { command: 'echo check > made', timeoutSec: 60 } }, { EVAL_CANARY_HOST: 'secret' });
+	assert.equal(code, 0, lines.join('\n'));
+	assert.deepEqual(grades.mutation.findings.map((finding: { summary: string }) => finding.summary), ['[][check]', '[][check]']);
+	assert.equal(grades.host.findings[0].summary, '[][]');
+	// Two runs with a diff, two samples each.
+	assert.equal(checks.length, 4);
+	assert.equal(new Set(checks.map((call) => call.args[call.args.indexOf('--name') + 1])).size, 4);
+	const mounts: string[] = checks[0].args.filter((arg: string) => arg.startsWith('type=bind'));
+	assert.equal(mounts.length, 4);
+	assert.ok(mounts[0].endsWith('target=/work'));
+	assert.ok(mounts.slice(1).every((mount) => mount.endsWith(',readonly')), mounts.join('\n'));
+	assert.ok(mounts.some((mount) => mount.includes(`target=${specDir},`)));
+	assert.ok(mounts.some((mount) => mount.includes(`target=${join(import.meta.dirname, 'graders')},`)));
+	assert.ok(mounts.some((mount) => mount.includes('.patch,')));
+	// Blind: nothing names the config or the run.
+	assert.doesNotMatch(JSON.stringify(checks), /zebra|yak/);
+});
+
+test('a container grader without task.container, or without its image, stops before any grade', async () => {
+	const without = await inContainer('grade-without', [inside()], null);
+	assert.equal(without.code, 2);
+	assert.match(without.lines.join('\n'), /mutation.*task\.container/);
+	assert.equal(without.grades, undefined);
+	const missing = await inContainer('grade-missing', [inside()], {}, { FAKE_DOCKER_NO_IMAGE: '1' });
+	assert.equal(missing.code, 2);
+	assert.match(missing.lines.join('\n'), /app:1 is missing/);
+	assert.equal(missing.grades, undefined);
+	// A grader that is not selected needs nothing.
+	const other = await inContainer('grade-other', [inside(), { ...inside({ name: 'host' }), container: undefined }], null, {}, ['--graders', 'host']);
+	assert.equal(other.code, 0, other.lines.join('\n'));
+});
+
+test('a failed setup, a hard link and a refusal of Docker are grade errors, and are not cached', async () => {
+	const cases = [
+		['setup', { setup: { command: 'exit 3', timeoutSec: 60 } }, {}, /setup failed/],
+		['link', { setup: { command: 'echo x > l1 && ln l1 l2', timeoutSec: 60 } }, {}, /is a hard link/],
+		['refused', {}, { FAKE_DOCKER_CHECK_EXIT: '125' }, /refused by the test/]
+	] as const;
+	for (const [name, container, env, note] of cases) {
+		const { code, grades, evalDir } = await inContainer(`grade-error-${name}`, [inside()], container, env);
+		assert.equal(code, 1, name);
+		assert.equal(grades.mutation.status, 'error', name);
+		assert.match(grades.mutation.note, note, name);
+		assert.equal(existsSync(join(evalDir, '..', 'cache', 'grades')), false, name);
+	}
+});
+
+test('a grade of another image is not reused', async () => {
+	assert.equal((await inContainer('grade-image', [inside()], {})).checks.length, 2);
+	assert.equal((await inContainer('grade-image', [inside()], {})).checks.length, 0);
+	assert.equal((await inContainer('grade-image', [inside()], {}, { FAKE_DOCKER_IMAGE_ID: 'sha256:other' })).checks.length, 2);
+});
+
+test('--spec gives its container to the pass, and eval.json keeps its task', async () => {
+	const { evalDir, specDir, task } = await fixture('grade-spec', []);
+	const spec = join(specDir, 'spec.json');
+	writeFileSync(spec, JSON.stringify({ name: 'demo', task: { ...task, container: { image: 'app:1' } }, budget: { perRunUsd: 1, perEvalUsd: 1 }, configs: [{ name: 'zebra-config' }], graders: [inside()] }));
+	const { code, lines, checks, grades } = await inContainer('grade-spec', [], null, {}, ['--spec', spec]);
+	assert.equal(code, 0, lines.join('\n'));
+	assert.equal(checks.length, 2);
+	assert.equal(grades.mutation.status, 'ok');
+	assert.equal('container' in saved(evalDir).spec.task, false);
+	// Without --spec, the saved grader has no container to run in: it does not run on the host.
+	assert.equal((await inContainer('grade-spec', [], null)).code, 2);
 });

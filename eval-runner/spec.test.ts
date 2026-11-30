@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 import { SpecError, loadSpec, validateSpec } from './spec.ts';
@@ -384,4 +384,56 @@ test('the example suite loads without a config', () => {
 		else process.env.SESSION_EXPLORER_CONFIG = previous;
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test('passEnv: variable names on the acceptance command and on a command grader, kept only when set', () => {
+	const raw = base() as any;
+	const grader = { name: 'review', kind: 'command', command: 'true' };
+	assert.equal('passEnv' in validateSpec(raw, '/specs').task.acceptance, false);
+	const set = validateSpec({ ...raw, task: { ...raw.task, acceptance: { ...raw.task.acceptance, passEnv: ['JAVA_OPTS'] } }, graders: [{ ...grader, passEnv: ['API_KEY'] }] }, '/specs');
+	assert.deepEqual(set.task.acceptance.passEnv, ['JAVA_OPTS']);
+	assert.deepEqual((set.graders![0] as any).passEnv, ['API_KEY']);
+	failure({ ...raw, task: { ...raw.task, acceptance: { ...raw.task.acceptance, passEnv: ['A-B'] } } }, 'spec.task.acceptance.passEnv');
+	failure({ ...raw, graders: [{ ...grader, passEnv: ['1A'] }] }, 'spec.graders[0].passEnv');
+});
+
+test('task.container: defaults, its own setup, and a grader that runs in it', () => {
+	const raw = base() as any;
+	const grader = { name: 'mutation', kind: 'command', command: 'true' };
+	const spec = (container: unknown, extra: Record<string, unknown> = {}, acceptance: Record<string, unknown> = {}) => ({ ...raw, ...extra, task: { ...raw.task, acceptance: { ...raw.task.acceptance, ...acceptance }, container } });
+	assert.equal('container' in validateSpec(raw, '/specs').task, false);
+	assert.deepEqual(validateSpec(spec({ image: 'app:1' }), '/specs').task.container, { image: 'app:1', memory: '4g', cpus: 2, env: {} });
+	const full = { image: 'app:1', memory: '512m', cpus: 0.5, env: { CI: 'true' }, setup: { command: 'npm ci' } };
+	const set = validateSpec(spec(full, { graders: [{ ...grader, container: true }, { ...grader, name: 'host' }, { ...grader, name: 'off', container: false }] }), '/specs');
+	assert.deepEqual(set.task.container, { ...full, setup: { command: 'npm ci', timeoutSec: 600 } });
+	assert.deepEqual(set.graders!.map((entry: any) => entry.container), [true, undefined, undefined]);
+
+	failure(spec({}), 'spec.task.container.image');
+	failure(spec({ image: 'app', nope: 1 }), 'spec.task.container.nope');
+	failure(spec({ image: '-v' }), 'spec.task.container.image');
+	for (const memory of ['4', '4gb', '-1g', 4]) failure(spec({ image: 'app', memory }), 'spec.task.container.memory');
+	for (const cpus of [0, -1, '2']) failure(spec({ image: 'app', cpus }), 'spec.task.container.cpus');
+	for (const name of ['PATH', 'HOME', 'EVAL_DIFF', 'DOCKER_HOST', 'A-B']) failure(spec({ image: 'app', env: { [name]: 'x' } }), 'spec.task.container.env');
+	failure(spec({ image: 'app', env: { A: 1 } }), 'spec.task.container.env.A');
+	failure(spec({ image: 'app' }, {}, { passEnv: ['A'] }), 'spec.task.acceptance.passEnv');
+	failure(spec({ image: 'app' }, { graders: [{ ...grader, container: true, passEnv: ['A'] }] }), 'spec.graders[0].passEnv');
+	failure({ ...raw, graders: [{ ...grader, container: true }] }, 'spec.graders[0].container');
+	failure(spec({ image: 'app' }, { graders: [{ ...grader, container: 'yes' }] }), 'spec.graders[0].container');
+	failure(spec({ image: 'app' }, { graders: [{ name: 'p', kind: 'pattern', container: true, rules: [{ name: 'r', pattern: 'x', severity: 'minor' }] }] }), 'spec.graders[0].container');
+});
+
+test('task.container: the spec folder cannot be the home folder or a parent of it', () => {
+	const raw = base() as any;
+	const spec = { ...raw, task: { ...raw.task, container: { image: 'app' } } };
+	for (const dir of [homedir(), dirname(homedir()), '/']) assert.throws(() => validateSpec(spec, dir), /spec\.task\.container.*home folder/);
+	assert.doesNotThrow(() => validateSpec(raw, homedir()));
+	assert.doesNotThrow(() => validateSpec(spec, join(homedir(), 'no-such-suite')));
+	const link = join(mkdtempSync(join(tmpdir(), 'eval-spec-home-')), 'link');
+	symlinkSync(homedir(), link);
+	assert.throws(() => validateSpec(spec, link), /home folder/);
+	// The temporary folder holds the clones of the other runs and the copies of the logins.
+	assert.throws(() => validateSpec(spec, tmpdir()), /temporary folder/);
+	// On a file system that ignores case, another spelling is the same folder.
+	const other = homedir().toUpperCase();
+	if (existsSync(other)) assert.throws(() => validateSpec(spec, other), /home folder/);
 });

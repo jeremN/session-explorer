@@ -603,3 +603,14 @@ test('a change of the source repo between two runs gives no warning, and the eva
 		else process.env.EVAL_RUNNER_PROJECTS_DIR = env.projects;
 	}
 });
+
+test('the acceptance command does not see a host variable unless passEnv names it, and setup still does', async () => {
+	const spec = (name: string, acceptance: object) =>
+		writeSpec(name, { runs: 1, configs: [{ name: 'baseline' }], task: { repo, prompt: 'x', timeoutSec: 60, setup: { command: 'test "$EVAL_CANARY_HOST" = secret' }, acceptance: { command: 'echo "[$EVAL_CANARY_HOST]"', ...acceptance } } });
+	for (const [name, acceptance, expected] of [['env-closed', {}, '[]'], ['env-open', { passEnv: ['EVAL_CANARY_HOST'] }, '[secret]']] as const) {
+		const out = join(root, `out-${name}`);
+		const result = await cli([spec(name, acceptance), '--out', out, '--claude', FAKE], { EVAL_CANARY_HOST: 'secret' });
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(readFileSync(join(evalDir(out), 'runs', 'baseline-1', 'acceptance.log'), 'utf8').trim(), expected);
+	}
+});
