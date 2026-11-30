@@ -1,7 +1,7 @@
 // Campaign: several specs (tasks) under several configs, with one budget, one reference config and a report.
 // Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]
 // Exit codes: 0 done (or --help, or a dry run), 1 a run failed to start or an I/O error, 2 invalid file or arguments, 130 stopped by Ctrl-C.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -28,7 +28,7 @@ const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [-
   <campaign.json>  the campaign: the specs, the configs, the reference, the runs, the order and the budget
   --dry-run        validate the file and print the planned runs. Starts no agent and writes nothing.
   --json           with --dry-run: print one JSON line { id, runs, maxUsd, gradersUsd } and nothing else.
-                   gradersUsd is the cap of the graders, or null when a spec sets none.
+                   gradersUsd is the cap of the graders, or null when a command grader has none.
   --id ID          the id of the campaign, YYYYMMDD-HHMMSS-<name>, and its folder. Not with --resume.
   --no-grade       do not run the graders of the specs after the runs. eval-runner/grade.ts runs them later.
   --resume DIR     run again the runs of the campaign directory DIR that are missing or interrupted. The file is optional.
@@ -242,12 +242,13 @@ function writeCampaignIndex(out: string) {
 	writeFileSync(join(root, 'index.json'), JSON.stringify({ schema: 'eval-runner/campaigns/v1', campaigns }));
 }
 
-export type Hooks = { signal?: AbortSignal; backoffMs?: number };
+// `startedAt`: when the process started. A stop file that came later counts, also on a resume.
+export type Hooks = { signal?: AbortSignal; backoffMs?: number; startedAt?: number };
 
 // One spec of the campaign while it runs.
 type SpecState = { prepared: Prepared; runs: RunRecord[]; spent: number; costs: number[] };
 
-export async function runCampaign(argv: string[], exec: Exec = realExec, { signal: outer, backoffMs = 5000 }: Hooks = {}): Promise<number> {
+export async function runCampaign(argv: string[], exec: Exec = realExec, { signal: outer, backoffMs = 5000, startedAt = Date.now() }: Hooks = {}): Promise<number> {
 	let cli: CliOptions | 'help';
 	let campaign: Campaign;
 	let previous: Saved | undefined;
@@ -285,9 +286,9 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	const campaignId = previous?.id ?? cli.id ?? `${stamp()}-${campaign.name}`;
 	const campaignsDir = join(cli.out, 'campaigns');
 	const campaignDir = cli.resume ?? join(campaignsDir, campaignId);
-	// The stop of the earlier start goes at once: one that comes during the setup of this start counts.
+	// The stop of the earlier start goes. One that came since this start counts.
 	const stopFile = join(campaignDir, 'stop');
-	if (previous && !cli.dryRun) rmSync(stopFile, { force: true });
+	if (previous && !cli.dryRun && (statSync(stopFile, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) < startedAt) rmSync(stopFile);
 	// A campaign never reads or writes the run cache: a reused run would break the order and the counts.
 	const options: Options = { specPath: '', dryRun: cli.dryRun, keep: cli.keep, noCache: true, noGrade: cli.noGrade, bin: cli.bin, docker: cli.docker, out: cli.out };
 
@@ -551,5 +552,5 @@ if (import.meta.main) {
 	};
 	process.on('SIGINT', onSignal);
 	process.on('SIGTERM', onSignal);
-	process.exitCode = await runCampaign(process.argv.slice(2), realExec, { signal: controller.signal });
+	process.exitCode = await runCampaign(process.argv.slice(2), realExec, { signal: controller.signal, startedAt: performance.timeOrigin });
 }

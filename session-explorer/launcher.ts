@@ -2,6 +2,7 @@
 // process that runs it. eval-runner/campaign.ts stays the only thing that runs agents.
 import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -125,10 +126,11 @@ export function listSuites(config: Config, evalsDir: string): Suite[] {
 export const estimate: (tasks: Task[], configs: string[], runs: number, graders: string[]) => { runs: number; usd: number; sec?: number } = pageEstimate;
 
 export type Spawn = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
-// `stopping`: a stop was asked, and the current runs end.
-export type Current = { running: boolean; stopping?: true; id?: string; startedAt?: string; log: string[]; done: number; planned: number; spent: number; exitCode?: number; resumable: boolean; last?: string };
-export type Plan = { maxUsd: number; gradersUsd: number | null; runs: number };
-export type Launcher = { plan(body: unknown): Promise<Plan>; start(body: unknown): Promise<{ id: string }>; current(): Current; stop(now: boolean): void; close(): void };
+// `stopping`: a stop was asked. `run`: the current runs end first. `now`: they are killed. `status`: of campaign.json.
+export type Current = { running: boolean; stopping?: 'run' | 'now'; status?: Saved['status']; id?: string; startedAt?: string; log: string[]; done: number; planned: number; spent: number; exitCode?: number; resumable: boolean; last?: string };
+// `key` names the campaign that was measured, with its caps. A start must send it back.
+export type Plan = { maxUsd: number; gradersUsd: number | null; runs: number; key: string };
+export type Launcher = { keyOf(body: unknown): string; plan(body: unknown): Promise<Plan>; start(body: unknown): Promise<{ id: string }>; current(): Current; stop(now: boolean): void; close(): void };
 
 export class LaunchError extends Error {
 	status: 400 | 409;
@@ -175,6 +177,18 @@ function campaignOf(body: unknown, suites: Suite[]) {
 	const gradersUsd = cents(tasks.filter((task) => task.graders.some((grader) => graders.includes(grader.name))).reduce((sum, task) => sum + (task.gradersUsd ?? 0), 0));
 	const slug = suite.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'suite';
 	return { name: `launcher-${slug}`, specs: tasks.map((task) => task.file), configs, reference, runs, graders, budget: { usd, ...(gradersUsd > 0 ? { gradersUsd } : {}) } };
+}
+
+// A start whose key differs was measured on another selection, or on other caps.
+const keyOfCampaign = (campaign: ReturnType<typeof campaignOf>) => createHash('sha256').update(JSON.stringify(campaign)).digest('hex');
+
+function isDead(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return false;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === 'ESRCH';
+	}
 }
 
 // The command line of a live process, or undefined.
@@ -224,6 +238,8 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 	const path = (id: string, ext: string) => join(files, `${id}.${ext}`);
 	// The campaign of this server. `pid` is absent until the child has started.
 	let slot: { id: string; pid?: number; startedAt: string } | undefined;
+	// The process that got SIGINT. A second one would make the runner exit at once, before it saves its results.
+	let interrupted: number | undefined;
 	let ended: { id: string; exitCode?: number } | undefined;
 
 	const readSaved = (id: string): Saved | undefined => {
@@ -245,9 +261,17 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 		}
 		for (const entry of entries) {
 			const id = basename(entry, '.pid');
-			const pid = Number(readFileSync(join(files, entry), 'utf8'));
-			const command = Number.isInteger(pid) && pid > 1 ? commandOf(pid) : undefined;
-			if (command?.includes(script) && command.includes(id)) return { id, pid, startedAt: statSync(join(files, entry)).mtime.toISOString() };
+			try {
+				const file = join(files, entry);
+				const pid = Number(readFileSync(file, 'utf8'));
+				const valid = Number.isInteger(pid) && pid > 1;
+				const command = valid && !isDead(pid) ? commandOf(pid) : undefined;
+				if (command?.includes(script) && command.includes(id)) return { id, pid, startedAt: statSync(file).mtime.toISOString() };
+				// The server that started it could not remove it. With no answer from ps, the process may live: the file stays.
+				if (!valid || command !== undefined || isDead(pid)) rmSync(file, { force: true });
+			} catch {
+				// Another server removed the file.
+			}
 		}
 		return undefined;
 	};
@@ -300,6 +324,8 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 			slot = { id, startedAt };
 			try {
 				mkdirSync(files, { recursive: true });
+				// Before the child runs: a stop that comes after this line counts.
+				rmSync(join(campaigns, id, 'stop'), { force: true });
 				return await launch(id, ['--resume', join(campaigns, id)]);
 			} catch (error) {
 				slot = undefined;
@@ -307,6 +333,7 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 			}
 		}
 		const campaign = campaignOf(body, suites());
+		if ((body as { key?: unknown }).key !== keyOfCampaign(campaign)) return bad('la sélection ou les specs ont changé : recalculez le maximum');
 		let at = Date.now();
 		const idAt = () => `${new Date(at).toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}-${campaign.name}`;
 		while (existsSync(path(idAt(), 'json')) || existsSync(join(campaigns, idAt()))) at += 1000;
@@ -339,7 +366,7 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 			});
 			if (code !== 0) return bad(err.split('\n\nUsage:')[0].trim().slice(0, 500) || `campaign.ts s'est arrêté (code ${code ?? 'inconnu'})`);
 			const { runs, maxUsd, gradersUsd } = JSON.parse(out) as Plan;
-			return { runs, maxUsd, gradersUsd };
+			return { runs, maxUsd, gradersUsd, key: keyOfCampaign(campaign) };
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -352,7 +379,8 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 		const results = saved?.results ?? [];
 		return {
 			running: running !== undefined,
-			...(running && existsSync(join(campaigns, running.id, 'stop')) ? { stopping: true as const } : {}),
+			...(running?.pid !== undefined && running.pid === interrupted ? { stopping: 'now' as const } : running && existsSync(join(campaigns, running.id, 'stop')) ? { stopping: 'run' as const } : {}),
+			...(saved ? { status: saved.status } : {}),
 			...(id === undefined ? {} : { id }),
 			...(running ? { startedAt: running.startedAt } : {}),
 			log: id === undefined ? [] : tail(path(id, 'log')),
@@ -372,6 +400,8 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 		// Before its folder exists, the campaign has started no run: an interruption loses nothing.
 		if (!now && existsSync(dir)) return writeFileSync(join(dir, 'stop'), '');
 		if (running.pid === undefined) throw new LaunchError(409, 'la campagne démarre');
+		if (running.pid === interrupted) return;
+		interrupted = running.pid;
 		process.kill(running.pid, 'SIGINT');
 	};
 
@@ -383,5 +413,5 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 		}
 	};
 
-	return { plan, start, current, stop, close };
+	return { keyOf: (body) => keyOfCampaign(campaignOf(body, suites())), plan, start, current, stop, close };
 }

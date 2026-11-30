@@ -651,7 +651,7 @@ Details:
 4. Follow the campaign in "En cours". "Arrêter après le run en cours" keeps the results and runs the graders. "Arrêter maintenant" kills the runs and loses their spend. "Reprendre" runs what is left.
 
 - The tasks of a suite are the `*.json` specs directly in its folder. Two specs with one name are variants: the file `<name>.json` is the task, or else the first file. The page lists the other files with their reason.
-- One campaign runs at a time. It outlives the page. When the server stops, the campaign ends after its current run.
+- One campaign runs at a time. It outlives the page. Ctrl-C, SIGTERM or the end of the terminal stops the server, and the campaign ends after its current run. After a crash or a kill of the server, the campaign goes on: start the server again to follow it.
 - The files of the launcher are in `eval-runner/out/campaigns/launcher/`: the campaign file, the output (`.log`) and the process id (`.pid`).
 - The routes `/api/*` need a token that only the served page holds. A `POST` also needs the `Origin` of the server and the type `application/json`. The server listens on `127.0.0.1` only.
 - The launcher uses `ps`, so it needs macOS or Linux.

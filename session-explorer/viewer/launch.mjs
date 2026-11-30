@@ -151,11 +151,18 @@ export function renderConfirm(plan, state) {
 /** The campaign that runs, or the last one. `armed`: the immediate stop shows its warning. */
 export function renderCurrent(current, { armed = false, error } = {}) {
 	if (current.id === undefined) return '<section class="panel"><p class="wsum">Aucune campagne.</p></section>';
-	const failed = !current.running && current.exitCode !== undefined && current.exitCode !== 0 && !current.resumable;
-	const state = current.running ? pill('En cours', 'info') : current.resumable ? pill('interrompue', 'warning') : failed ? pill('arrêt, code ' + current.exitCode, 'negative') : pill('terminée', 'positive');
+	const { exitCode } = current;
+	// The runner exits with 1 when a run of a finished campaign is in error, and with 130 after a stop.
+	const failed = exitCode !== undefined && exitCode !== 0 && exitCode !== 130 && current.status !== 'done';
+	const state = current.running ? pill('En cours', 'info')
+		: failed ? pill('arrêt, code ' + exitCode, 'negative')
+		: current.resumable || exitCode === 130 ? pill('interrompue', 'warning')
+		: exitCode ? pill('terminée, avec des erreurs', 'warning') : pill('terminée', 'positive');
 	const result = current.planned > 0 ? '<a class="la-link" href="#evals/campaigns/' + esc(encodeURIComponent(current.id)) + '">→ résultats</a>' : '';
 	let actions = '';
-	if (current.running && armed) {
+	if (current.stopping === 'now') {
+		actions = '<p class="wsum">Arrêt immédiat en cours.</p>';
+	} else if (current.running && armed) {
 		actions = '<p class="wsum">Les runs en cours s’arrêtent tout de suite : leur dépense est perdue et les correcteurs ne tournent pas.</p>' +
 			'<div class="la-actions"><button class="btn" id="run-stop-confirm" type="button">Arrêter maintenant</button><button class="btn" id="run-stop-cancel" type="button">Annuler</button></div>';
 	} else if (current.running) {
@@ -183,6 +190,7 @@ export function mountLaunch({ launchRoot, runRoot, onCurrent, onEnd, go }) {
 	let current;
 	let armed = false;
 	let runError;
+	let netError;
 	let timer;
 
 	async function api(path, body) {
@@ -211,10 +219,11 @@ export function mountLaunch({ launchRoot, runRoot, onCurrent, onEnd, go }) {
 	function paintLaunch() {
 		const choices = normalize(suites, state);
 		state = { ...state, ...choices };
-		paint(launchRoot, state.plan ? renderConfirm(state.plan, state) : renderLaunch(suites, state));
+		paint(launchRoot, state.plan ? renderConfirm(state.plan, { ...state, ...state.plan.measured }) : renderLaunch(suites, state));
 	}
 	function paintRun() {
-		if (current) paint(runRoot, renderCurrent(current, { armed, error: runError }));
+		if (current) paint(runRoot, renderCurrent(current, { armed, error: runError ?? netError }));
+		else if (netError) paint(runRoot, '<section class="panel"><p class="la-error" role="alert">' + esc(netError) + '</p></section>');
 	}
 
 	async function refresh() {
@@ -223,15 +232,22 @@ export function mountLaunch({ launchRoot, runRoot, onCurrent, onEnd, go }) {
 		try {
 			current = await api('campaigns/current');
 		} catch (error) {
-			runError = error.message;
+			netError = error.message;
 			paintRun();
+			again();
 			return;
 		}
+		netError = undefined;
 		if (!current.running) armed = false;
 		onCurrent(current.running || current.resumable || current.exitCode !== undefined);
 		paintRun();
 		if (was && !current.running) onEnd();
-		if (current.running && document.visibilityState === 'visible') timer = setTimeout(refresh, 2000);
+		again();
+	}
+	// Every 2 s while a campaign runs and the page shows, also after a request that failed.
+	function again() {
+		clearTimeout(timer);
+		if (current?.running && document.visibilityState === 'visible') timer = setTimeout(refresh, 2000);
 	}
 
 	launchRoot.addEventListener('change', (event) => {
@@ -256,8 +272,12 @@ export function mountLaunch({ launchRoot, runRoot, onCurrent, onEnd, go }) {
 		if (state.busy || blockReason(state)) return;
 		state = { ...state, busy: true, error: undefined };
 		paintLaunch();
+		// The panel shows, and the start sends, the request that the plan measured.
+		const measured = request();
 		try {
-			state.plan = await api('campaigns/plan', request());
+			const plan = await api('campaigns/plan', measured);
+			if (JSON.stringify(request()) === JSON.stringify(measured)) state.plan = { ...plan, measured };
+			else state.error = 'La sélection a changé pendant le calcul : relancez-le.';
 		} catch (error) {
 			state.error = error.message;
 		}
@@ -276,7 +296,7 @@ export function mountLaunch({ launchRoot, runRoot, onCurrent, onEnd, go }) {
 		state = { ...state, starting: true, error: undefined };
 		paintLaunch();
 		try {
-			await api('campaigns', request());
+			await api('campaigns', { ...state.plan.measured, key: state.plan.key });
 			state = { ...state, plan: undefined };
 			runError = undefined;
 			await refresh();
@@ -286,6 +306,8 @@ export function mountLaunch({ launchRoot, runRoot, onCurrent, onEnd, go }) {
 		}
 		state.starting = false;
 		paintLaunch();
+		// The button was disabled, so it lost the focus.
+		if (state.error) document.getElementById('launch-start')?.focus();
 	});
 	runRoot.addEventListener('click', async (event) => {
 		const button = event.target.closest('button');
@@ -320,6 +342,8 @@ export function mountLaunch({ launchRoot, runRoot, onCurrent, onEnd, go }) {
 		async showLaunch() {
 			try {
 				suites = await api('suites');
+				// The specs may have changed: the maximum is computed again.
+				if (!state.starting) state = { ...state, plan: undefined };
 				paintLaunch();
 			} catch (error) {
 				paint(launchRoot, '<section class="panel"><p class="la-error" role="alert">' + esc(token ? error.message : 'Le lancement demande le serveur : node build.ts --serve') + '</p></section>');

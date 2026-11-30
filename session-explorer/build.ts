@@ -155,10 +155,10 @@ function serve(viewerDir: string, outDir: string, evalDir: string, port: number)
 	server.listen(port, '127.0.0.1', () => {
 		console.log(`Session Explorer: http://127.0.0.1:${port}`);
 		// The campaign outlives the server: it ends after its current run.
-		for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+		for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) {
 			process.once(signal, () => {
 				launcher.close();
-				process.exit(signal === 'SIGINT' ? 130 : 143);
+				process.exit(code);
 			});
 		}
 	});

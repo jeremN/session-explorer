@@ -635,3 +635,20 @@ test('the index of the campaigns skips the folder of the launcher', async () => 
 	assert.equal(result, 0, text);
 	assert.equal(readJson(join(out, 'campaigns', 'index.json')).campaigns.length, 1);
 });
+
+test('--resume keeps a stop file that came after its start, and starts no agent', async () => {
+	const out = join(root, 'out-stop-resume');
+	const id = '20261130-101112-stop-resume';
+	const file = campaignFile('stop-resume', { specs: [specFile('alpha')] });
+	const first = spy((number, options) => {
+		if (number === 1) writeFileSync(join(out, 'campaigns', id, 'stop'), '');
+		return options;
+	});
+	assert.equal((await quiet(() => runCampaign([...argv(file, out), '--id', id], first.exec))).result, 130);
+	const dir = join(out, 'campaigns', id);
+	const startedAt = Date.now() - 1000;
+	writeFileSync(join(dir, 'stop'), '');
+	const second = spy();
+	assert.equal((await quiet(() => runCampaign(['--resume', dir, '--claude', FAKE, '--out', out], second.exec, { startedAt }))).result, 130);
+	assert.equal(second.agents().length, 0);
+});

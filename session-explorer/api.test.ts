@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,13 +10,14 @@ import { after, before, beforeEach, test } from 'node:test';
 
 import { withToken } from './api.ts';
 import { createApp } from './build.ts';
-import { LaunchError } from './launcher.ts';
+import { LaunchError, createLauncher, listSuites } from './launcher.ts';
 import type { Launcher } from './launcher.ts';
 
 const TOKEN = 'a'.repeat(64);
 let root: string;
 let server: Server;
 let port: number;
+let serverPort: number;
 let calls: unknown[][] = [];
 let failure: Error | undefined;
 const record = (name: string, result: unknown) => (...args: unknown[]) => {
@@ -24,6 +26,7 @@ const record = (name: string, result: unknown) => (...args: unknown[]) => {
 	return result as never;
 };
 const launcher: Launcher = {
+	keyOf: () => 'key',
 	plan: async (body) => record('plan', { maxUsd: 7, gradersUsd: null, runs: 8 })(body),
 	start: async (body) => record('start', { id: 'the-id' })(body),
 	current: record('current', { running: false, log: [], done: 0, planned: 0, spent: 0, resumable: false }),
@@ -40,7 +43,7 @@ before(async () => {
 	writeFileSync(join(root, 'evals', 'a.mjs'), '1');
 	server = createApp({ viewerDir: join(root, 'viewer'), outDir: join(root, 'out'), evalDir: join(root, 'evals'), launcher, suites: () => record('suites', [{ name: 's' }])(), token: TOKEN });
 	await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-	port = (server.address() as AddressInfo).port;
+	port = serverPort = (server.address() as AddressInfo).port;
 });
 after(async () => {
 	await new Promise((done) => server.close(done));
@@ -53,7 +56,7 @@ beforeEach(() => {
 
 type Answer = { status: number; headers: Record<string, unknown>; text: string };
 // node:http, because fetch does not set Host. A header of undefined is left out.
-const send = (method: string, path: string, headers: Record<string, string | undefined> = {}, body?: string) =>
+const send = (method: string, path: string, headers: Record<string, string | undefined> = {}, body?: string, port = serverPort) =>
 	new Promise<Answer>((done, failed) => {
 		const all: Record<string, string | undefined> = { host: `127.0.0.1:${port}`, 'x-launch-token': TOKEN, ...(method === 'POST' ? { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' } : {}), ...headers };
 		const set = Object.fromEntries(Object.entries(all).filter((entry): entry is [string, string] => entry[1] !== undefined));
@@ -141,4 +144,51 @@ test('a page or a script of the eval results is not served: it could read the to
 
 test('withToken adds the meta before the end of the head', () => {
 	assert.equal(withToken('<head><title>x</title></head>', 'abc'), '<head><title>x</title><meta name="launch-token" content="abc"></head>');
+});
+
+test('end to end: the real campaign.ts with a fake agent, from the plan to the result', async () => {
+	const dir = mkdtempSync(join(root, 'e2e-'));
+	for (const name of ['repo', 'suite', 'out', 'tmp', 'projects']) mkdirSync(join(dir, name));
+	const git = (...args: string[]) => execFileSync('git', ['-C', join(dir, 'repo'), ...args], { stdio: 'ignore' });
+	git('init', '-q', '-b', 'main');
+	git('config', 'user.email', 'test@localhost');
+	git('config', 'user.name', 'test');
+	writeFileSync(join(dir, 'repo', 'a.txt'), 'one\n');
+	git('add', '-A');
+	git('commit', '-q', '-m', 'init');
+	writeFileSync(join(dir, 'suite', 'one.json'), JSON.stringify({
+		name: 'one', task: { repo: join(dir, 'repo'), prompt: 'Make the change.', timeoutSec: 60, acceptance: { command: 'grep -q "agent was here" agent-output.txt' } },
+		budget: { perRunUsd: 1, perEvalUsd: 6 }, runs: 3, configs: [{ name: 'base', model: 'sonnet' }, { name: 'tested', model: 'sonnet' }]
+	}));
+	const fake = join(import.meta.dirname, '..', 'eval-runner', 'fixtures', 'fake-claude.mjs');
+	const suites = () => listSuites({ suites: [join(dir, 'suite')] }, join(dir, 'out'));
+	const real = createLauncher({
+		suites, outDir: join(dir, 'out'),
+		spawn: (command, args, options) => nodeSpawn(command, [...args, '--claude', fake], { ...options, env: { ...process.env, TMPDIR: join(dir, 'tmp'), EVAL_RUNNER_PROJECTS_DIR: join(dir, 'projects') } })
+	});
+	const app = createApp({ viewerDir: join(root, 'viewer'), outDir: join(root, 'out'), evalDir: join(dir, 'out'), launcher: real, suites, token: TOKEN });
+	await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+	const at = (app.address() as AddressInfo).port;
+	const call = async (method: string, path: string, body?: unknown) => {
+		const answer = await send(method, path, {}, body === undefined ? undefined : JSON.stringify(body), at);
+		assert.equal(answer.status, 200, answer.text);
+		return JSON.parse(answer.text);
+	};
+	try {
+		const request = { suite: 'suite', tasks: ['one'], configs: ['base', 'tested'], reference: 'base', runs: 1, graders: [] };
+		const { key, ...plan } = await call('POST', '/api/campaigns/plan', request);
+		assert.deepEqual(plan, { runs: 2, maxUsd: 2, gradersUsd: 0 });
+		const { id } = await call('POST', '/api/campaigns', { ...request, key });
+		let state;
+		for (let turn = 0; turn < 300; turn++) {
+			state = await call('GET', '/api/campaigns/current');
+			if (!state.running) break;
+			await new Promise((wake) => setTimeout(wake, 100));
+		}
+		assert.deepEqual([state.running, state.id, state.exitCode, state.done, state.planned, state.status], [false, id, 0, 2, 2, 'done'], state.log.join('\n'));
+		const saved = JSON.parse(readFileSync(join(dir, 'out', 'campaigns', id, 'campaign.json'), 'utf8'));
+		assert.deepEqual(saved.results.map((result: { status: string }) => result.status), ['ok', 'ok']);
+	} finally {
+		await new Promise((done) => app.close(done));
+	}
 });

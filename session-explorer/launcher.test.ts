@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { LaunchError, createLauncher, estimate, listSuites } from './launcher.ts';
-import type { Spawn, Task } from './launcher.ts';
+import type { Launcher, Spawn, Task } from './launcher.ts';
 
 const EXAMPLES = join(import.meta.dirname, '..', 'eval-runner', 'examples', 'suite');
 const savedConfig = process.env.SESSION_EXPLORER_CONFIG;
@@ -139,7 +139,7 @@ if (args.includes('--dry-run')) {
 if (mode === 'fail') { console.error('the image app:1 is missing'); process.exit(2); }
 const dir = value('--resume') ?? join(value('--out'), 'campaigns', value('--id'));
 const save = (status, statuses) => writeFileSync(join(dir, 'campaign.json'), JSON.stringify({ schema: 'eval-runner/campaign/v1', id: basename(dir), status, spent: 1.5, gradersSpent: 0.25, results: statuses.map((entry) => ({ status: entry })) }));
-process.on('SIGINT', () => { if (mode !== 'early') save('interrupted', ['ok', 'interrupted']); console.log('got SIGINT'); process.exit(130); });
+process.on('SIGINT', () => { if (mode === 'slow-stop') { console.log('got SIGINT'); setTimeout(() => process.exit(130), 300); return; } if (mode !== 'early') save('interrupted', ['ok', 'interrupted']); console.log('got SIGINT'); process.exit(130); });
 console.log('ready');
 if (mode !== 'early') {
 	mkdirSync(dir, { recursive: true });
@@ -168,6 +168,8 @@ const launched = (mode: string, out = newOut()) => {
 	return { launcher: make(), make, calls, out, dir, files: () => (existsSync(join(out, 'campaigns', 'launcher')) ? readdirSync(join(out, 'campaigns', 'launcher')) : []) };
 };
 const body = (extra: Record<string, unknown> = {}) => ({ suite: 'My Suite!', tasks: ['one', 'two'], configs: ['bare', 'harness'], reference: 'bare', runs: 2, graders: ['review'], ...extra });
+// The body of a start: the request and the key that plan gives for it.
+const planned = (launcher: Launcher, extra: Record<string, unknown> = {}) => ({ ...body(extra), key: launcher.keyOf(body(extra)) });
 const until = async (what: () => boolean) => {
 	for (let turn = 0; turn < 400; turn++) {
 		if (what()) return;
@@ -179,7 +181,7 @@ const status = (code: number) => (error: unknown) => error instanceof LaunchErro
 
 test('start writes the campaign file, starts campaign.ts, and the state follows the run and its stop', async () => {
 	const { launcher, calls, out, dir } = launched('run');
-	const { id } = await launcher.start(body());
+	const { id } = await launcher.start(planned(launcher));
 	assert.match(id, /^[0-9]{8}-[0-9]{6}-launcher-my-suite$/);
 	const file = join(out, 'campaigns', 'launcher', `${id}.json`);
 	assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
@@ -192,13 +194,13 @@ test('start writes the campaign file, starts campaign.ts, and the state follows 
 	const state = launcher.current();
 	assert.deepEqual([state.running, state.id, state.done, state.planned, state.spent, state.resumable], [true, id, 2, 4, 1.75, false]);
 	assert.ok(state.log.includes('ready'));
-	await assert.rejects(launcher.start(body()), (error: unknown) => status(409)(error) && (error as Error).message.includes(id));
+	await assert.rejects(launcher.start(planned(launcher)), (error: unknown) => status(409)(error) && (error as Error).message.includes(id));
 	launcher.stop(false);
 	assert.ok(existsSync(join(out, 'campaigns', id, 'stop')));
-	assert.equal(launcher.current().stopping, true);
+	assert.equal(launcher.current().stopping, 'run');
 	await until(() => !launcher.current().running);
 	const ended = launcher.current();
-	assert.deepEqual([ended.exitCode, ended.resumable, ended.last], [130, true, id]);
+	assert.deepEqual([ended.exitCode, ended.resumable, ended.last, ended.status], [130, true, id, 'interrupted']);
 	assert.throws(() => launcher.stop(false), status(409));
 });
 
@@ -222,20 +224,20 @@ test('a body that names something that is not listed is refused: no file and no 
 
 test('no grader leaves the budget of the graders out', async () => {
 	const { launcher, out } = launched('done');
-	const { id } = await launcher.start(body({ graders: [] }));
+	const { id } = await launcher.start(planned(launcher, { graders: [] }));
 	const file = JSON.parse(readFileSync(join(out, 'campaigns', 'launcher', `${id}.json`), 'utf8'));
 	assert.deepEqual([file.graders, file.budget], [[], { usd: 8.4 }]);
 	await until(() => !launcher.current().running);
 	assert.deepEqual([launcher.current().exitCode, launcher.current().resumable], [0, false]);
 	await assert.rejects(launcher.start({ resume: id }), status(400));
 	// The next one starts.
-	await launcher.start(body());
+	await launcher.start(planned(launcher));
 	await until(() => !launcher.current().running);
 });
 
 test('two starts in the same tick give one campaign and one 409', async () => {
 	const { launcher, calls } = launched('run');
-	const results = await Promise.allSettled([launcher.start(body()), launcher.start(body())]);
+	const results = await Promise.allSettled([launcher.start(planned(launcher)), launcher.start(planned(launcher))]);
 	assert.deepEqual(results.map((result) => result.status), ['fulfilled', 'rejected']);
 	assert.ok(status(409)((results[1] as PromiseRejectedResult).reason));
 	assert.equal(calls.length, 1);
@@ -251,16 +253,16 @@ test('a start that fails releases the slot', async () => {
 		suites: () => listSuites({ suites: [dir] }, out), outDir: out, script,
 		spawn: (command, args, options) => (fails ? nodeSpawn(join(root, 'no-such-program'), args, options) : nodeSpawn(command, args, { ...options, env: { ...process.env, FAKE_CAMPAIGN: 'done' } }))
 	});
-	await assert.rejects(launcher.start(body()));
+	await assert.rejects(launcher.start(planned(launcher)));
 	assert.equal(launcher.current().running, false);
 	fails = false;
-	await launcher.start(body());
+	await launcher.start(planned(launcher));
 	await until(() => !launcher.current().running);
 });
 
 test('a child that exits before it writes campaign.json gives its output and its exit code', async () => {
 	const { launcher, files } = launched('fail');
-	const { id } = await launcher.start(body());
+	const { id } = await launcher.start(planned(launcher));
 	await until(() => !launcher.current().running);
 	const state = launcher.current();
 	assert.deepEqual([state.id, state.last, state.exitCode, state.resumable, state.planned], [id, id, 2, false, 0]);
@@ -271,7 +273,7 @@ test('a child that exits before it writes campaign.json gives its output and its
 test('stop now sends SIGINT, and a stop before the folder exists does too', async () => {
 	for (const [mode, now] of [['run', true], ['early', false]] as const) {
 		const { launcher, out } = launched(mode);
-		const { id } = await launcher.start(body());
+		const { id } = await launcher.start(planned(launcher));
 		await until(() => launcher.current().log.includes('ready'));
 		launcher.stop(now);
 		await until(() => !launcher.current().running);
@@ -282,7 +284,7 @@ test('stop now sends SIGINT, and a stop before the folder exists does too', asyn
 
 test('resume starts campaign.ts on the folder, and a running campaign cannot resume', async () => {
 	const { launcher, calls, out } = launched('run');
-	const { id } = await launcher.start(body());
+	const { id } = await launcher.start(planned(launcher));
 	await until(() => launcher.current().planned === 4);
 	await assert.rejects(launcher.start({ resume: id }), status(409));
 	launcher.stop(true);
@@ -296,11 +298,11 @@ test('resume starts campaign.ts on the folder, and a running campaign cannot res
 
 test('a restarted server shows a live campaign as running and keeps its slot, then offers to resume it', async () => {
 	const { launcher, make, out } = launched('run');
-	const { id } = await launcher.start(body());
+	const { id } = await launcher.start(planned(launcher));
 	await until(() => launcher.current().planned === 4);
 	const again = make();
 	assert.deepEqual([again.current().running, again.current().id], [true, id]);
-	await assert.rejects(again.start(body()), status(409));
+	await assert.rejects(again.start(planned(again)), status(409));
 	again.close();
 	assert.ok(existsSync(join(out, 'campaigns', id, 'stop')));
 	await until(() => !launcher.current().running);
@@ -326,7 +328,7 @@ test('a pid file of another process does not hold the slot, and a campaign of a 
 
 test('plan gives the maximum of the runner, and its error', async () => {
 	const good = launched('run');
-	assert.deepEqual(await good.launcher.plan(body()), { runs: 8, maxUsd: 7, gradersUsd: null });
+	assert.deepEqual(await good.launcher.plan(body()), { runs: 8, maxUsd: 7, gradersUsd: null, key: good.launcher.keyOf(body()) });
 	assert.equal(good.files().length, 0);
 	assert.ok(good.calls[0].includes('--dry-run') && good.calls[0].includes('--json'));
 	await assert.rejects(launched('fail').launcher.plan(body()), (error: unknown) => status(400)(error) && (error as Error).message === 'spec.task.repo: no such repository');
@@ -334,7 +336,7 @@ test('plan gives the maximum of the runner, and its error', async () => {
 
 test('a campaign that a terminal resumes does not resume here', async () => {
 	const { launcher, out, calls } = launched('run');
-	const { id } = await launcher.start(body());
+	const { id } = await launcher.start(planned(launcher));
 	await until(() => launcher.current().planned === 4);
 	launcher.stop(true);
 	await until(() => !launcher.current().running);
@@ -345,5 +347,52 @@ test('a campaign that a terminal resumes does not resume here', async () => {
 		assert.equal(calls.length, 1);
 	} finally {
 		terminal.kill('SIGKILL');
+	}
+});
+
+test('a start needs the key of its plan: no key, another selection or a changed cap is refused', async () => {
+	const { launcher, calls, dir, files } = launched('run');
+	const { key } = await launcher.plan(body());
+	calls.length = 0;
+	for (const bad of [body(), body({ key: 'x' }), body({ key, runs: 3 })]) await assert.rejects(launcher.start(bad), status(400));
+	writeFileSync(join(dir, 'one.json'), JSON.stringify(raw('one', { budget: { perRunUsd: 5, perEvalUsd: 20, gradersUsd: 3 } })));
+	await assert.rejects(launcher.start(body({ key })), (error: unknown) => status(400)(error) && /changé/.test((error as Error).message));
+	assert.deepEqual([calls.length, files().length], [0, 0]);
+});
+
+test('a second stop now sends no second SIGINT: the runner would exit at once and lose its results', async () => {
+	const { launcher } = launched('slow-stop');
+	await launcher.start(planned(launcher));
+	await until(() => launcher.current().log.includes('ready'));
+	launcher.stop(true);
+	assert.equal(launcher.current().stopping, 'now');
+	launcher.stop(true);
+	await until(() => !launcher.current().running);
+	assert.equal(launcher.current().log.filter((line) => line === 'got SIGINT').length, 1);
+});
+
+test('a resume removes the stop of the earlier start before the child runs', async () => {
+	const { launcher, out } = launched('run');
+	const { id } = await launcher.start(planned(launcher));
+	await until(() => launcher.current().planned === 4);
+	launcher.stop(false);
+	await until(() => !launcher.current().running);
+	const stop = join(out, 'campaigns', id, 'stop');
+	assert.ok(existsSync(stop));
+	const again = launcher.start({ resume: id });
+	assert.equal(existsSync(stop), false);
+	await again;
+	launcher.stop(true);
+	await until(() => !launcher.current().running);
+});
+
+test('a pid file whose process is gone is removed', () => {
+	const { launcher, out } = launched('run');
+	const file = join(out, 'campaigns', 'launcher', '20200101-000000-launcher-old.pid');
+	mkdirSync(join(out, 'campaigns', 'launcher'), { recursive: true });
+	for (const text of ['999999', 'x', '']) {
+		writeFileSync(file, text);
+		assert.equal(launcher.current().running, false);
+		assert.equal(existsSync(file), false, text);
 	}
 });

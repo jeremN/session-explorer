@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { blockReason, estimate, normalize, renderConfirm, renderCurrent, renderLaunch, renderTask, sharedConfigs } from './viewer/launch.mjs';
+import { blockReason, estimate, mountLaunch, normalize, renderConfirm, renderCurrent, renderLaunch, renderTask, sharedConfigs } from './viewer/launch.mjs';
 
 const task = (name: string, configs: string[], extra: Record<string, unknown> = {}) => ({
 	name, file: `/s/${name}.json`, summary: `About ${name}.`, prompt: 'Do it.', acceptance: 'pnpm test', hiddenTests: ['a.test.ts', 'b.test.ts'], perRunUsd: 2, gradersUsd: 3,
@@ -109,7 +109,9 @@ test('a running campaign shows its progress and the two stops, and the second as
 	assert.match(text, /id="run-stop"/);
 	assert.match(text, /id="run-stop-now"/);
 	assert.doesNotMatch(text, /id="run-resume"|dépense est perdue/);
-	const stopping = renderCurrent(current({ stopping: true }));
+	const killing = renderCurrent(current({ stopping: 'now' }));
+	assert.doesNotMatch(killing, /<button/);
+	const stopping = renderCurrent(current({ stopping: 'run' }));
 	assert.match(stopping, /Arrêt demandé/);
 	assert.doesNotMatch(stopping, /id="run-stop"/);
 	assert.match(stopping, /id="run-stop-now"/);
@@ -131,4 +133,114 @@ test('a campaign that can resume offers it, and one with results links to them',
 	assert.match(text, /href="#evals\/campaigns\/20261130-101112-launcher-hard"/);
 	assert.doesNotMatch(renderCurrent(current({ running: false, exitCode: 0, done: 12 })), /id="run-resume"/);
 	assert.match(renderCurrent({ running: false, log: [], done: 0, planned: 0, spent: 0, resumable: false }), /Aucune campagne/);
+});
+
+test('a finished campaign with a run in error is finished, and a refused resume shows its code', () => {
+	const done = renderCurrent(current({ running: false, exitCode: 1, done: 12, status: 'done' }));
+	assert.match(done, /terminée, avec des erreurs/);
+	assert.doesNotMatch(done, /arrêt, code/);
+	const refused = renderCurrent(current({ running: false, exitCode: 2, resumable: true, status: 'interrupted' }));
+	assert.match(refused, /arrêt, code 2/);
+	assert.match(refused, /id="run-resume"/);
+	assert.match(renderCurrent(current({ running: false, exitCode: 130, planned: 0 })), /interrompue/);
+});
+
+// The little DOM that mountLaunch needs. The fields of a form are in `state` of the page, so a test fires events only.
+function fakePage(answers: (path: string, body: unknown) => unknown) {
+	const element = () => {
+		const listeners: Record<string, (event: unknown) => unknown> = {};
+		return { innerHTML: '', listeners, addEventListener: (name: string, run: (event: unknown) => unknown) => (listeners[name] = run), contains: () => false, querySelector: () => null, querySelectorAll: () => [] };
+	};
+	const launchRoot = element();
+	const runRoot = element();
+	const focused: string[] = [];
+	const requests: [string, unknown][] = [];
+	const page = { listeners: {} as Record<string, () => void> };
+	Object.assign(globalThis, {
+		document: { querySelector: () => ({ content: 'token' }), getElementById: (id: string) => ({ focus: () => focused.push(id) }), activeElement: null, visibilityState: 'visible', addEventListener: (name: string, run: () => void) => (page.listeners[name] = run) },
+		fetch: async (path: string, options: { body?: string }) => {
+			const sent = options.body === undefined ? undefined : JSON.parse(options.body);
+			requests.push([path, sent]);
+			const value = await answers(path, sent);
+			if (value instanceof Error) throw value;
+			return { ok: true, status: 200, json: async () => value };
+		}
+	});
+	const hashes: string[] = [];
+	const launch = mountLaunch({ launchRoot, runRoot, onCurrent: () => {}, onEnd: () => {}, go: (hash: string) => hashes.push(hash) });
+	const click = (root: typeof launchRoot, id: string) => root.listeners.click({ target: { closest: () => ({ id }) } });
+	const change = (target: Record<string, unknown>) => launchRoot.listeners.change({ target: { dataset: {}, ...target } });
+	const submit = () => launchRoot.listeners.submit({ preventDefault: () => {} });
+	return { launch, launchRoot, runRoot, focused, requests, hashes, click, change, submit };
+}
+const idle = { running: false, log: [], done: 0, planned: 0, spent: 0, resumable: false };
+const aPlan = { runs: 12, maxUsd: 24, gradersUsd: 6, key: 'the-key' };
+
+test('the page starts the selection that its plan measured, once, with the key', async () => {
+	const { launch, launchRoot, requests, hashes, click, submit } = fakePage((path) => (path === '/api/suites' ? [suite()] : path === '/api/campaigns/plan' ? aPlan : path === '/api/campaigns' ? { id: 'x' } : idle));
+	await launch.showLaunch();
+	assert.equal(requests.filter(([path]) => path === '/api/campaigns').length, 0);
+	await submit();
+	assert.match(launchRoot.innerHTML, /30,00 \$/);
+	await Promise.all([click(launchRoot, 'launch-start'), click(launchRoot, 'launch-start')]);
+	const starts = requests.filter(([path]) => path === '/api/campaigns');
+	const plan = requests.find(([path]) => path === '/api/campaigns/plan')![1] as object;
+	assert.deepEqual(starts.map(([, sent]) => sent), [{ ...plan, key: 'the-key' }]);
+	assert.deepEqual(hashes, ['#running']);
+});
+
+test('a change during the plan drops the plan, and coming back to the page drops it too', async () => {
+	let release = (_: unknown) => {};
+	const { launch, launchRoot, requests, change, submit } = fakePage((path) => (path === '/api/suites' ? [suite()] : path === '/api/campaigns/plan' ? new Promise((done) => (release = done)) : idle));
+	await launch.showLaunch();
+	const submitted = submit();
+	change({ dataset: { group: 'task' }, value: 'two', checked: false });
+	release(aPlan);
+	await submitted;
+	assert.doesNotMatch(launchRoot.innerHTML, /launch-confirm/);
+	assert.match(launchRoot.innerHTML, /sélection a changé/);
+	const second = submit();
+	release(aPlan);
+	await second;
+	assert.match(launchRoot.innerHTML, /launch-confirm/);
+	await launch.showLaunch();
+	assert.doesNotMatch(launchRoot.innerHTML, /launch-confirm/);
+	assert.equal(requests.filter(([path]) => path === '/api/campaigns').length, 0);
+});
+
+test('a start that fails keeps the panel, shows the error and gives the focus back', async () => {
+	const { launch, launchRoot, focused, click, submit } = fakePage((path) => (path === '/api/suites' ? [suite()] : path === '/api/campaigns/plan' ? aPlan : path === '/api/campaigns' ? new Error('refusé') : idle));
+	await launch.showLaunch();
+	await submit();
+	await click(launchRoot, 'launch-start');
+	assert.match(launchRoot.innerHTML, /refusé/);
+	assert.equal(focused.at(-1), 'launch-start');
+});
+
+test('the polling goes on after a request that failed, and stops when the campaign ends', async (context) => {
+	context.mock.timers.enable({ apis: ['setTimeout'] });
+	const answers: unknown[] = [current(), new Error('network'), current({ done: 4 }), idle];
+	let count = 0;
+	const { launch, runRoot } = fakePage(() => answers[count++]);
+	const turn = () => new Promise((wake) => setImmediate(wake));
+	await launch.refresh();
+	context.mock.timers.tick(2000);
+	await turn();
+	assert.match(runRoot.innerHTML, /network/);
+	context.mock.timers.tick(2000);
+	await turn();
+	assert.match(runRoot.innerHTML, /4 \/ 12/);
+	assert.doesNotMatch(runRoot.innerHTML, /network/);
+	context.mock.timers.tick(2000);
+	await turn();
+	assert.equal(count, 4);
+	context.mock.timers.tick(20000);
+	await turn();
+	assert.equal(count, 4);
+});
+
+test('a first request that fails shows its error', async () => {
+	const { launch, runRoot } = fakePage(() => new Error('no server'));
+	await launch.showRun();
+	assert.match(runRoot.innerHTML, /no server/);
 });
