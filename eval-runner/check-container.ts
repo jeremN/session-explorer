@@ -1,0 +1,81 @@
+// Runs a command on a clone that holds an agent diff: on the host with the minimal environment, or in a container of
+// the image of the task (task.container). The container sees the clone at /work and a few read-only folders, at their
+// own paths. It has no network, no capability and no variable of the host. There is no fallback to the host.
+import { spawnSync } from 'node:child_process';
+import { isAbsolute } from 'node:path';
+
+import { HOME, SAFETY_FLAGS, WORK, dockerProblem } from './container.ts';
+import type { Exec, ExecResult } from './exec.ts';
+import type { CheckContainer } from './spec.ts';
+
+const USER = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`;
+
+// The id of the image: part of the cache key, and what `docker run` gets. The runner never builds or pulls it.
+export async function checkImage(exec: Exec, image: string, docker = 'docker'): Promise<{ id: string } | { problem: string }> {
+	const found = await exec(docker, ['image', 'inspect', '--format', '{{.Id}}', image]);
+	if (found.code === 0 && found.stdout.trim()) return { id: found.stdout.trim() };
+	return { problem: (await dockerProblem(exec, docker)) ?? `The image ${image} is missing (task.container.image). The runner does not build or pull it: build it, then start again.` };
+}
+
+// `--mount` splits on commas, so a comma in a path would add options to the mount.
+function mountOf(path: string, target: string, readonly: boolean) {
+	if (!isAbsolute(path)) throw new Error(`${path}: a mount needs an absolute path`);
+	if (path.includes(',')) throw new Error(`${path}: a path with a comma cannot be mounted`);
+	if (readonly && (path === '/' || [WORK, HOME].some((own) => path === own || path.startsWith(`${own}/`)))) throw new Error(`${path} cannot be mounted: the container uses it`);
+	return ['--mount', `type=bind,source=${path},target=${target}${readonly ? ',readonly' : ''}`];
+}
+
+// The `docker run` argv. Every variable goes as `-e NAME` and the client reads its value from its own environment, so
+// no value shows in the argv. HOME goes by value: by name it would change the home of the client.
+export function checkArgs({ container, imageId, name, clone, user, command, mounts, env: extra }: { container: CheckContainer; imageId: string; name: string; clone: string; user: string; command: string; mounts: string[]; env: Record<string, string> }) {
+	const env = { ...container.env, ...extra };
+	const args = ['run', '--rm', '--init', '--pull', 'never', '--name', name, '--network', 'none', '--user', user, ...SAFETY_FLAGS, '--read-only'];
+	args.push('--memory', container.memory, '--memory-swap', container.memory, '--cpus', String(container.cpus));
+	// Docker mounts a tmpfs with noexec, and a tool can run a binary from /tmp.
+	for (const path of ['/tmp', HOME]) args.push('--tmpfs', `${path}:mode=1777,exec`);
+	args.push(...mountOf(clone, WORK, false), ...[...new Set(mounts)].flatMap((path) => mountOf(path, path, true)), '-w', WORK);
+	args.push('-e', `HOME=${HOME}`, ...Object.keys(env).sort().flatMap((key) => ['-e', key]));
+	// An entrypoint of the image cannot change the command.
+	args.push('--entrypoint', 'sh', imageId, '-c', command);
+	return { args, env };
+}
+
+// A package manager can hard link a file of its store into the clone. Code in the container could then write to the
+// store, and the host would run the changed file later. Returns the first such file.
+export async function hardLink(exec: Exec, clone: string): Promise<string | undefined> {
+	const found = await exec('find', [clone, '-type', 'f', '-links', '+1', '-print', '-quit']);
+	const path = found.stdout.trim().split('\n')[0];
+	if (path) return path;
+	if (found.code !== 0) throw new Error(`the search for a hard link failed: ${found.stderr.trim().slice(0, 200)}`);
+	return undefined;
+}
+
+// The containers that run now. A second Ctrl-C kills the clients at once and leaves their containers.
+const live = new Set<{ name: string; docker: string }>();
+export const liveContainers = (): ReadonlySet<{ name: string; docker: string }> => live;
+export function removeLiveContainers() {
+	for (const { name, docker } of live) spawnSync(docker, ['rm', '--force', name], { stdio: 'ignore', timeout: 10_000 });
+}
+
+export type ContainerCall = { spec: CheckContainer; imageId: string; name: string; mounts: string[]; docker?: string };
+// `infra`: Docker refused, so the result says nothing about the command.
+export type UntrustedResult = ExecResult & { infra?: string; note?: string };
+
+export async function runUntrusted(exec: Exec, { command, clone, env, timeoutMs, passEnv, container }: { command: string; clone: string; env: Record<string, string>; timeoutMs: number; passEnv?: string[]; container?: ContainerCall }): Promise<UntrustedResult> {
+	if (!container) return await exec('sh', ['-c', command], { cwd: clone, env, cleanEnv: true, passEnv, timeoutMs });
+	const { spec, imageId, name, mounts, docker = 'docker' } = container;
+	const call = checkArgs({ container: spec, imageId, name, clone, user: USER, command, mounts, env });
+	const entry = { name, docker };
+	live.add(entry);
+	try {
+		const result = await exec(docker, call.args, { env: call.env, timeoutMs });
+		if (result.timedOut || result.aborted) return result;
+		if (result.code === 125 || result.code === null) return { ...result, infra: `docker run failed: ${result.stderr.trim().slice(-200)}` };
+		if (result.code === 137) return { ...result, note: `killed, probably out of memory (limit ${spec.memory})` };
+		return result;
+	} finally {
+		// A killed client leaves its container running.
+		await exec(docker, ['rm', '--force', name]);
+		live.delete(entry);
+	}
+}

@@ -13,6 +13,8 @@ import type { AgentName } from './spec.ts';
 export const DOCKERFILE_DIR = join(import.meta.dirname, 'container');
 export const WORK = '/work';
 export const HOME = '/home/agent';
+// No capability, no new privilege, and a limit of processes: for every container that runs code of an agent.
+export const SAFETY_FLAGS = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '512'];
 
 // The tag names the content of the Dockerfile, the network filter and its default hosts. A new CLI version or a new
 // filter gives a new tag, so a new cache key: no cached run from another filter is reused.
@@ -103,13 +105,18 @@ export async function imageExists(exec: Exec, tag: string, docker = 'docker') {
 // built. Both made `docker image inspect` fail, and the runner said "missing" for the two.
 export async function imageProblem(exec: Exec, tag: string, docker = 'docker'): Promise<string | undefined> {
 	if (await imageExists(exec, tag, docker)) return undefined;
+	return (await dockerProblem(exec, docker)) ?? `The image ${tag} is missing. Build it with: pnpm eval:image`;
+}
+
+// Why the daemon does not answer, or nothing when it does.
+export async function dockerProblem(exec: Exec, docker = 'docker'): Promise<string | undefined> {
 	const server = await exec(docker, ['version', '--format', '{{.Server.Version}}']);
 	if (server.code !== 0 || !server.stdout.trim()) {
 		const context = (await exec(docker, ['context', 'show'])).stdout.trim();
 		const reason = (server.stderr.trim().split('\n').pop() ?? '').slice(0, 200);
 		return `Docker does not answer${context ? ` (context ${context})` : ''}: ${reason || `exit code ${server.code}`}. Start it, or pick the context that holds the image: docker context use <name>, or DOCKER_CONTEXT=<name>.`;
 	}
-	return `The image ${tag} is missing. Build it with: pnpm eval:image`;
+	return undefined;
 }
 
 // opencode keeps its valid key in its background service, and its auth.json can still hold an expired key. When this
@@ -151,7 +158,7 @@ export function containerize(invocation: Invocation, command: string, run: Conta
 		const noProxy = ['localhost', '127.0.0.1', ...(run.noProxy ?? [])].join(',');
 		Object.assign(env, { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, https_proxy: proxy, http_proxy: proxy, NO_PROXY: noProxy, no_proxy: noProxy });
 	}
-	const args = ['run', '--rm', '--init', '-i', '--name', run.name, '--user', run.user, '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--memory', '4g', '--cpus', '2'];
+	const args = ['run', '--rm', '--init', '-i', '--name', run.name, '--user', run.user, ...SAFETY_FLAGS, '--memory', '4g', '--cpus', '2'];
 	// The embedded DNS of Docker still resolves the proxy alias. --dns sets where it forwards the other names: to an
 	// address with no server, so a DNS query cannot carry data out (older Docker versions forward from internal networks).
 	if (run.network) args.push('--network', run.network.network, '--dns', '127.0.0.1');

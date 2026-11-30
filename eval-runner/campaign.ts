@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { buildReport, renderReport } from './campaign-report.ts';
 import type { Report } from './campaign-report.ts';
+import { removeLiveContainers } from './check-container.ts';
 import { killLiveGroups, realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
 import { gradeRuns } from './grade.ts';
@@ -477,6 +478,8 @@ if (import.meta.main) {
 		} else {
 			// The agents run detached, so they would outlive the runner.
 			killLiveGroups();
+			// A killed Docker client leaves its container.
+			removeLiveContainers();
 			process.exit(130);
 		}
 	};
