@@ -492,3 +492,14 @@ test('a command grader does not see a host variable, unless passEnv names it', a
 	assert.equal(grades.closed.findings[0].summary, '[]');
 	assert.equal(grades.open.findings[0].summary, '[secret]');
 });
+
+test('the container changes the grade key of a grader that runs in it, and of no other', () => {
+	const container = { image: 'app:1', memory: '4g', cpus: 2, env: {} };
+	const target = (imageId?: string, fields: object = container) => ({ baseSha: 'abc', imageId, spec: { dir: '/specs', task: { container: fields } } }) as unknown as Parameters<typeof gradeKey>[0];
+	const host = { name: 'review', kind: 'command' as const, command: 'true', timeoutSec: 60, blind: false };
+	const inside = { ...host, container: true as const };
+	const config = { name: 'baseline', model: 'sonnet' };
+	assert.equal(gradeKey(target('sha256:1'), host, 'diff', config), 'bfcedccbbd949ebd89ba6b3840bec00c3723f3f4b771f781d0baf85fa584befb');
+	const keys = [gradeKey(target('sha256:1'), host, 'diff', config), gradeKey(target('sha256:1'), inside, 'diff', config), gradeKey(target('sha256:2'), inside, 'diff', config), gradeKey(target('sha256:1', { ...container, memory: '8g' }), inside, 'diff', config)];
+	assert.equal(new Set(keys).size, keys.length);
+});

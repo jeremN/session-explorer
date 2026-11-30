@@ -135,7 +135,7 @@ export function graderOutput(stdout: string): { findings: Finding[]; costUsd?: n
 }
 
 // What a grade pass needs. `runs` are the records it changes: each gets `grades[<grader>]`.
-export type GradeTarget = { evalId: string; evalDir: string; baseSha: string; spec: { dir: string; task: Spec['task']; configs: Config[]; budget?: Partial<Spec['budget']>; graders?: Grader[] }; runs: RunRecord[]; mirror?: string };
+export type GradeTarget = { evalId: string; evalDir: string; baseSha: string; spec: { dir: string; task: Spec['task']; configs: Config[]; budget?: Partial<Spec['budget']>; graders?: Grader[] }; runs: RunRecord[]; mirror?: string; imageId?: string };
 export type GradeOptions = { exec?: Exec; graders?: string[]; runs?: string[]; force?: boolean };
 
 // The diff of the run, or of the run it reuses from the run cache.
@@ -172,7 +172,7 @@ export function gradeKey(target: GradeTarget, grader: CommandGrader, diff: strin
 	const { samples = 1, merge = 'majority', description: _description, ...rest } = grader;
 	const { description: _label, ...configRest } = config ?? { name: '' };
 	const definition = samples > 1 ? { ...rest, samples, merge } : rest;
-	return sha(JSON.stringify({ schema: SCHEMA, baseSha: target.baseSha, diff: sha(diff), grader: definition, specDir: target.spec.dir, ...(grader.blind ? {} : { config: config ? configRest : null }) }));
+	return sha(JSON.stringify({ schema: SCHEMA, baseSha: target.baseSha, diff: sha(diff), grader: definition, specDir: target.spec.dir, ...(grader.blind ? {} : { config: config ? configRest : null }), ...(grader.container ? { container: { ...target.spec.task.container, imageId: target.imageId } } : {}) }));
 }
 
 // The cost of the command grades in one pass of grade.ts, and its cap. The samples of a grade add to it one by one.

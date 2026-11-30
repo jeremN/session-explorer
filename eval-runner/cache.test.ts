@@ -88,3 +88,12 @@ test('a summary or a description does not change the cache key', () => {
 test('golden: a spec without the newer fields keeps its key', () => {
 	assert.equal(key(), '8468b5d0c63cf7294618694d7f203ce8b74135dd1d2d6a6646f656d28d72e0f0');
 });
+
+test('task.container changes the key, with its fields and the id of its image', () => {
+	const container = { image: 'app:1', memory: '4g', cpus: 2, env: {} };
+	const byImage = (fields: object, imageId: string) => cacheKey({ task: { ...task, container: { ...container, ...fields } }, baseSha: 'abc', config: { name: 'a', model: 'sonnet' }, cliVersion: '2.1.325', specDir: '/specs', imageId });
+	const keys = [key(), byImage({}, 'sha256:1'), byImage({}, 'sha256:2'), byImage({ memory: '8g' }, 'sha256:1'), byImage({ env: { CI: 'true' } }, 'sha256:1'), byImage({ setup: { command: 'x', timeoutSec: 600 } }, 'sha256:1')];
+	assert.equal(new Set(keys).size, keys.length);
+	// Without task.container the image id is not part of the key.
+	assert.equal(cacheKey({ task, baseSha: 'abc', config: { name: 'a', model: 'sonnet' }, cliVersion: '2.1.325', specDir: '/specs', imageId: 'sha256:1' }), key());
+});

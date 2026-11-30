@@ -1,6 +1,7 @@
 // Loads and validates an eval spec. Every error names the field and carries exit code 2.
-import { readFileSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, resolve, sep } from 'node:path';
 
 import { loadConfig } from '../context-tracer/tracer.ts';
 import type { CommandPatterns } from '../context-tracer/tracer.ts';
@@ -76,7 +77,7 @@ export type Spec = {
 	dir: string;
 	// category: the kind of task, for the routing table (matrix.ts). Not part of the cache key.
 	// summary: one sentence for a reader of the results. Not part of the cache key.
-	task: { repo: string; base: string; category?: string; summary?: string; prompt?: string; promptFile?: string; timeoutSec: number; setup?: { command: string; timeoutSec: number }; acceptance: { command: string; timeoutSec: number; infraExitCode?: number; passEnv?: string[] }; hiddenTests?: { commit: string; paths: string[] }; services?: Service[]; mirror?: false };
+	task: { repo: string; base: string; category?: string; summary?: string; prompt?: string; promptFile?: string; timeoutSec: number; setup?: { command: string; timeoutSec: number }; acceptance: { command: string; timeoutSec: number; infraExitCode?: number; passEnv?: string[] }; container?: CheckContainer; hiddenTests?: { commit: string; paths: string[] }; services?: Service[]; mirror?: false };
 	// gradersUsd: the budget of the command graders, apart from the budget of the agents.
 	budget: { perRunUsd: number; perEvalUsd: number; gradersUsd?: number };
 	runs: number;
@@ -90,7 +91,7 @@ export type Spec = {
 // as JSON. Blind, it never sees the config name or the run id. A pattern grader reads the added lines of diff.patch.
 // `samples`: how many times the command runs per diff, default 1. `merge`: how the samples give one verdict, default majority.
 // Both are absent when the spec does not set them, so an older eval.json has the same graders.
-export type CommandGrader = { name: string; description?: string; kind: 'command'; command: string; timeoutSec: number; blind: boolean; samples?: number; merge?: GraderMerge; passEnv?: string[] };
+export type CommandGrader = { name: string; description?: string; kind: 'command'; command: string; timeoutSec: number; blind: boolean; samples?: number; merge?: GraderMerge; passEnv?: string[]; container?: true };
 export type GraderMerge = 'majority' | 'union';
 export type PatternRule = { name: string; pattern: string; paths?: string; severity: string };
 export type RequiredPath = { name: string; paths: string; severity: string };
@@ -135,9 +136,9 @@ function strings(value: unknown, field: string): string[] {
 }
 
 // A command that prepares the clone before the agent starts, for example `pnpm install --frozen-lockfile`.
-function setupOf(value: unknown) {
-	const setup = object(value, 'spec.task.setup', ['command', 'timeoutSec']);
-	return { command: string(setup.command, 'spec.task.setup.command'), timeoutSec: optional(setup.timeoutSec, 'spec.task.setup.timeoutSec', (entry, field) => number(entry, field, 1)) ?? 600 };
+function setupOf(value: unknown, at = 'spec.task.setup') {
+	const setup = object(value, at, ['command', 'timeoutSec']);
+	return { command: string(setup.command, `${at}.command`), timeoutSec: optional(setup.timeoutSec, `${at}.timeoutSec`, (entry, field) => number(entry, field, 1)) ?? 600 };
 }
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -192,6 +193,39 @@ function passEnvOf(value: unknown, field: string): { passEnv?: string[] } {
 	return names ? { passEnv: names } : {};
 }
 
+// The container of the acceptance command and of the graders with `container: true` (check-container.ts). `setup`
+// replaces task.setup for their clone: it can install the binaries of Linux.
+export type CheckContainer = { image: string; memory: string; cpus: number; env: Record<string, string>; setup?: { command: string; timeoutSec: number } };
+
+function checkContainerOf(value: unknown, dir: string): CheckContainer {
+	const at = 'spec.task.container';
+	const container = object(value, at, ['image', 'memory', 'cpus', 'env', 'setup']);
+	const image = string(container.image, `${at}.image`);
+	if (!/^[A-Za-z0-9]/.test(image)) fail(`${at}.image`, `${image} is not an image name`);
+	const memory = optional(container.memory, `${at}.memory`, string) ?? '4g';
+	if (!/^[1-9][0-9]*[mg]$/.test(memory)) fail(`${at}.memory`, 'a number of megabytes or gigabytes, such as 512m or 4g');
+	const cpus = optional(container.cpus, `${at}.cpus`, (entry, field) => number(entry, field, 0.01)) ?? 2;
+	const env: Record<string, string> = {};
+	for (const [name, text] of Object.entries(isObject(container.env ?? {}) ? ((container.env ?? {}) as Record<string, unknown>) : fail(`${at}.env`, 'required object'))) {
+		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) fail(`${at}.env`, `${name} is not a variable name`);
+		// The client reads each value from its own environment: these names would change the client or the runner.
+		if (/^(PATH|HOME|EVAL_.*|DOCKER_.*)$/.test(name)) fail(`${at}.env`, `${name} belongs to the runner`);
+		env[name] = typeof text === 'string' ? text : fail(`${at}.env.${name}`, 'required string');
+	}
+	// The container mounts the spec folder.
+	const real = (path: string) => {
+		try {
+			return realpathSync(path);
+		} catch {
+			return resolve(path);
+		}
+	};
+	const folder = real(dir);
+	if (`${real(homedir())}${sep}`.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`)) fail(at, 'the spec folder holds the home folder, and the container mounts it: move the spec to a folder of its own');
+	const setup = optional(container.setup, `${at}.setup`, (entry, field) => setupOf(entry, field));
+	return { image, memory, cpus, env, ...(setup ? { setup } : {}) };
+}
+
 const SLUG = /^[a-z0-9-]+$/;
 
 function regex(value: unknown, field: string): string {
@@ -213,7 +247,7 @@ function slugOf(value: unknown, field: string, seen: Set<string>): string {
 	return name;
 }
 
-function gradersOf(value: unknown): Grader[] {
+function gradersOf(value: unknown, hasContainer: boolean): Grader[] {
 	if (!Array.isArray(value) || value.length === 0) return fail('spec.graders', 'required non-empty array');
 	const names = new Set<string>();
 	return value.map((raw, index): Grader => {
@@ -221,13 +255,16 @@ function gradersOf(value: unknown): Grader[] {
 		const kind = isObject(raw) ? raw.kind : undefined;
 		if (kind !== 'command' && kind !== 'pattern') return fail(`${at}.kind`, 'must be one of command, pattern');
 		if (kind === 'command') {
-			const grader = object(raw, at, ['name', 'description', 'kind', 'command', 'timeoutSec', 'blind', 'samples', 'merge', 'passEnv']);
+			const grader = object(raw, at, ['name', 'description', 'kind', 'command', 'timeoutSec', 'blind', 'samples', 'merge', 'passEnv', 'container']);
 			const name = slugOf(grader.name, `${at}.name`, names);
 			if (grader.blind !== undefined && grader.blind !== null && typeof grader.blind !== 'boolean') fail(`${at}.blind`, 'required boolean');
 			const timeoutSec = optional(grader.timeoutSec, `${at}.timeoutSec`, (entry, field) => number(entry, field, 1)) ?? 1800;
 			const samples = optional(grader.samples, `${at}.samples`, (entry, field) => number(entry, field, 1, 5, true));
 			const merge = optional(grader.merge, `${at}.merge`, (entry, field) => (entry === 'majority' || entry === 'union' ? entry : fail(field, 'must be one of majority, union')));
-			return { name, ...descriptionOf(grader.description, `${at}.description`), kind, command: string(grader.command, `${at}.command`), timeoutSec, blind: grader.blind !== false, ...(samples === undefined ? {} : { samples }), ...(merge === undefined ? {} : { merge }), ...passEnvOf(grader.passEnv, `${at}.passEnv`) };
+			if (grader.container !== undefined && grader.container !== null && typeof grader.container !== 'boolean') fail(`${at}.container`, 'required boolean');
+			if (grader.container && !hasContainer) fail(`${at}.container`, 'needs spec.task.container');
+			if (grader.container && grader.passEnv) fail(`${at}.passEnv`, 'no host variable enters a container: use spec.task.container.env');
+			return { name, ...descriptionOf(grader.description, `${at}.description`), kind, command: string(grader.command, `${at}.command`), timeoutSec, blind: grader.blind !== false, ...(samples === undefined ? {} : { samples }), ...(merge === undefined ? {} : { merge }), ...passEnvOf(grader.passEnv, `${at}.passEnv`), ...(grader.container ? { container: true as const } : {}) };
 		}
 		const grader = object(raw, at, ['name', 'description', 'kind', 'rules', 'require']);
 		const name = slugOf(grader.name, `${at}.name`, names);
@@ -330,13 +367,15 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 	const name = string(spec.name, 'spec.name');
 	if (!/^[a-z0-9-]+$/.test(name)) fail('spec.name', 'must match [a-z0-9-]+');
 
-	const task = object(spec.task, 'spec.task', ['repo', 'base', 'category', 'summary', 'prompt', 'promptFile', 'timeoutSec', 'setup', 'acceptance', 'hiddenTests', 'services', 'mirror']);
+	const task = object(spec.task, 'spec.task', ['repo', 'base', 'category', 'summary', 'prompt', 'promptFile', 'timeoutSec', 'setup', 'acceptance', 'hiddenTests', 'services', 'mirror', 'container']);
 	const prompt = optional(task.prompt, 'spec.task.prompt', string);
 	const promptFile = optional(task.promptFile, 'spec.task.promptFile', string);
 	if ((prompt === undefined) === (promptFile === undefined)) fail('spec.task.prompt', 'set exactly one of prompt and promptFile');
 	const mirror = task.mirror ?? true;
 	if (typeof mirror !== 'boolean') fail('spec.task.mirror', 'true or false');
 	const acceptance = object(task.acceptance, 'spec.task.acceptance', ['command', 'timeoutSec', 'infraExitCode', 'passEnv']);
+	const container = optional(task.container, 'spec.task.container', (value) => checkContainerOf(value, dir));
+	if (container && acceptance.passEnv) fail('spec.task.acceptance.passEnv', 'no host variable enters a container: use spec.task.container.env');
 	let hiddenTests: { commit: string; paths: string[] } | undefined;
 	if (task.hiddenTests !== undefined && task.hiddenTests !== null) {
 		const hidden = object(task.hiddenTests, 'spec.task.hiddenTests', ['commit', 'paths']);
@@ -352,7 +391,7 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 
 	const budget = object(spec.budget, 'spec.budget', ['perRunUsd', 'perEvalUsd', 'gradersUsd']);
 	const gradersUsd = optional(budget.gradersUsd, 'spec.budget.gradersUsd', (value, field) => number(value, field, 0.000001));
-	const graders = optional(spec.graders, 'spec.graders', gradersOf);
+	const graders = optional(spec.graders, 'spec.graders', (value) => gradersOf(value, container !== undefined));
 	const runs = optional(spec.runs, 'spec.runs', (value, field) => number(value, field, 1, 20, true)) ?? 3;
 
 	if (!Array.isArray(spec.configs) || spec.configs.length < 1 || spec.configs.length > 8) fail('spec.configs', 'required array of 1 to 8 configs');
@@ -491,6 +530,7 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 				...infraExitCodeOf(acceptance.infraExitCode),
 				...passEnvOf(acceptance.passEnv, 'spec.task.acceptance.passEnv')
 			},
+			...(container === undefined ? {} : { container }),
 			...(hiddenTests === undefined ? {} : { hiddenTests }),
 			...(task.services === undefined || task.services === null ? {} : { services: servicesOf(task.services) }),
 			// Only the opt-out is kept: the mirror is the default.
