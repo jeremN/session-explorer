@@ -285,6 +285,9 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	const campaignId = previous?.id ?? cli.id ?? `${stamp()}-${campaign.name}`;
 	const campaignsDir = join(cli.out, 'campaigns');
 	const campaignDir = cli.resume ?? join(campaignsDir, campaignId);
+	// The stop of the earlier start goes at once: one that comes during the setup of this start counts.
+	const stopFile = join(campaignDir, 'stop');
+	if (previous && !cli.dryRun) rmSync(stopFile, { force: true });
 	// A campaign never reads or writes the run cache: a reused run would break the order and the counts.
 	const options: Options = { specPath: '', dryRun: cli.dryRun, keep: cli.keep, noCache: true, noGrade: cli.noGrade, bin: cli.bin, docker: cli.docker, out: cli.out };
 
@@ -343,7 +346,6 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	const stopper = new AbortController();
 	controller.signal.addEventListener('abort', () => stopper.abort(), { once: true });
 	if (controller.signal.aborted) stopper.abort();
-	const stopFile = join(campaignDir, 'stop');
 	const checkStop = () => {
 		if (existsSync(stopFile)) stopper.abort();
 	};
@@ -356,8 +358,6 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 		state.costs = state.runs.map((run) => run.cliCostUsd).filter((value): value is number => typeof value === 'number');
 	}
 	mkdirSync(campaignDir, { recursive: true });
-	// The stop of the earlier start.
-	if (previous) rmSync(stopFile, { force: true });
 	const attempts = new Map<string, { attempts: number; costUsd: number }>(previous?.results.map((result) => [`${result.spec}/${result.id}`, { attempts: result.attempts, costUsd: result.costUsd }]));
 	let gradersSpent = previous?.gradersSpent ?? 0;
 	const totalSpent = () => [...states.values()].reduce((sum, state) => sum + state.spent, 0);

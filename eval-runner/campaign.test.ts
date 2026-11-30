@@ -626,3 +626,12 @@ test('--resume stops when a variable of the config changed, and an older campaig
 		else process.env.SESSION_EXPLORER_CONFIG = previous;
 	}
 });
+
+test('the index of the campaigns skips the folder of the launcher', async () => {
+	const out = join(root, 'out-launcher');
+	mkdirSync(join(out, 'campaigns', 'launcher'), { recursive: true });
+	writeFileSync(join(out, 'campaigns', 'launcher', 'x.json'), '{}');
+	const { result, out: text } = await quiet(() => runCampaign(argv(campaignFile('indexed', { specs: [specFile('alpha')], runs: 1 }), out), realExec));
+	assert.equal(result, 0, text);
+	assert.equal(readJson(join(out, 'campaigns', 'index.json')).campaigns.length, 1);
+});
