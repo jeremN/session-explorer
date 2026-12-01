@@ -58,8 +58,9 @@ function fixture() {
 	one.call('Agent', { description: 'Look', subagent_type: 'Explore', prompt: 'look' }, 'found', { cacheRead: 31_000 });
 	one.call('Bash', { command: 'gh pr create --title x' }, 'https://github.com/acme/app/pull/7', { cacheRead: 31_000 });
 	write(join(root, '-work-app', 'one.jsonl'), one.rows, { cut: true });
-	for (const id of ['aaa', 'bbb']) {
-		const child = session('2026-02-10T10:16:00.000Z', 'one', id);
+	// Different starts: equal timestamps would let the folder order decide the order of the agents.
+	for (const [id, start] of [['aaa', '2026-02-10T10:16:00.000Z'], ['bbb', '2026-02-10T10:17:00.000Z']]) {
+		const child = session(start, 'one', id);
 		child.prompt('Look');
 		child.call('Grep', { pattern: 'x', path: '/work/app' }, 'x', { model: 'claude-haiku-4-5' });
 		write(join(root, '-work-app', 'one', 'subagents', `agent-${id}.jsonl`), child.rows);

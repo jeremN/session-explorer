@@ -133,7 +133,7 @@
 					"branch": "main",
 					"title": "Fix the total",
 					"start": "2026-02-10T10:00:00.000Z",
-					"activeSec": 79,
+					"activeSec": 139,
 					"events": 24,
 					"llmRequests": 11,
 					"cost": 0.48,
@@ -446,7 +446,7 @@
 					"ta": 79
 				},
 				{
-					"t": "2026-02-10T10:16:01.000Z",
+					"t": "2026-02-10T10:17:01.000Z",
 					"kind": "llm",
 					"agent": 2,
 					"model": "claude-haiku-4-5",
@@ -457,17 +457,17 @@
 						"out": 20,
 						"cr": 0
 					},
-					"ta": 79,
+					"ta": 139,
 					"cost": 0.00011
 				},
 				{
-					"t": "2026-02-10T10:16:01.000Z",
+					"t": "2026-02-10T10:17:01.000Z",
 					"agent": 2,
 					"kind": "tool",
 					"tool": "Grep",
 					"target": "x",
 					"node": "tool:Grep",
-					"ta": 79
+					"ta": 139
 				}
 			],
 			"tasks": [
@@ -648,7 +648,7 @@
 					"title": "Fix the total",
 					"start": "2026-02-10T10:00:00.000Z",
 					"index": 22,
-					"t": "2026-02-10T10:16:01.000Z",
+					"t": "2026-02-10T10:17:01.000Z",
 					"agent": 2,
 					"agentId": "bbb",
 					"name": "subagent",
