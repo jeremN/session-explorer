@@ -17,7 +17,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { isUserPrompt, listJsonl, loadConfig } from '../context-tracer/tracer.ts';
+import { isUserPrompt, loadConfig } from '../context-tracer/tracer.ts';
+import { listJsonl } from '../readers/claude.ts';
 
 export type Hook = {
 	source: string;

@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 
-import { classify, isUserPrompt, listJsonl, loadConfig, readLines, traceTasks } from '../context-tracer/tracer.ts';
+import { classify, isUserPrompt, loadConfig, traceTasks } from '../context-tracer/tracer.ts';
+import { listJsonl, readLines } from '../readers/claude.ts';
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
 

@@ -1,5 +1,6 @@
 // Turns the rows of one Claude Code session, subagents included, into a flat event list.
 import { OUTAGE, classify, isUserPrompt } from '../context-tracer/tracer.ts';
+import type { AgentMeta } from '../readers/reader.ts';
 import type { Tokens } from './price.ts';
 
 export type Kind = 'prompt' | 'llm' | 'tool' | 'edit' | 'error' | 'subagent' | 'interrupt';
@@ -19,7 +20,6 @@ export type SessionEvent = {
 	tok?: Tokens;
 	cost?: number | null;
 };
-export type AgentMeta = { agentType?: string; description?: string };
 export type ParsedSession = {
 	title: string;
 	start: string;

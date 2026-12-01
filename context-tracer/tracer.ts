@@ -2,9 +2,11 @@
 // One verdict per task. A task opens at a user prompt and closes at the first prompt that
 // follows an edit, so "plan, then go" is one task.
 // Usage: node tracer.ts [--days 30] [--projects <regex>] [--json]
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+
+import { claudeProjects, claudeReader } from '../readers/claude.ts';
 
 export type TaskTrace = { start: string; brain: 'before' | 'after' | 'never'; memory: boolean };
 // `verified`: a test, build, lint or typecheck command ran after the last edit of the task.
@@ -400,40 +402,15 @@ export function summarize(tasks: TaskTrace[]) {
 	};
 }
 
-export function readLines(file: string): unknown[] {
-	const entries: unknown[] = [];
-	for (const line of readFileSync(file, 'utf8').split('\n')) {
-		if (!line) continue;
-		try {
-			entries.push(JSON.parse(line));
-		} catch {
-			// A session that is still being written can end on a partial line.
-		}
-	}
-	return entries;
-}
-
-export function listJsonl(directory: string) {
-	try {
-		return readdirSync(directory)
-			.filter((name) => name.endsWith('.jsonl'))
-			.map((name) => join(directory, name));
-	} catch {
-		return [];
-	}
-}
-
 export function traceSessions({ root, days, projects, now }: { root: string; days: number; projects: RegExp; now: number }) {
 	const cutoff = new Date(now - days * 86_400_000).toISOString();
 
 	const sessions: Array<{ id: string; project: string; start: string; tasks: TaskTrace[] }> = [];
-	for (const project of readdirSync(root).filter((name) => projects.test(name))) {
-		for (const file of listJsonl(join(root, project))) {
-			const subagents = listJsonl(join(file.slice(0, -'.jsonl'.length), 'subagents'));
-			const { start, tasks } = traceSession([file, ...subagents].flatMap(readLines));
-			if (start === undefined || start < cutoff) continue;
-			sessions.push({ id: file.slice(file.lastIndexOf('/') + 1, -'.jsonl'.length), project, start, tasks });
-		}
+	const reader = claudeReader(root);
+	for (const ref of reader.list({ projects })) {
+		const { start, tasks } = traceSession(reader.read(ref).rows);
+		if (start === undefined || start < cutoff) continue;
+		sessions.push({ id: ref.id, project: ref.project, start, tasks });
 	}
 	return sessions;
 }
@@ -446,7 +423,7 @@ function main() {
 	const days = Number(argument('--days') ?? 30);
 	const config = loadConfig();
 	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
-	const root = join(homedir(), '.claude', 'projects');
+	const root = claudeProjects();
 
 	const sessions = traceSessions({ root, days, projects, now: Date.now() });
 	const summary = summarize(sessions.flatMap((session) => session.tasks));
