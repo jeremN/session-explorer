@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { bootstrapCI, effect, fisherExact, mulberry32, permuteStrata, permutationTest, powerRuns, resampleStrata } from './inference.ts';
+import { bootstrapCI, effect, fisherExact, mulberry32, permuteStrata, permutationTest, powerRuns, resampleStrata, visibleDiff } from './inference.ts';
 import type { Stratum } from './inference.ts';
 
 const near = (actual: number, expected: number, tolerance: number) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} is not within ${tolerance} of ${expected}`);
@@ -114,4 +114,18 @@ test('power: a larger gap needs fewer runs, no gap needs none that suffice', () 
 	assert.equal(powerRuns(0.5, 0.5, { seed: 1 }), undefined);
 	assert.equal(powerRuns(0.5, 0.52, { seed: 1, maxRuns: 50 }), undefined);
 	assert.equal(powerRuns(0.9, 0.3, { seed: 1 }), powerRuns(0.9, 0.3, { seed: 1 }));
+});
+
+test('visibleDiff agrees with powerRuns, and knows the directions', () => {
+	for (const [p, n] of [[1, 10], [1, 18], [0.5, 25]]) {
+		const diff = visibleDiff(p, n, n)!;
+		// The power of that difference is there with these runs (2 runs for the noise of the simulation), and 5 points less need more.
+		assert.ok(powerRuns(p, p - diff, { seed: 1 })! <= n + 2, `${p} ${n} ${diff}`);
+		assert.ok(powerRuns(p, p - diff + 0.05, { seed: 1 })! > n, `${p} ${n} ${diff}`);
+	}
+	assert.equal(visibleDiff(1, 10, 10), visibleDiff(0, 10, 10));
+	assert.ok(visibleDiff(0.5, 100, 100)! < visibleDiff(0.5, 25, 25)!);
+	// 1 run against 1 shows nothing, and large samples are not listed.
+	assert.equal(visibleDiff(1, 1, 1), undefined);
+	assert.equal(visibleDiff(0.5, 1000, 1000), undefined);
 });

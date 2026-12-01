@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { bootstrapCI, fisherExact, permutationTest, powerRuns } from './inference.ts';
+import { bootstrapCI, fisherExact, permutationTest, powerRuns, visibleDiff } from './inference.ts';
 import type { Stat, Stratum } from './inference.ts';
 import { median } from './stats.ts';
 import type { RunRecord } from './stats.ts';
@@ -13,7 +13,9 @@ export type ReportEval = { name: string; runs: RunRecord[] };
 export type ReportOptions = { reference: string; resamples?: number; seed?: number };
 
 type Pair = { config: number; reference: number };
-export type PassStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number };
+// `power`: the runs per config that would confirm the two rates. `visible`: the smallest difference from the rate of the
+// reference that the two samples can show.
+export type PassStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; visible?: number };
 // `config` and `reference`: the median of the values. `diff`: the stratified difference of the medians.
 export type MetricStat = { config: number; reference: number; n: Pair; diff: number; p: number; ci: [number, number] };
 // `findings`: the mean count of findings per run, a finer signal than the share of flagged runs when the verdict of a
@@ -73,13 +75,15 @@ function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resample
 	const passed = { config: total(all(passes, 'a')), reference: total(all(passes, 'b')) };
 	const ci = bootstrapCI(passes, draws('pass', 'mean'));
 	const rates = { config: passed.config / n.config, reference: passed.reference / n.reference };
+	const visible = visibleDiff(rates.reference, n.config, n.reference);
 	const pass: PassStat = {
 		config: { passed: passed.config, n: n.config },
 		reference: { passed: passed.reference, n: n.reference },
 		diff: ci.diff,
 		p: fisherExact(passed.config, n.config - passed.config, passed.reference, n.reference - passed.reference),
 		ci: [ci.low, ci.high],
-		power: powerRuns(rates.config, rates.reference, { seed: seedOf(seed, `${label}|pass|power`), simulations: 1000 })
+		power: powerRuns(rates.config, rates.reference, { seed: seedOf(seed, `${label}|pass|power`), simulations: 1000 }),
+		...(visible === undefined ? {} : { visible })
 	};
 
 	const metrics: Record<string, MetricStat> = {};

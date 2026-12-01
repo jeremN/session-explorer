@@ -41,6 +41,8 @@ before(async () => {
 	writeFileSync(join(root, 'evals', 'a.json'), '{}');
 	writeFileSync(join(root, 'evals', 'a.html'), '<script>1</script>');
 	writeFileSync(join(root, 'evals', 'a.mjs'), '1');
+	for (const name of ['acceptance.log', 'other.log', 'transcript.jsonl']) writeFileSync(join(root, 'evals', name), '<script>1</script>');
+	writeFileSync(join(root, 'out', 'acceptance.log'), 'x');
 	server = createApp({ viewerDir: join(root, 'viewer'), outDir: join(root, 'out'), evalDir: join(root, 'evals'), launcher, suites: () => record('suites', [{ name: 's' }])(), token: TOKEN });
 	await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
 	port = serverPort = (server.address() as AddressInfo).port;
@@ -140,6 +142,12 @@ test('the page holds the token, cannot be framed and is not cached; the other fi
 test('a page or a script of the eval results is not served: it could read the token', async () => {
 	assert.equal((await send('GET', '/evals/a.html')).status, 404);
 	assert.equal((await send('GET', '/evals/a.mjs')).status, 404);
+});
+
+test('the log of a check is served as text, and no other log', async () => {
+	const log = await send('GET', '/evals/acceptance.log');
+	assert.deepEqual([log.status, log.text, log.headers['content-type'], log.headers['x-content-type-options']], [200, '<script>1</script>', 'text/plain; charset=utf-8', 'nosniff']);
+	for (const path of ['/evals/other.log', '/evals/transcript.jsonl', '/data/acceptance.log']) assert.equal((await send('GET', path)).status, 404, path);
 });
 
 test('withToken adds the meta before the end of the head', () => {

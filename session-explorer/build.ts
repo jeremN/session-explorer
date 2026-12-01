@@ -31,7 +31,9 @@ const MIME: Record<string, string> = {
 	'.mjs': 'text/javascript; charset=utf-8',
 	'.json': 'application/json; charset=utf-8',
 	// The edits.patch of a config with edits (eval-runner/edits.ts).
-	'.patch': 'text/plain; charset=utf-8'
+	'.patch': 'text/plain; charset=utf-8',
+	// The output of a check (eval-runner/check.ts). No other log is served.
+	'.log': 'text/plain; charset=utf-8'
 };
 
 export function priceEvents(events: SessionEvent[], rates: Record<string, Rate> = RATES): SessionEvent[] {
@@ -126,7 +128,8 @@ export function createApp({ viewerDir, outDir, evalDir, launcher, suites, token 
 		const type = file && MIME[extname(file)];
 		// Only the viewer runs in the page. A page or a script of the results would have its origin, so it could read the token.
 		const inViewer = file?.startsWith(resolve(viewerDir) + sep);
-		if (!file || !type || !existsSync(file) || (!inViewer && !['.json', '.patch'].includes(extname(file)))) {
+		const result = file && (['.json', '.patch'].includes(extname(file)) || (basename(file) === 'acceptance.log' && file.startsWith(resolve(evalDir) + sep)));
+		if (!file || !type || !existsSync(file) || (!inViewer && !result)) {
 			response.writeHead(404).end('Not found');
 			return;
 		}

@@ -313,3 +313,72 @@ test('the note of an acceptance shows next to its verdict, escaped', () => {
 	assert.match(html, /title="no test &lt;counted&gt;">note</);
 	assert.equal(html.split('>note<').length, 2);
 });
+
+test('a failed run names its failing tests and offers its log; a run from the cache has no log here', () => {
+	const failed = (names?: string[], extra = {}) => ({ acceptance: { passed: false, ...(names ? { failed: names } : {}) }, ...extra });
+	const html = renderRuns({ runs: [run('a-1', 'a', failed(['x.test.ts > <img src=x>', 'two'])), run('a-2', 'a', failed()), run('a-3', 'a', failed(undefined, { cached: { evalId: 'e', id: 'a-1' } })), run('a-4', 'a')] }, 'campaigns/c/al pha');
+	const rows = html.split('<tbody>')[1].split('<tr>').slice(1);
+	assert.match(rows[0], /2 tests en échec/);
+	assert.match(rows[0], /x\.test\.ts &gt; &lt;img src=x&gt;/);
+	assert.doesNotMatch(html, /<img/);
+	assert.match(rows[0], /data-log="evals\/campaigns\/c\/al%20pha\/runs\/a-1\/acceptance\.log"/);
+	assert.doesNotMatch(rows[1], /en échec/);
+	assert.match(rows[1], /data-log=/);
+	assert.doesNotMatch(rows[2], /data-log=/);
+	assert.doesNotMatch(rows[3], /data-log=/);
+	// Without the folder of the eval, no log.
+	assert.doesNotMatch(renderRuns({ runs: [run('a-1', 'a', failed())] }), /data-log=/);
+});
+
+const evaluated = () => ({
+	...sample(),
+	spec: { name: 'alpha', task: { repo: '/r', summary: 'Adds <b> prices.', prompt: 'Do <i>it</i>', hiddenTests: { commit: 'c', paths: ['test/a.test.ts'] }, acceptance: { command: 'pnpm test' } }, configs: [{ name: 'baseline', description: 'The plain agent.' }, { name: 'terse' }], graders: [{ name: 'review', kind: 'command', description: 'Reads the <u>diff</u>.' }, { name: 'bare', kind: 'command' }], runs: 3 },
+	configs: [{ ...sample().configs[0], editsPatch: 'configs/base line/abc/edits.patch' }, sample().configs[1]]
+});
+
+test('the eval view says what is evaluated: task, check, hidden tests, configs and graders', () => {
+	const html = renderEval(evaluated(), {}, 'e 1');
+	const panel = html.split('<h3>Ce qui est évalué</h3>')[1].split('</section>')[0];
+	for (const text of ['Adds &lt;b&gt; prices.', 'Do &lt;i&gt;it&lt;/i&gt;', 'test/a.test.ts', 'pnpm test', 'The plain agent.', 'Reads the &lt;u&gt;diff&lt;/u&gt;.']) assert.ok(panel.includes(text), text);
+	// terse and the grader bare have no description.
+	assert.equal(panel.match(/pas de description/g)?.length, 2);
+	assert.match(panel, /href="evals\/e%201\/configs\/base%20line\/abc\/edits\.patch"/);
+	// An older eval with no prompt in its spec has no panel.
+	assert.doesNotMatch(renderEval(sample()), /Ce qui est évalué/);
+});
+
+test('the campaign view opens with one verdict per config, then what is evaluated, then the numbers', () => {
+	const ev = evaluated();
+	ev.spec.configs.push({ name: 'base' }, { name: 'tested' }, { name: 'left-out' });
+	const html = renderCampaign(campaign(), { alpha: ev });
+	const at = ['<h3>Verdict</h3>', '<h3>Ce qui est évalué</h3>', '<h3>Comparaison à la référence</h3>'].map((title) => html.indexOf(title));
+	assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], String(at));
+	assert.match(html, /<li>.*tested.* coûte 0,40 \$ de moins par run/);
+	assert.match(html, /<dt>tested<\/dt>/);
+	// The campaign ran two of the configs of the spec.
+	assert.doesNotMatch(html, /left-out/);
+	// Without the evals, the verdict stays.
+	assert.match(renderCampaign(campaign()), /<h3>Verdict<\/h3>/);
+	assert.doesNotMatch(renderCampaign(campaign()), /Ce qui est évalué/);
+});
+
+test('a campaign cell names the most frequent failing test of its config, and the verdict tells the infra failures', () => {
+	const ev = evaluated();
+	const fails = (failed: string[], extra = {}) => ({ acceptance: { passed: false, failed, ...extra } });
+	ev.runs = [run('t-1', 'tested', fails(['one', 'two <b>'])), run('t-2', 'tested', fails(['two <b>'])), run('t-3', 'tested'), run('b-1', 'base', fails(['three'])), run('t-4', 'tested', { acceptance: { passed: false, infra: true } })];
+	const html = renderCampaign(campaign(), { alpha: ev });
+	const cells = html.split('<tbody>')[1].split('<td');
+	assert.match(cells[1], /échoue surtout sur : <span title="two &lt;b&gt;">two &lt;b&gt;<\/span> \(2 runs sur 3\)/);
+	assert.doesNotMatch(cells[2], /échoue surtout/);
+	assert.match(html, /1 panne d’infra compte comme un échec/);
+});
+
+test('each help button of the campaign view has its definition in the glossary', async () => {
+	const { renderGlossary } = await import('../session-explorer/viewer/glossary.mjs');
+	const definitions = renderGlossary();
+	const targets = [...(renderCampaign(campaign()) + renderEval({ ...sample(), configs: [{ ...sample().configs[0], grades: { review: { graded: 1, withFindings: 1, findings: 2 } } }] })).matchAll(/popovertarget="([^"]+)"/g)].map((match) => match[1]);
+	assert.ok(targets.length >= 8);
+	for (const id of targets) assert.ok(definitions.includes(`id="${id}"`), id);
+	const ids = [...definitions.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+	assert.equal(new Set(ids).size, ids.length);
+});
