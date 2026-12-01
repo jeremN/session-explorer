@@ -167,21 +167,14 @@ function serve(viewerDir: string, outDir: string, evalDir: string, port: number)
 	});
 }
 
-function main() {
-	const argument = (flag: string) => {
-		const index = process.argv.indexOf(flag);
-		return index === -1 ? undefined : process.argv[index + 1];
-	};
-	const days = Number(argument('--days') ?? 30);
-	const config = loadConfig();
-	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
-	const port = Number(argument('--port') ?? 4173);
-	const outDir = join(import.meta.dirname, 'out');
-	const viewerDir = join(import.meta.dirname, 'viewer');
-	// Eval results live apart from `outDir`: the build deletes `outDir` at each run.
-	const evalDir = join(import.meta.dirname, '..', 'eval-runner', 'out');
-	const root = join(homedir(), '.claude', 'projects');
-	const cutoffMs = Date.now() - days * 86_400_000;
+const dollars = (value: number) => Math.round(value * 100) / 100;
+
+// Where the sessions are, which ones count, and the time that the window and the output start from.
+export type BuildOptions = { root: string; outDir: string; days: number; projects: RegExp; now: number };
+
+// Writes index.json, waste.json and one file per session. `outDir` is deleted first.
+export function buildSessions({ root, outDir, days, projects, now }: BuildOptions) {
+	const cutoffMs = now - days * 86_400_000;
 	const cutoff = new Date(cutoffMs).toISOString();
 
 	rmSync(outDir, { recursive: true, force: true });
@@ -212,8 +205,7 @@ function main() {
 	rows.sort((a, b) => b.start.localeCompare(a.start));
 	const created = createdMrs(mentions);
 	for (const row of rows) row.mrs = created[row.id] ?? [];
-	const generatedAt = new Date().toISOString();
-	const dollars = (value: number) => Math.round(value * 100) / 100;
+	const generatedAt = new Date(now).toISOString();
 	const inDollars = ({ count, overWarm }: { count: number; overWarm: number }) => ({ count, overWarm: dollars(overWarm) });
 	const totals = totalsOf(wasted);
 	const waste = {
@@ -229,6 +221,24 @@ function main() {
 	// Private file: it holds error messages. Only the totals above follow the harness/v1 contract.
 	const totalCost = dollars(rows.reduce((total, row) => total + row.cost, 0));
 	writeFileSync(join(outDir, 'waste.json'), JSON.stringify({ generatedAt, days, totalCost, ...flattenFindings(wasted) }));
+	return { rows, waste, totalCost, unpriced };
+}
+
+function main() {
+	const argument = (flag: string) => {
+		const index = process.argv.indexOf(flag);
+		return index === -1 ? undefined : process.argv[index + 1];
+	};
+	const days = Number(argument('--days') ?? 30);
+	const config = loadConfig();
+	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
+	const port = Number(argument('--port') ?? 4173);
+	const outDir = join(import.meta.dirname, 'out');
+	const viewerDir = join(import.meta.dirname, 'viewer');
+	// Eval results live apart from `outDir`: the build deletes `outDir` at each run.
+	const evalDir = join(import.meta.dirname, '..', 'eval-runner', 'out');
+	const root = join(homedir(), '.claude', 'projects');
+	const { rows, waste, totalCost, unpriced } = buildSessions({ root, outDir, days, projects, now: Date.now() });
 
 	console.log(`${rows.length} sessions written to ${outDir}`);
 	if (unpriced.size > 0) console.log(`Models without a price (cost not counted): ${[...unpriced].join(', ')}`);

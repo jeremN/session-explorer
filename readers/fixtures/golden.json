@@ -1,0 +1,703 @@
+{
+	"files": {
+		"index.json": {
+			"schema": "harness/v1",
+			"tool": "session-explorer",
+			"generatedAt": "2026-03-01T00:00:00.000Z",
+			"days": 30,
+			"waste": {
+				"coldResumes": {
+					"count": 1,
+					"overWarm": 0.17,
+					"afterPrompt": {
+						"count": 1,
+						"overWarm": 0.17
+					}
+				},
+				"invalidations": {
+					"count": 0,
+					"overWarm": 0
+				},
+				"loops": {
+					"count": 1,
+					"sessions": 1,
+					"errors": 3,
+					"costAtLeast": 0.03,
+					"byClass": {
+						"exit_code": {
+							"count": 1,
+							"costAtLeast": 0.0311
+						}
+					}
+				},
+				"retries": {
+					"count": 1,
+					"sessions": 1,
+					"attempts": 4,
+					"fixed": 1,
+					"costAtLeast": 0.23
+				},
+				"subagents": {
+					"runs": 2,
+					"cost": 0
+				}
+			},
+			"sessions": [
+				{
+					"id": "three",
+					"project": "-work-lib",
+					"branch": "main",
+					"title": "Read",
+					"start": "2026-02-13T09:00:00.000Z",
+					"activeSec": 1,
+					"events": 3,
+					"llmRequests": 1,
+					"cost": 0,
+					"unpricedRequests": 0,
+					"billedTokens": 30,
+					"cacheReadShare": 0,
+					"errors": 0,
+					"interrupts": 0,
+					"refusals": 0,
+					"denials": 0,
+					"outages": 0,
+					"subagents": 0,
+					"tasks": {
+						"before": 0,
+						"after": 0,
+						"never": 0,
+						"verified": 0,
+						"failed": 0
+					},
+					"mrs": [],
+					"behavior": {
+						"toolCalls": 1,
+						"explore": 1,
+						"edits": 0,
+						"testRuns": 0,
+						"testFailures": 0,
+						"redGreenCycles": 0,
+						"typeChecks": 0,
+						"lintRuns": 0,
+						"rereads": 0,
+						"reruns": 0,
+						"toolErrors": 0,
+						"firstContextTokens": 10
+					}
+				},
+				{
+					"id": "two",
+					"project": "-work-lib",
+					"branch": "main",
+					"title": "Rename",
+					"start": "2026-02-12T09:00:00.000Z",
+					"activeSec": 1,
+					"events": 3,
+					"llmRequests": 1,
+					"cost": 0,
+					"unpricedRequests": 1,
+					"billedTokens": 30,
+					"cacheReadShare": 0,
+					"errors": 0,
+					"interrupts": 0,
+					"refusals": 0,
+					"denials": 0,
+					"outages": 0,
+					"subagents": 0,
+					"tasks": {
+						"before": 0,
+						"after": 0,
+						"never": 1,
+						"verified": 0,
+						"failed": 0
+					},
+					"mrs": [],
+					"behavior": {
+						"toolCalls": 1,
+						"explore": 0,
+						"edits": 1,
+						"testRuns": 0,
+						"testFailures": 0,
+						"redGreenCycles": 0,
+						"typeChecks": 0,
+						"lintRuns": 0,
+						"rereads": 0,
+						"reruns": 0,
+						"toolErrors": 0,
+						"firstContextTokens": 10
+					}
+				},
+				{
+					"id": "one",
+					"project": "-work-app",
+					"branch": "main",
+					"title": "Fix the total",
+					"start": "2026-02-10T10:00:00.000Z",
+					"activeSec": 79,
+					"events": 24,
+					"llmRequests": 11,
+					"cost": 0.48,
+					"unpricedRequests": 0,
+					"billedTokens": 61330,
+					"cacheReadShare": 0.75,
+					"errors": 3,
+					"interrupts": 0,
+					"refusals": 0,
+					"denials": 0,
+					"outages": 0,
+					"subagents": 2,
+					"tasks": {
+						"before": 0,
+						"after": 0,
+						"never": 1,
+						"verified": 1,
+						"failed": 1
+					},
+					"mrs": [
+						"acme/app#7"
+					],
+					"behavior": {
+						"toolCalls": 11,
+						"explore": 3,
+						"edits": 1,
+						"testRuns": 4,
+						"testFailures": 3,
+						"redGreenCycles": 1,
+						"typeChecks": 0,
+						"lintRuns": 0,
+						"rereads": 0,
+						"reruns": 3,
+						"toolErrors": 3,
+						"firstContextTokens": 10
+					}
+				}
+			]
+		},
+		"sessions/one.json": {
+			"id": "one",
+			"title": "Fix the total",
+			"agents": [
+				{
+					"id": "aaa",
+					"name": "Explore",
+					"description": "Look"
+				},
+				{
+					"id": "bbb",
+					"name": "subagent"
+				}
+			],
+			"events": [
+				{
+					"t": "2026-02-10T10:00:00.000Z",
+					"kind": "prompt",
+					"agent": 0,
+					"msg": "Fix the total",
+					"ta": 0
+				},
+				{
+					"t": "2026-02-10T10:00:01.000Z",
+					"kind": "llm",
+					"agent": 0,
+					"model": "claude-opus-4-7",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 0,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 0
+					},
+					"ta": 1,
+					"cost": 0.00055
+				},
+				{
+					"t": "2026-02-10T10:00:01.000Z",
+					"agent": 0,
+					"kind": "tool",
+					"tool": "Bash",
+					"target": "qmd query \"total\" -c brain",
+					"node": "tool:Bash",
+					"ta": 1
+				},
+				{
+					"t": "2026-02-10T10:00:03.000Z",
+					"kind": "llm",
+					"agent": 0,
+					"model": "claude-opus-4-7",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 30000,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 0
+					},
+					"ta": 3,
+					"cost": 0.18805
+				},
+				{
+					"t": "2026-02-10T10:00:03.000Z",
+					"agent": 0,
+					"kind": "tool",
+					"tool": "Read",
+					"target": "total.ts",
+					"node": "file:total.ts",
+					"ta": 3
+				},
+				{
+					"t": "2026-02-10T10:00:05.000Z",
+					"kind": "llm",
+					"agent": 0,
+					"model": "claude-opus-4-7",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 0,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 30000
+					},
+					"ta": 5,
+					"cost": 0.01555
+				},
+				{
+					"t": "2026-02-10T10:00:05.000Z",
+					"agent": 0,
+					"kind": "edit",
+					"tool": "Edit",
+					"target": "total.ts",
+					"node": "file:total.ts",
+					"ta": 5
+				},
+				{
+					"t": "2026-02-10T10:00:07.000Z",
+					"kind": "llm",
+					"agent": 0,
+					"model": "claude-opus-4-7",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 0,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 30000
+					},
+					"ta": 7,
+					"cost": 0.01555
+				},
+				{
+					"t": "2026-02-10T10:00:07.000Z",
+					"agent": 0,
+					"kind": "error",
+					"tool": "Bash",
+					"target": "npm test",
+					"node": "tool:Bash",
+					"msg": "Exit code 1",
+					"ta": 7
+				},
+				{
+					"t": "2026-02-10T10:00:09.000Z",
+					"kind": "llm",
+					"agent": 0,
+					"model": "claude-opus-4-7",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 0,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 30000
+					},
+					"ta": 9,
+					"cost": 0.01555
+				},
+				{
+					"t": "2026-02-10T10:00:09.000Z",
+					"agent": 0,
+					"kind": "error",
+					"tool": "Bash",
+					"target": "npm test",
+					"node": "tool:Bash",
+					"msg": "Exit code 1",
+					"ta": 9
+				},
+				{
+					"t": "2026-02-10T10:00:11.000Z",
+					"kind": "llm",
+					"agent": 0,
+					"model": "claude-opus-4-7",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 0,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 30000
+					},
+					"ta": 11,
+					"cost": 0.01555
+				},
+				{
+					"t": "2026-02-10T10:00:11.000Z",
+					"agent": 0,
+					"kind": "error",
+					"tool": "Bash",
+					"target": "npm test",
+					"node": "tool:Bash",
+					"msg": "Exit code 1",
+					"ta": 11
+				},
+				{
+					"t": "2026-02-10T10:15:13.000Z",
+					"kind": "prompt",
+					"agent": 0,
+					"msg": "Again",
+					"ta": 31
+				},
+				{
+					"t": "2026-02-10T10:15:14.000Z",
+					"kind": "llm",
+					"agent": 0,
+					"model": "claude-opus-4-7",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 31000,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 0
+					},
+					"ta": 32,
+					"cost": 0.1943
+				},
+				{
+					"t": "2026-02-10T10:15:14.000Z",
+					"agent": 0,
+					"kind": "tool",
+					"tool": "Bash",
+					"target": "npm test",
+					"node": "tool:Bash",
+					"ta": 32
+				},
+				{
+					"t": "2026-02-10T10:15:16.000Z",
+					"kind": "llm",
+					"agent": 0,
+					"model": "claude-opus-4-7",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 0,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 31000
+					},
+					"ta": 34,
+					"cost": 0.01605
+				},
+				{
+					"t": "2026-02-10T10:15:16.000Z",
+					"agent": 0,
+					"kind": "subagent",
+					"tool": "Agent",
+					"target": "Explore",
+					"node": "sub:Explore",
+					"ta": 34
+				},
+				{
+					"t": "2026-02-10T10:15:18.000Z",
+					"kind": "llm",
+					"agent": 0,
+					"model": "claude-opus-4-7",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 0,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 31000
+					},
+					"ta": 36,
+					"cost": 0.01605
+				},
+				{
+					"t": "2026-02-10T10:15:18.000Z",
+					"agent": 0,
+					"kind": "tool",
+					"tool": "Bash",
+					"target": "gh pr create --title x",
+					"node": "tool:Bash",
+					"ta": 36
+				},
+				{
+					"t": "2026-02-10T10:16:01.000Z",
+					"kind": "llm",
+					"agent": 1,
+					"model": "claude-haiku-4-5",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 0,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 0
+					},
+					"ta": 79,
+					"cost": 0.00011
+				},
+				{
+					"t": "2026-02-10T10:16:01.000Z",
+					"agent": 1,
+					"kind": "tool",
+					"tool": "Grep",
+					"target": "x",
+					"node": "tool:Grep",
+					"ta": 79
+				},
+				{
+					"t": "2026-02-10T10:16:01.000Z",
+					"kind": "llm",
+					"agent": 2,
+					"model": "claude-haiku-4-5",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 0,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 0
+					},
+					"ta": 79,
+					"cost": 0.00011
+				},
+				{
+					"t": "2026-02-10T10:16:01.000Z",
+					"agent": 2,
+					"kind": "tool",
+					"tool": "Grep",
+					"target": "x",
+					"node": "tool:Grep",
+					"ta": 79
+				}
+			],
+			"tasks": [
+				{
+					"start": "2026-02-10T10:00:00.000Z",
+					"end": "2026-02-10T10:15:13.000Z",
+					"brain": "never",
+					"memory": false,
+					"editAt": "2026-02-10T10:00:05.000Z",
+					"verified": true,
+					"verifiedAt": "2026-02-10T10:00:11.000Z",
+					"check": "failed"
+				}
+			]
+		},
+		"sessions/three.json": {
+			"id": "three",
+			"title": "Read",
+			"agents": [],
+			"events": [
+				{
+					"t": "2026-02-13T09:00:00.000Z",
+					"kind": "prompt",
+					"agent": 0,
+					"msg": "Read",
+					"ta": 0
+				},
+				{
+					"t": "2026-02-13T09:00:01.000Z",
+					"kind": "llm",
+					"agent": 0,
+					"model": "claude-opus-4-7",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 0,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 0
+					},
+					"ta": 1,
+					"cost": 0.00055
+				},
+				{
+					"t": "2026-02-13T09:00:01.000Z",
+					"agent": 0,
+					"kind": "tool",
+					"tool": "Read",
+					"target": "/work/lib/a.ts",
+					"node": "file:/work/lib/a.ts",
+					"ta": 1
+				}
+			],
+			"tasks": []
+		},
+		"sessions/two.json": {
+			"id": "two",
+			"title": "Rename",
+			"agents": [],
+			"events": [
+				{
+					"t": "2026-02-12T09:00:00.000Z",
+					"kind": "prompt",
+					"agent": 0,
+					"msg": "Rename",
+					"ta": 0
+				},
+				{
+					"t": "2026-02-12T09:00:01.000Z",
+					"kind": "llm",
+					"agent": 0,
+					"model": "unknown-model",
+					"tok": {
+						"fresh": 10,
+						"cw5m": 0,
+						"cw1h": 0,
+						"out": 20,
+						"cr": 0
+					},
+					"ta": 1,
+					"cost": null
+				},
+				{
+					"t": "2026-02-12T09:00:01.000Z",
+					"agent": 0,
+					"kind": "edit",
+					"tool": "Edit",
+					"target": "/work/lib/a.ts",
+					"node": "file:/work/lib/a.ts",
+					"ta": 1
+				}
+			],
+			"tasks": [
+				{
+					"start": "2026-02-12T09:00:00.000Z",
+					"end": "2026-02-12T09:00:02.000Z",
+					"brain": "never",
+					"memory": false,
+					"editAt": "2026-02-12T09:00:01.000Z",
+					"verified": false
+				}
+			]
+		},
+		"waste.json": {
+			"generatedAt": "2026-03-01T00:00:00.000Z",
+			"days": 30,
+			"totalCost": 0.48,
+			"coldResumes": [
+				{
+					"session": "one",
+					"project": "-work-app",
+					"title": "Fix the total",
+					"start": "2026-02-10T10:00:00.000Z",
+					"index": 14,
+					"t": "2026-02-10T10:15:14.000Z",
+					"agent": 0,
+					"agentId": "",
+					"kind": "cold",
+					"pauseSec": 903,
+					"afterPrompt": true,
+					"contextTokens": 30010,
+					"writeTokens": 31000,
+					"cost": 0.1943,
+					"overWarm": 0.1726725
+				}
+			],
+			"loops": [
+				{
+					"session": "one",
+					"project": "-work-app",
+					"title": "Fix the total",
+					"start": "2026-02-10T10:00:00.000Z",
+					"index": 8,
+					"t": "2026-02-10T10:00:07.000Z",
+					"agent": 0,
+					"agentId": "",
+					"tool": "Bash",
+					"msg": "Exit code 1",
+					"cls": "exit_code",
+					"count": 3,
+					"costAtLeast": 0.0311
+				}
+			],
+			"retries": [
+				{
+					"session": "one",
+					"project": "-work-app",
+					"title": "Fix the total",
+					"start": "2026-02-10T10:00:00.000Z",
+					"index": 8,
+					"t": "2026-02-10T10:00:07.000Z",
+					"agent": 0,
+					"agentId": "",
+					"tool": "Bash",
+					"target": "npm test",
+					"attempts": 4,
+					"fixed": true,
+					"costAtLeast": 0.2254
+				}
+			],
+			"subagents": [
+				{
+					"session": "one",
+					"project": "-work-app",
+					"title": "Fix the total",
+					"start": "2026-02-10T10:00:00.000Z",
+					"index": 20,
+					"t": "2026-02-10T10:16:01.000Z",
+					"agent": 1,
+					"agentId": "aaa",
+					"name": "Explore",
+					"description": "Look",
+					"requests": 1,
+					"cost": 0.00011
+				},
+				{
+					"session": "one",
+					"project": "-work-app",
+					"title": "Fix the total",
+					"start": "2026-02-10T10:00:00.000Z",
+					"index": 22,
+					"t": "2026-02-10T10:16:01.000Z",
+					"agent": 2,
+					"agentId": "bbb",
+					"name": "subagent",
+					"description": "",
+					"requests": 1,
+					"cost": 0.00011
+				}
+			]
+		}
+	},
+	"traced": [
+		{
+			"id": "one",
+			"project": "-work-app",
+			"start": "2026-02-10T10:00:00.000Z",
+			"tasks": [
+				{
+					"start": "2026-02-10T10:00:00.000Z",
+					"brain": "never",
+					"memory": false
+				}
+			]
+		},
+		{
+			"id": "two",
+			"project": "-work-lib",
+			"start": "2026-02-12T09:00:00.000Z",
+			"tasks": [
+				{
+					"start": "2026-02-12T09:00:00.000Z",
+					"brain": "never",
+					"memory": false
+				}
+			]
+		},
+		{
+			"id": "stale",
+			"project": "-work-lib",
+			"start": "2026-02-13T09:00:00.000Z",
+			"tasks": []
+		},
+		{
+			"id": "three",
+			"project": "-work-lib",
+			"start": "2026-02-13T09:00:00.000Z",
+			"tasks": []
+		}
+	],
+	"unpriced": [
+		"unknown-model"
+	]
+}

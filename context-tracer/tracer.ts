@@ -423,16 +423,8 @@ export function listJsonl(directory: string) {
 	}
 }
 
-function main() {
-	const argument = (flag: string) => {
-		const index = process.argv.indexOf(flag);
-		return index === -1 ? undefined : process.argv[index + 1];
-	};
-	const days = Number(argument('--days') ?? 30);
-	const config = loadConfig();
-	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
-	const root = join(homedir(), '.claude', 'projects');
-	const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
+export function traceSessions({ root, days, projects, now }: { root: string; days: number; projects: RegExp; now: number }) {
+	const cutoff = new Date(now - days * 86_400_000).toISOString();
 
 	const sessions: Array<{ id: string; project: string; start: string; tasks: TaskTrace[] }> = [];
 	for (const project of readdirSync(root).filter((name) => projects.test(name))) {
@@ -443,7 +435,20 @@ function main() {
 			sessions.push({ id: file.slice(file.lastIndexOf('/') + 1, -'.jsonl'.length), project, start, tasks });
 		}
 	}
+	return sessions;
+}
 
+function main() {
+	const argument = (flag: string) => {
+		const index = process.argv.indexOf(flag);
+		return index === -1 ? undefined : process.argv[index + 1];
+	};
+	const days = Number(argument('--days') ?? 30);
+	const config = loadConfig();
+	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
+	const root = join(homedir(), '.claude', 'projects');
+
+	const sessions = traceSessions({ root, days, projects, now: Date.now() });
 	const summary = summarize(sessions.flatMap((session) => session.tasks));
 	if (process.argv.includes('--json')) {
 		const result = { schema: 'harness/v1', tool: 'context-tracer', generatedAt: new Date().toISOString(), days, ...summary, sessions };
