@@ -53,6 +53,7 @@ export function claudeReader(root = claudeProjects()): Reader {
 		}
 	};
 	return {
+		agent: 'claude',
 		*list({ projects, sinceMs }) {
 			for (const project of projectsOf().filter((name) => projects.test(name))) {
 				for (const path of listJsonl(join(root, project))) {
