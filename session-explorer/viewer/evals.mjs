@@ -1,7 +1,9 @@
 // Render functions of the "Évaluations" view. Pure: they return HTML strings, so Node tests cover them.
 // Every string that comes from a spec or a run goes through esc().
 import { esc } from './adapt.mjs';
-import { pill, stat } from './ui.mjs';
+import { renderTask } from './launch.mjs';
+import { help, pill, stat } from './ui.mjs';
+import { verdictOf } from './verdict.mjs';
 
 // [key, label, format, better]. better: 'low', 'high' or null (no best mark).
 const kfmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(n >= 1e5 ? 0 : 1) + 'k' : String(Math.round(n)));
@@ -163,6 +165,16 @@ function checkCell(run) {
 	return verdict + tests + recheck + note;
 }
 
+// Why the check of a run failed: the names of its failing tests, and the end of its log. `base` is the folder of the eval.
+// A run from the cache has its log in another eval.
+function failure(run, base) {
+	const check = run.acceptance;
+	if (check.passed) return '';
+	const names = check.failed?.length ? '<details class="ev-why"><summary>' + check.failed.length + (check.failed.length > 1 ? ' tests' : ' test') + ' en échec</summary><ul class="la-list">' + check.failed.map((name) => '<li>' + esc(name) + '</li>').join('') + '</ul></details>' : '';
+	const log = base === undefined || run.cached ? '' : '<details class="ev-why" data-log="' + esc('evals/' + evalPath(base) + '/runs/' + encodeURIComponent(run.id) + '/acceptance.log') + '"><summary>fin du journal</summary><pre class="la-pre">Chargement…</pre></details>';
+	return names + log;
+}
+
 /** The share of the tests that passed, per configuration, from the runs that report a test count. */
 export function testShares(ev) {
 	return ev.configs.map((config) => {
@@ -186,13 +198,13 @@ function legend(classes) {
 	return '<p class="ev-legend">' + items.join('') + '</p>';
 }
 
-/** The "Runs" panel: one row per planned run, and the legend of the step bands. */
-export function renderRuns(ev) {
+/** The "Runs" panel: one row per planned run, and the legend of the step bands. `base`: the folder of the eval under `evals/`. */
+export function renderRuns(ev, base) {
 	const head = '<tr><th scope="col">Run</th><th scope="col">Config</th><th scope="col">Statut</th><th scope="col">Vérif</th><th scope="col">Coût</th><th scope="col">Durée</th><th scope="col">Diff</th><th scope="col">Étapes</th><th scope="col"></th></tr>';
 	const seen = new Set(ev.runs.flatMap((run) => (Array.isArray(run.steps) ? run.steps.map(stepClass) : [])));
 	const rows = ev.runs.map((run) => {
 		const [label, tone] = STATUS[run.status] ?? [run.status, 'neutral'];
-		const check = run.acceptance ? checkCell(run) : '—';
+		const check = run.acceptance ? checkCell(run) + failure(run, base) : '—';
 		// A codex run with no price in its config has no cost.
 		const cost = typeof run.metrics?.cost === 'number' ? money(run.metrics.cost) + ' $' : '—';
 		const wall = run.wallSec === undefined ? '—' : Math.round(run.wallSec) + ' s';
@@ -232,9 +244,35 @@ export function renderEdits(ev, patches = {}) {
 	return blocks.length ? '<section class="panel"><h3>Variantes</h3>' + blocks.join('') + '</section>' : '';
 }
 
-/** The whole view for one eval: header panel, comparison panel, variants panel, runs panel. `patches`: the text of
- * each edits.patch, by config name. */
-export function renderEval(ev, patches = {}) {
+// The terms of a table, each with its definition.
+const termLine = (terms) => '<p class="ev-legend ev-terms">' + terms.map(([label, key]) => '<span>' + label + help(key) + '</span>').join('') + '</p>';
+
+// One entry per name, the first one that has a description wins.
+function described(entries) {
+	const found = new Map();
+	for (const { name, description } of entries) if (!found.get(name)) found.set(name, description);
+	return [...found];
+}
+const definitions = (title, entries, extra = () => '') => (entries.length ? '<h4>' + title + '</h4><dl class="ev-defs">' + entries.map(([name, text]) => '<dt>' + esc(name) + '</dt><dd>' + (text ? esc(text) : '<i>pas de description</i>') + extra(name) + '</dd>').join('') + '</dl>' : '');
+
+/** The "Ce qui est évalué" panel, from the saved evals: each task and its check, what each config changes, what each
+ * grader reads. `evals`: [{ ev, base }], `base` is the folder of the eval. `configs`: the names to show, else all. */
+export function renderEvaluated(evals, configs) {
+	// An eval of an older runner has no prompt in its spec.
+	const known = evals.filter(({ ev }) => ev?.spec?.task?.prompt);
+	if (!known.length) return '';
+	const tasks = known.map(({ ev: { spec } }) => renderTask({ name: spec.name ?? '', summary: spec.task.summary ?? 'pas de description', prompt: spec.task.prompt, hiddenTests: spec.task.hiddenTests?.paths ?? [], acceptance: spec.task.acceptance?.command ?? '' }));
+	const shown = known.flatMap(({ ev }) => ev.spec.configs ?? []).filter(({ name }) => !configs || configs.includes(name));
+	const patches = (name) =>
+		known
+			.flatMap(({ ev, base }) => (base === undefined ? [] : (ev.configs ?? []).filter((config) => config.name === name && typeof config.editsPatch === 'string').map((config) => ' <a href="' + esc('evals/' + evalPath(base) + '/' + evalPath(config.editsPatch)) + '">→ modifications' + (known.length > 1 ? ' (' + esc(ev.spec.name) + ')' : '') + '</a>')))
+			.join('');
+	return '<section class="panel"><h3>Ce qui est évalué</h3>' + tasks.join('') + definitions('Configs', described(shown), patches) + definitions('Correcteurs', described(known.flatMap(({ ev }) => ev.spec.graders ?? []))) + '</section>';
+}
+
+/** The whole view for one eval: header panel, what is evaluated, comparison panel, variants panel, runs panel.
+ * `patches`: the text of each edits.patch, by config name. `base`: the folder of the eval under `evals/`. */
+export function renderEval(ev, patches = {}, base = undefined) {
 	const started = ev.runs.filter((run) => run.status !== 'skipped' && run.status !== 'interrupted');
 	const passed = started.filter((run) => run.acceptance?.passed).length;
 	const seconds = started.reduce((total, run) => total + (run.wallSec ?? 0), 0);
@@ -251,9 +289,10 @@ export function renderEval(ev, patches = {}) {
 		stat('Durée', Math.round(seconds / 60) + ' min');
 	return (
 		'<section class="panel"><p class="ev-line">' + line + '</p><dl class="stat-grid">' + stats + '</dl></section>' +
-		'<section class="panel"><h3>Comparaison</h3><div class="ev-scroll">' + renderComparison(ev) + '</div></section>' +
+		renderEvaluated([{ ev, base }]) +
+		'<section class="panel"><h3>Comparaison</h3>' + termLine([['réussite', 'reussite'], ...(ev.configs.some((config) => config.grades) ? [['constats', 'remarques']] : [])]) + '<div class="ev-scroll">' + renderComparison(ev) + '</div></section>' +
 		renderEdits(ev, patches) +
-		'<section class="panel"><h3>Runs</h3><div class="ev-scroll">' + renderRuns(ev) + '</div></section>'
+		'<section class="panel"><h3>Runs</h3><div class="ev-scroll">' + renderRuns(ev, base) + '</div></section>'
 	);
 }
 
@@ -320,7 +359,7 @@ function campaignLine(label, stat, format, lowIsGood) {
 
 // One cell of the campaign table: the pass rate, the median cost, the median tool calls and the findings per run of each
 // grader, each against the reference.
-function campaignCell(cell) {
+function campaignCell(cell, more = '') {
 	if (!cell) return '<td>—</td>';
 	const lines = [campaignLine('réussite', cell.pass, points, false)];
 	if (cell.metrics?.cost) lines.push(campaignLine('coût', cell.metrics.cost, dollars, true));
@@ -328,25 +367,49 @@ function campaignCell(cell) {
 	// The findings per run of each grader: a finer signal than the flagged runs. A report saved before the count has none.
 	for (const [name, grader] of Object.entries(cell.graders ?? {})) if (grader.findings) lines.push(campaignLine('remarques ' + esc(name), grader.findings, (value) => signed(value, 2), true));
 	lines.push('<span class="ev-range">' + cell.pass.config.passed + '/' + cell.pass.config.n + ' contre ' + cell.pass.reference.passed + '/' + cell.pass.reference.n + '</span>');
-	return '<td>' + lines.join('<br>') + '</td>';
+	return '<td>' + lines.join('<br>') + more + '</td>';
 }
 
-/** The view of one campaign: a row per config, a column per spec and a pooled column. Each cell is the difference to the
- * reference with its 95 % interval. A spec heading links to the eval view of that spec. */
-export function renderCampaign(campaign) {
+// The test that most failed runs of a config share. An infra failure says nothing about the config.
+function frequentFailure(ev, name) {
+	const runs = (ev?.runs ?? []).filter((run) => run.config === name && run.acceptance && !run.acceptance.infra);
+	const counts = new Map();
+	for (const run of runs) for (const test of new Set(run.acceptance.passed ? [] : (run.acceptance.failed ?? []))) counts.set(test, (counts.get(test) ?? 0) + 1);
+	const [top] = [...counts].sort((a, b) => b[1] - a[1]);
+	if (!top) return '';
+	return '<p class="ev-top">échoue surtout sur : <span title="' + esc(top[0]) + '">' + esc(top[0]) + '</span> (' + top[1] + (top[1] > 1 ? ' runs' : ' run') + ' sur ' + runs.length + ')</p>';
+}
+
+const LEVEL = { net: ['net', 'info'], trend: ['tendance', 'warning'], none: ['pas d’écart', 'neutral'] };
+
+function renderVerdicts(report, evals) {
+	const items = report.configs.map((config) => {
+		const { level, text } = verdictOf(config.name, config.pooled);
+		const infra = Object.values(evals).flatMap((ev) => ev?.runs ?? []).filter((run) => (run.config === config.name || run.config === report.reference) && run.acceptance?.infra).length;
+		const warning = infra === 0 ? '' : ' ' + (infra > 1 ? infra + ' pannes d’infra comptent comme des échecs' : '1 panne d’infra compte comme un échec') + ' : à revérifier.';
+		return '<li>' + pill(...LEVEL[level]) + ' <span>' + esc(text + warning) + '</span></li>';
+	});
+	return '<section class="panel"><h3>Verdict</h3><p class="note">Face à la référence ' + esc(report.reference) + help('reference') + ', toutes tâches réunies. Net ou tendance' + help('verdict') + '</p><ul class="ev-verdicts">' + items.join('') + '</ul></section>';
+}
+
+/** The view of one campaign: the verdicts, what is evaluated, then a row per config, a column per spec and a pooled column. Each cell is the difference to the
+ * reference with its 95 % interval. A spec heading links to the eval view of that spec. `evals`: the saved eval of each
+ * spec, by spec name. */
+export function renderCampaign(campaign, evals = {}) {
 	const statuses = {};
 	for (const result of campaign.results ?? []) statuses[result.status] = (statuses[result.status] ?? 0) + 1;
 	const counts = Object.entries(statuses).map(([name, count]) => count + ' ' + name).join(', ');
 	const line = esc(campaign.name) + ' · réf. ' + esc(campaign.reference) + ' · ' + (campaign.results?.length ?? 0) + ' runs (' + esc(counts) + ') · ' + Number(campaign.spent ?? 0).toFixed(2) + ' $ dépensés';
 	const intro = '<section class="panel"><p class="ev-line">' + line + '</p></section>';
 	const report = campaign.report;
-	if (!report?.configs?.length) return intro + '<section class="panel"><p class="wsum">Pas de rapport : aucun run terminé pour comparer.</p></section>';
 	const specs = campaign.specs ?? [];
+	const evaluated = renderEvaluated(specs.map((spec) => ({ ev: evals[spec.name], base: 'campaigns/' + campaign.id + '/' + spec.name })), campaign.configs);
+	if (!report?.configs?.length) return intro + evaluated + '<section class="panel"><p class="wsum">Pas de rapport : aucun run terminé pour comparer.</p></section>';
 	const head =
 		'<tr><th scope="col">Config</th>' +
 		specs.map((spec) => '<th scope="col"><a href="#evals/campaigns/' + esc(encodeURIComponent(campaign.id)) + '/' + esc(encodeURIComponent(spec.name)) + '">' + esc(spec.name) + '</a></th>').join('') +
 		'<th scope="col">Cumul</th></tr>';
-	const rows = report.configs.map((config) => '<tr><th scope="row">' + esc(config.name) + '</th>' + specs.map((spec) => campaignCell(config.perSpec[spec.name])).join('') + campaignCell(config.pooled) + '</tr>');
+	const rows = report.configs.map((config) => '<tr><th scope="row">' + esc(config.name) + '</th>' + specs.map((spec) => campaignCell(config.perSpec[spec.name], frequentFailure(evals[spec.name], config.name))).join('') + campaignCell(config.pooled) + '</tr>');
 	const note = 'Écart au regard de la config de référence (' + esc(report.reference) + '), intervalle à 95 % par rééchantillonnage (' + report.resamples + ' tirages). Réussite en points, coût médian en dollars, appels d\'outil en médiane ; p : test exact de Fisher (réussite) ou de permutation stratifié par tâche.';
-	return intro + '<section class="panel"><h3>Comparaison à la référence</h3><div class="ev-scroll"><table class="ev-table"><thead>' + head + '</thead><tbody>' + rows.join('') + '</tbody></table></div><p class="ev-legend">' + note + '</p></section>';
+	return intro + renderVerdicts(report, evals) + evaluated + '<section class="panel"><h3>Comparaison à la référence</h3>' + termLine([['réussite', 'reussite'], ['référence', 'reference'], ['[IC 95 %]', 'ic95'], ['p', 'p'], ['remarques par run', 'remarques'], ['puissance', 'puissance']]) + '<div class="ev-scroll"><table class="ev-table"><thead>' + head + '</thead><tbody>' + rows.join('') + '</tbody></table></div><p class="ev-legend">' + note + '</p></section>';
 }

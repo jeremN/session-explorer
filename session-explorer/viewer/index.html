@@ -154,7 +154,7 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 .la-task{flex:1;min-width:0;padding:2px 0;background:none}
 .la-task summary{letter-spacing:0;overflow-wrap:anywhere;color:var(--ink)}
 .la-task summary .la-text{font-family:var(--font-ui);font-weight:400;margin-left:6px}
-.la-view h4{margin:12px 0 4px;font:500 10.5px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+:is(.la-view,#viewEvals) h4{margin:12px 0 4px;font:500 10.5px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .la-pre{margin:0;max-height:320px;overflow:auto;padding:10px;background:var(--inset);border-radius:var(--r-inset);font:400 12px/1.5 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink2)}
 .la-log{max-height:min(60vh,520px);min-height:80px}
 .la-list{margin:4px 0 0;padding-left:18px;font:400 12px/1.6 var(--font-mono);color:var(--ink2);overflow-wrap:anywhere}
@@ -188,6 +188,23 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 .ev-band i,.ev-legend i{display:inline-block;flex:none;width:6px;height:12px;border-radius:1px;background:var(--step)}
 .ev-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:10px 0 0;font:400 11px var(--font-mono);color:var(--muted)}
 .ev-legend span{display:inline-flex;align-items:center;gap:5px}
+.ev-why{margin-top:4px;padding:0;background:none}
+.ev-why summary{font-size:11px;letter-spacing:0}
+.ev-why :is(.la-list,.la-pre){min-width:280px;max-width:70ch}
+.ev-why li{white-space:normal}
+.ev-top{margin:4px 0 0;max-width:40ch;color:var(--ink2);overflow-wrap:anywhere}
+.ev-terms{margin:0 0 10px}
+.ev-terms span{gap:0}
+.ev-verdicts{margin:10px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+.ev-verdicts li{display:flex;gap:10px;align-items:baseline;font-size:14px;line-height:1.5;text-wrap:pretty}
+.ev-verdicts li .pill{flex:none}
+.ev-verdicts li span:last-child{min-width:0;overflow-wrap:anywhere}
+.ev-defs{margin:4px 0 0;display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;font-size:13px}
+.ev-defs dt{font:500 12px/1.6 var(--font-mono);color:var(--ink)}
+.ev-defs dd{margin:0;color:var(--ink2);overflow-wrap:anywhere}
+.ev-defs a{color:var(--s1)}
+@media (max-width:560px){.ev-defs{grid-template-columns:1fr}.ev-verdicts li{flex-direction:column;gap:4px}}
+#viewEvals :is(summary,a):focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .ev-edits{padding:8px 0 0;background:none}
 .ev-patch{margin:8px 0 0;max-height:420px;overflow:auto;padding:10px;background:var(--inset);border-radius:var(--r-inset);font:400 11.5px/1.5 var(--font-mono);white-space:pre;color:var(--ink2)}
 .ev-patch ins{color:var(--positive);text-decoration:none}
@@ -333,6 +350,7 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 import { adapt, esc } from './adapt.mjs';
 import { pill, stat, wireSeg } from './ui.mjs';
 import { mountLaunch } from './launch.mjs';
+import { renderGlossary } from './glossary.mjs';
 import { editsPaths, evalPath, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderWatch } from './evals.mjs';
 document.querySelectorAll('.seg').forEach(wireSeg);
 const $=s=>document.querySelector(s);
@@ -948,11 +966,17 @@ async function loadEvals(){
     const back='<p class="wsum"><a href="#evals">← évaluations</a>'+(parts[2]?' · <a href="#evals/campaigns/'+esc(parts[1])+'">← campagne</a>':'')+'</p>';
     try{
       let html;
-      if(parts[2]){const {data,patches}=await fetchEval(EVAL_ID);html=renderEval(data,patches)}
+      if(parts[2]){const {data,patches}=await fetchEval(EVAL_ID);html=renderEval(data,patches,EVAL_ID)}
       else{
         const r=await fetch('evals/campaigns/'+encodeURIComponent(parts[1])+'/campaign.json');
         if(!r.ok)throw new Error(r.status);
-        html=renderCampaign(await r.json());
+        const campaign=await r.json();
+        // What ran is in the saved eval of each spec. A spec with no eval yet shows no task.
+        const evals={};
+        await Promise.all((campaign.specs||[]).map(async spec=>{
+          try{const e=await fetch('evals/'+evalPath('campaigns/'+parts[1]+'/'+spec.name)+'/eval.json');if(e.ok)evals[spec.name]=await e.json()}catch{}
+        }));
+        html=renderCampaign(campaign,evals);
       }
       if(seq!==evSeq)return;
       body.innerHTML=back+html;
@@ -974,12 +998,26 @@ async function loadEvals(){
   try{
     const {data,patches}=await fetchEval(id);
     if(seq!==evSeq)return;
-    body.innerHTML=campaigns+WATCH+renderEval(data,patches);
+    body.innerHTML=campaigns+WATCH+renderEval(data,patches,id);
   }catch{
     if(seq!==evSeq)return;
     body.innerHTML='<p class="wsum">Évaluation illisible : evals/'+esc(id)+'/eval.json</p>';
   }
 }
+document.body.insertAdjacentHTML('beforeend',renderGlossary());
+// The log of a check loads when it is opened. The toggle event does not bubble.
+$('#evBody').addEventListener('toggle',async ev=>{
+  const box=ev.target;
+  if(!box.open||!box.dataset.log)return;
+  const path=box.dataset.log,pre=box.querySelector('pre');
+  delete box.dataset.log;
+  try{
+    const r=await fetch(path);
+    if(!r.ok)throw new Error(r.status);
+    pre.textContent=(await r.text()).replace(/\u001b\[[0-9;?]*[A-Za-z]/g,'').trimEnd().slice(-6000)||'(journal vide)';
+  }catch{pre.textContent='Journal illisible : '+path}
+  pre.scrollTop=pre.scrollHeight;
+},true);
 $('#evSel').addEventListener('change',ev=>{
   EVAL_ID=ev.target.value;
   history.pushState(null,'','#evals/'+EVAL_ID);

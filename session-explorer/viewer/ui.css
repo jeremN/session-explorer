@@ -65,3 +65,13 @@
 .stat{min-width:0;padding:10px 12px;border-radius:var(--r-inset);background:var(--surface)}
 .stat dt{font:500 10.5px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-wrap:balance}
 .stat dd{margin:4px 0 0;font:500 18px var(--font-mono);font-variant-numeric:tabular-nums}
+
+/* Term: a "?" next to a term, and its definition in a native popover. */
+.term{position:relative;display:inline-grid;place-items:center;width:18px;height:18px;margin-inline-start:4px;padding:0;border:0;border-radius:var(--r-pill);background:var(--inset);color:var(--ink2);font:500 11px/1 var(--font-mono);vertical-align:middle;cursor:pointer}
+.term::after{content:"";position:absolute;inset:-4px}
+.term:hover{color:var(--ink)}
+.term:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.gloss{max-width:min(340px,calc(100vw - 32px));padding:12px 14px;border:0;border-radius:var(--r-panel);background:var(--raise);color:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.28);font:400 13px/1.5 var(--font-ui)}
+.gloss p{margin:4px 0 0;color:var(--ink2);text-wrap:pretty}
+/* The button that opens a popover is its anchor. Without support, the popover shows at the center of the window. */
+@supports (position-area:bottom){.gloss{inset:auto;margin:6px 0;position-area:bottom span-right;position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline}}

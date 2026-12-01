@@ -31,7 +31,7 @@
 
 ## Differences from the design
 
-- The "?" are on one line above the campaign numbers and on the row titles of an eval, not in each cell: a cell holds five terms.
+- The "?" are on one line above each table, not in each cell: a cell holds five terms.
 - `pass.power` is a number of runs, so the sample clause uses it as such. The "20 points" figure of the design comes from a function of the two sample sizes.
 
 ## Review focus
