@@ -9,6 +9,7 @@ import { after, test } from 'node:test';
 
 import { configureKnowledge, traceSessions } from '../context-tracer/tracer.ts';
 import { buildSessions } from '../session-explorer/build.ts';
+import { claudeReader } from './claude.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'golden-'));
 after(() => rmSync(temp, { recursive: true, force: true }));
@@ -88,7 +89,7 @@ function fixture() {
 test('the build and the tracer give the golden output on synthetic Claude Code sessions', () => {
 	const outDir = join(temp, 'out');
 	const options = { root: fixture(), days: 30, projects: /^-work/, now: NOW };
-	const { unpriced } = buildSessions({ ...options, outDir });
+	const { unpriced } = buildSessions({ ...options, readers: [claudeReader(options.root)], outDir });
 	const read = (file: string) => JSON.parse(readFileSync(join(outDir, file), 'utf8'));
 	// The order of the folder listing depends on the file system. The waste findings are sorted by the build.
 	const files = [...readdirSync(outDir), ...readdirSync(join(outDir, 'sessions')).map((name) => `sessions/${name}`)].filter((name) => name.endsWith('.json')).sort();

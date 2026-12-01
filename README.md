@@ -42,7 +42,8 @@ Merge requests created: 40 in 15 sessions. These sessions cost 350 dollars (35 %
 | Command | What it does |
 |---|---|
 | `node session-explorer/build.ts` | Parse the sessions and write `session-explorer/out/` |
-| `... --waste` | Also print the waste table |
+| `... --agent codex` | Read the sessions of these agents only: `claude`, `codex`, or both with a comma |
+| `... --waste` | Also print the waste table (Claude Code only) |
 | `... --serve [--port 4173]` | Also serve the viewer |
 | `node context-tracer/tracer.ts [--json]` | Print the knowledge-base verdicts per week |
 | `node hook-heartbeat/heartbeat.ts [--json]` | Tell, for each configured hook, when it last fired and whether it looks dead |
@@ -52,7 +53,17 @@ Merge requests created: 40 in 15 sessions. These sessions cost 350 dollars (35 %
 | `node eval-runner/edits.ts <spec.json>` | Print the diff that the `edits` of each configuration give, with no agent (see [Edit an instruction file by pattern](#edit-an-instruction-file-by-pattern)) |
 | `node --test` | Run the test suite |
 
-All three scripts take `--days N` (default 30, 14 for the heartbeat) and `--projects <regex>`. The regex filters the folder names under `~/.claude/projects`. For example, `--projects 'my-app'` keeps the sessions of every working directory whose path contains `my-app`, worktrees included.
+All three scripts take `--days N` (default 30, 14 for the heartbeat) and `--projects <regex>`. The regex filters the folder names under `~/.claude/projects`. For Codex, the regex filters the working directory written the same way. For example, `--projects 'my-app'` keeps the sessions of every working directory whose path contains `my-app`, worktrees included.
+
+### Codex sessions
+
+The viewer reads `~/.codex/sessions` (or `$CODEX_HOME/sessions`), and no other file of Codex. It was checked on versions 0.138 to 0.170. Read these limits before you compare:
+
+- A subagent joins the session that started it. A review by Codex itself shows as a subagent named `guardian`.
+- "≥" and "inconnu" mark a figure that the session does not say whole. Versions 0.144 to 0.149 hide many commands, and an old fork hides its requests.
+- A row type that the reader does not know gives a problem: the build prints it, and the date in the viewer says "Lecture incomplète".
+- A Codex command that exits with a code other than 0 counts as an error.
+- The waste table, the tracer, the heartbeat, `cache-warn` and `eval:mine` read Claude Code only.
 
 ## Configuration
 
@@ -69,6 +80,8 @@ The configuration file is optional. The tool reads `$SESSION_EXPLORER_CONFIG`, o
   },
   "memory": { "collections": ["agent-memory"] },
   "commands": { "test": ["^make check\\b"] },
+  "agents": ["claude", "codex"],
+  "prices": { "some-model": { "input": 2, "output": 10, "cacheRead": 0.1 } },
   "suites": ["~/evals/my-app"],
   "vars": { "REPO": "~/code/my-app", "PNPM_STORE": "~/code/my-app/.pnpm-store" }
 }
@@ -81,6 +94,8 @@ The configuration file is optional. The tool reads `$SESSION_EXPLORER_CONFIG`, o
 | `brain.repositories` | Regular expressions for the repositories that hold the knowledge base. An edit inside them maintains the knowledge base, so it is not a task. Default: `brain.paths`. |
 | `brain.collections` | [qmd](https://github.com/tobi/qmd) collections that hold the knowledge base. |
 | `brain.wikiDirectories` | First directories of a qmd path given without its collection. |
+| `agents` | Default for `--agent`. Without it, the sessions of each installed agent are read. |
+| `prices` | Prices of models with no public Anthropic price, in dollars per million tokens. `cacheRead` is a share of `input` (default 0.1). Without a price, the cost of a session is unknown. A subscription does not bill these prices: the viewer says "au tarif API". |
 | `memory.collections` | qmd collections that hold agent memory. A read of `~/.claude/projects/*/memory/` always counts as memory. |
 | `commands.test`, `commands.types`, `commands.lint`, `commands.build` | Regular expressions that add to the default patterns of a command class. See [Behavior metrics](#behavior-metrics). |
 | `suites` | Folders that hold eval specs. Keep the specs of a private project there, outside this repository. |

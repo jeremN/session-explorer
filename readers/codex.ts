@@ -112,6 +112,8 @@ export function convert(entries: unknown[], agentId: string): { rows: unknown[];
 	const unknown = new Set<Unknown>();
 	// From 0.146, the `exec` tool takes code: without the items, its commands do not show.
 	if (has((row) => row.payload.type === 'custom_tool_call' && row.payload.name === 'exec') && !has((row) => isItem(row))) unknown.add('commands');
+	// A patch in the code of `exec` with no change of a file in the whole session: the edits do not show, or they failed.
+	if (has((row) => row.payload.type === 'custom_tool_call' && text(row.payload.input).includes('apply_patch(')) && !has((row) => isItem(row, 'FileChange') || row.payload.type === 'patch_apply_end')) unknown.add('commands');
 
 	const rows: unknown[] = [];
 	let cwd = text(meta.cwd);

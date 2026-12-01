@@ -25,6 +25,9 @@ export type Config = {
 	// eval-runner: the folders of the eval suites, and the values of the `${NAME}` variables of their specs.
 	suites?: string[];
 	vars?: Record<string, string>;
+	// session-explorer: the agents to read, and the prices of the models that have no public Anthropic price.
+	agents?: unknown;
+	prices?: unknown;
 };
 // Regular expressions that add to the default patterns of a command class. Each one is tested on every segment of a shell call.
 export type CommandPatterns = { test?: string[]; types?: string[]; lint?: string[]; build?: string[] };

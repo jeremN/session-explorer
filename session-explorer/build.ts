@@ -1,15 +1,19 @@
-// Session Explorer build: writes one index and one event file per Claude Code session.
-// Usage: node build.ts [--days 30] [--projects <regex>] [--waste] [--serve] [--port 4173]
+// Session Explorer build: writes one index and one event file per session of Claude Code and Codex.
+// Usage: node build.ts [--days 30] [--projects <regex>] [--agent <names>] [--waste] [--serve] [--port 4173]
 import { randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename, extname, join, resolve, sep } from 'node:path';
+import { parseArgs } from 'node:util';
 
 import { loadConfig, traceTasks } from '../context-tracer/tracer.ts';
 import type { TaskSpan } from '../context-tracer/tracer.ts';
-import { claudeProjects, claudeReader } from '../readers/claude.ts';
+import { claudeReader } from '../readers/claude.ts';
+import { codexReader } from '../readers/codex.ts';
+import { AGENTS } from '../readers/reader.ts';
+import type { AgentName, Reader, Unknown } from '../readers/reader.ts';
 import { allowedHost, handleApi, withToken } from './api.ts';
 import { behaviorOf } from './behavior.ts';
 import type { BehaviorMetrics } from './behavior.ts';
@@ -156,39 +160,58 @@ function serve(viewerDir: string, outDir: string, evalDir: string, port: number)
 
 const dollars = (value: number) => Math.round(value * 100) / 100;
 
-// Where the sessions are, which ones count, and the time that the window and the output start from.
-export type BuildOptions = { root: string; outDir: string; days: number; projects: RegExp; now: number };
+// Who reads the sessions, which ones count, and the time that the window and the output start from.
+export type BuildOptions = { readers: Reader[]; outDir: string; days: number; projects: RegExp; now: number; rates?: Record<string, Rate> };
+// A row of another agent than Claude Code also says which agent, which program started it, and what it does not say.
+type IndexRow = ReturnType<typeof summarizeSession> & { agent?: AgentName; origin?: string; unknown?: Unknown[] };
 
 // Writes index.json, waste.json and one file per session. `outDir` is deleted first.
-export function buildSessions({ root, outDir, days, projects, now }: BuildOptions) {
+export function buildSessions({ readers, outDir, days, projects, now, rates = RATES }: BuildOptions) {
 	const cutoffMs = now - days * 86_400_000;
 	const cutoff = new Date(cutoffMs).toISOString();
 
 	rmSync(outDir, { recursive: true, force: true });
 	mkdirSync(join(outDir, 'sessions'), { recursive: true });
 
-	const rows: Array<ReturnType<typeof summarizeSession>> = [];
+	const rows: IndexRow[] = [];
 	const unpriced = new Set<string>();
 	const wasted: SessionWaste[] = [];
-	const mentions: Array<{ session: string; mentions: MrMention[] }> = [];
-	const reader = claudeReader(root);
-	// A session that started inside the window was written inside the window.
-	for (const ref of reader.list({ projects, sinceMs: cutoffMs })) {
-		const { id, project } = ref;
-		const { rows: entries, subagents } = reader.read(ref);
-		const parsed = parseSession(entries, subagents);
-		if (!parsed || parsed.start < cutoff) continue;
-		parsed.events = priceEvents(parsed.events);
-		for (const event of parsed.events) if (event.kind === 'llm' && event.cost === null) unpriced.add(modelKey(event.model ?? ''));
-		const { tasks } = traceTasks(entries);
-		rows.push(summarizeSession(id, project, parsed, tasks, behaviorOf(entries).metrics));
-		mentions.push({ session: id, mentions: mrMentions(entries) });
-		wasted.push({ session: id, project, title: parsed.title, start: parsed.start, ...findWaste(parsed.events, parsed.agents) });
-		writeFileSync(join(outDir, 'sessions', `${id}.json`), JSON.stringify({ id, title: parsed.title, agents: parsed.agents, events: parsed.events, tasks }));
+	const created: Record<string, string[]> = {};
+	const problemCount = new Map<string, number>();
+	const onProblem = (message: string) => problemCount.set(message, (problemCount.get(message) ?? 0) + 1);
+	for (const reader of readers) {
+		const claude = reader.agent === 'claude';
+		// Per agent: a mention in a session of another agent does not move a merge request.
+		const mentions: Array<{ session: string; mentions: MrMention[] }> = [];
+		// A session that started inside the window was written inside the window.
+		for (const ref of reader.list({ projects, sinceMs: cutoffMs, onProblem })) {
+			const { id, project } = ref;
+			let session: ReturnType<Reader['read']>;
+			try {
+				session = reader.read(ref);
+			} catch (error) {
+				onProblem((error as Error).message);
+				continue;
+			}
+			const { rows: entries, subagents, unknown = [] } = session;
+			for (const message of session.problems ?? []) onProblem(message);
+			const parsed = parseSession(entries, subagents);
+			if (!parsed || parsed.start < cutoff) continue;
+			parsed.events = priceEvents(parsed.events, rates);
+			for (const event of parsed.events) if (event.kind === 'llm' && event.cost === null) unpriced.add(modelKey(event.model ?? ''));
+			const { tasks } = traceTasks(entries);
+			const other = claude ? {} : { agent: reader.agent, ...(ref.origin ? { origin: ref.origin } : {}), ...(unknown.length ? { unknown } : {}) };
+			rows.push({ ...summarizeSession(id, project, parsed, tasks, behaviorOf(entries).metrics), ...other });
+			mentions.push({ session: id, mentions: mrMentions(entries) });
+			// The waste table compares with the cache prices and lifetimes of Claude Code.
+			if (claude) wasted.push({ session: id, project, title: parsed.title, start: parsed.start, ...findWaste(parsed.events, parsed.agents) });
+			writeFileSync(join(outDir, 'sessions', `${id}.json`), JSON.stringify({ id, title: parsed.title, agents: parsed.agents, events: parsed.events, tasks }));
+		}
+		Object.assign(created, createdMrs(mentions));
 	}
 	rows.sort((a, b) => b.start.localeCompare(a.start));
-	const created = createdMrs(mentions);
 	for (const row of rows) row.mrs = created[row.id] ?? [];
+	const problems = [...problemCount].map(([message, n]) => (n > 1 ? `${message} (${n} files)` : message));
 	const generatedAt = new Date(now).toISOString();
 	const inDollars = ({ count, overWarm }: { count: number; overWarm: number }) => ({ count, overWarm: dollars(overWarm) });
 	const totals = totalsOf(wasted);
@@ -199,36 +222,74 @@ export function buildSessions({ root, outDir, days, projects, now }: BuildOption
 		retries: { ...totals.retries, costAtLeast: dollars(totals.retries.costAtLeast) },
 		subagents: { runs: totals.subagents.runs, cost: dollars(totals.subagents.cost) }
 	};
-	const index = { schema: 'harness/v1', tool: 'session-explorer', generatedAt, days, waste, sessions: rows };
+	const index = { schema: 'harness/v1', tool: 'session-explorer', generatedAt, days, waste, ...(problems.length ? { problems } : {}), sessions: rows };
 	writeFileSync(join(outDir, 'index.json'), JSON.stringify(index));
 
 	// Private file: it holds error messages. Only the totals above follow the harness/v1 contract.
-	const totalCost = dollars(rows.reduce((total, row) => total + row.cost, 0));
+	const totalCost = dollars(rows.filter((row) => !row.agent).reduce((total, row) => total + row.cost, 0));
 	writeFileSync(join(outDir, 'waste.json'), JSON.stringify({ generatedAt, days, totalCost, ...flattenFindings(wasted) }));
-	return { rows, waste, totalCost, unpriced };
+	return { rows, waste, totalCost, unpriced, problems };
+}
+
+const USAGE = 'Usage: node session-explorer/build.ts [--days 30] [--projects <regex>] [--agent claude,codex] [--waste] [--serve] [--port 4173]';
+const READERS: Record<AgentName, () => Reader> = { claude: () => claudeReader(), codex: () => codexReader() };
+
+export function agentsOf(value: unknown, at: string): AgentName[] {
+	const names = typeof value === 'string' ? value.split(',').map((name) => name.trim()) : value;
+	if (!Array.isArray(names) || names.length === 0) throw new Error(`${at}: a list of agents, among ${AGENTS.join(', ')}`);
+	for (const name of names) if (!AGENTS.includes(name)) throw new Error(`${at}: unknown agent ${name}. Known: ${AGENTS.join(', ')}`);
+	return AGENTS.filter((name) => names.includes(name));
+}
+
+// `prices` of the config adds models to the public list of Anthropic, or replaces one. Same form as the `price` of an eval config.
+export function ratesOf(prices: unknown): Record<string, Rate> {
+	if (prices === undefined) return RATES;
+	if (typeof prices !== 'object' || prices === null || Array.isArray(prices)) throw new Error('prices: an object of models');
+	const rates = { ...RATES };
+	for (const [model, price] of Object.entries(prices as Record<string, any>)) {
+		const number = (field: string, max = Infinity) => {
+			const value = price?.[field];
+			if (typeof value !== 'number' || !(value >= 0 && value <= max)) throw new Error(`prices.${model}.${field}: a number${max === 1 ? ' from 0 to 1, the share of the input price' : ', in dollars per million tokens'}`);
+			return value;
+		};
+		rates[modelKey(model)] = { input: number('input'), output: number('output'), ...(price?.cacheRead === undefined ? {} : { cacheRead: number('cacheRead', 1) }) };
+	}
+	return rates;
+}
+
+function optionsOf(argv: string[]) {
+	try {
+		// Before anything is deleted: a flag that does not exist stops the build.
+		const { values } = parseArgs({ args: argv.filter((arg) => arg !== '--'), options: { days: { type: 'string', default: '30' }, projects: { type: 'string' }, agent: { type: 'string' }, port: { type: 'string', default: '4173' }, waste: { type: 'boolean' }, serve: { type: 'boolean' }, help: { type: 'boolean' } } });
+		if (values.help) {
+			console.log(USAGE);
+			process.exit(0);
+		}
+		const days = Number(values.days);
+		if (!(days > 0)) throw new Error('--days: a number above 0');
+		const config = loadConfig();
+		const agents = values.agent !== undefined ? agentsOf(values.agent, '--agent') : config.agents !== undefined ? agentsOf(config.agents, 'agents') : [...AGENTS];
+		return { ...values, days, projects: new RegExp(values.projects ?? config.projects ?? '.'), port: Number(values.port), readers: agents.map((name) => READERS[name]()), rates: ratesOf(config.prices) };
+	} catch (error) {
+		console.error(`${(error as Error).message}\n${USAGE}`);
+		process.exit(2);
+	}
 }
 
 function main() {
-	const argument = (flag: string) => {
-		const index = process.argv.indexOf(flag);
-		return index === -1 ? undefined : process.argv[index + 1];
-	};
-	const days = Number(argument('--days') ?? 30);
-	const config = loadConfig();
-	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
-	const port = Number(argument('--port') ?? 4173);
+	const { days, projects, port, readers, rates, ...flags } = optionsOf(process.argv.slice(2));
 	const outDir = join(import.meta.dirname, 'out');
 	const viewerDir = join(import.meta.dirname, 'viewer');
 	// Eval results live apart from `outDir`: the build deletes `outDir` at each run.
 	const evalDir = join(import.meta.dirname, '..', 'eval-runner', 'out');
-	const root = claudeProjects();
-	const { rows, waste, totalCost, unpriced } = buildSessions({ root, outDir, days, projects, now: Date.now() });
+	const { rows, waste, totalCost, unpriced, problems } = buildSessions({ readers, outDir, days, projects, now: Date.now(), rates });
 
 	console.log(`${rows.length} sessions written to ${outDir}`);
+	for (const problem of problems) console.log(`Problem: ${problem}`);
 	if (unpriced.size > 0) console.log(`Models without a price (cost not counted): ${[...unpriced].join(', ')}`);
-	if (process.argv.includes('--waste')) {
+	if (flags.waste) {
 		const share = (value: number) => (totalCost === 0 ? '0 %' : `${Math.round((value / totalCost) * 100)} %`);
-		console.log(`Waste in the last ${days} days, total cost ${totalCost} dollars`);
+		console.log(`Waste of Claude Code in the last ${days} days, total cost ${totalCost} dollars`);
 		const cold = waste.coldResumes;
 		console.table([
 			{ signal: 'cold resume: cost over a warm cache (upper limit)', count: cold.count, dollars: cold.overWarm, share: share(cold.overWarm) },
@@ -241,12 +302,12 @@ function main() {
 			{ signal: `retry streak, at least (${waste.retries.sessions} sessions, ${waste.retries.attempts} attempts, ${waste.retries.fixed} fixed; overlaps loops)`, count: waste.retries.count, dollars: waste.retries.costAtLeast, share: share(waste.retries.costAtLeast) },
 			{ signal: 'subagent runs, raw cost, no verdict', count: waste.subagents.runs, dollars: waste.subagents.cost, share: share(waste.subagents.cost) }
 		]);
-		const delivering = rows.filter((row) => row.mrs.length > 0);
+		const delivering = rows.filter((row) => !row.agent && row.mrs.length > 0);
 		const mrCount = delivering.reduce((total, row) => total + row.mrs.length, 0);
 		const deliveringCost = dollars(delivering.reduce((total, row) => total + row.cost, 0));
 		console.log(`Merge requests created: ${mrCount} in ${delivering.length} sessions. These sessions cost ${deliveringCost} dollars (${share(deliveringCost)} of the total).`);
 	}
-	if (process.argv.includes('--serve')) serve(viewerDir, outDir, evalDir, port);
+	if (flags.serve) serve(viewerDir, outDir, evalDir, port);
 }
 
 if (import.meta.main) main();

@@ -96,6 +96,12 @@ test('an exec call with no item of a tool hides its commands', () => {
 	assert.deepEqual(convert([meta('a'), row('response_item', { type: 'custom_tool_call', name: 'exec', call_id: 'c', input: 'code' }), record('r', 1, 0, 1)], '').unknown, ['commands']);
 });
 
+test('a patch in an exec call with no change of a file leaves the commands unknown', () => {
+	const exec = row('response_item', { type: 'custom_tool_call', name: 'exec', call_id: 'c', input: 'await tools.apply_patch("x")' });
+	assert.deepEqual(convert([meta('a'), exec, command('1', 'ls')], '').unknown, ['commands']);
+	assert.deepEqual(convert([meta('a'), exec, item('FileChange', { id: '2', status: 'completed', changes: {} })], '').unknown, []);
+});
+
 test('a fork leaves out the copy of the history of its parent', () => {
 	const { rows } = convert([
 		meta('child', { forked_from_id: 'p', subagent_history_start_ordinal: 5 }),
