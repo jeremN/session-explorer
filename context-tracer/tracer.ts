@@ -1,12 +1,14 @@
-// Context tracer v1: does a Claude session search the brain before it edits a repository?
+// Context tracer v1: does a session of an agent search the brain before it edits a repository?
 // One verdict per task. A task opens at a user prompt and closes at the first prompt that
 // follows an edit, so "plan, then go" is one task.
-// Usage: node tracer.ts [--days 30] [--projects <regex>] [--json]
+// Usage: node tracer.ts [--days 30] [--projects <regex>] [--agent <names>] [--json]
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 
-import { claudeProjects, claudeReader } from '../readers/claude.ts';
+import { READERS, chosenAgents } from '../readers/index.ts';
+import type { AgentName, Reader } from '../readers/reader.ts';
 
 export type TaskTrace = { start: string; brain: 'before' | 'after' | 'never'; memory: boolean };
 // `verified`: a test, build, lint or typecheck command ran after the last edit of the task.
@@ -265,13 +267,15 @@ function classifyShell(rawCommand: string): EventKind | undefined {
 }
 
 export function classify(name: string, input: Record<string, unknown>): EventKind | undefined {
-	if (name.startsWith('mcp__plugin_qmd_qmd__')) {
-		if (/__(?:get|multi_get)$/.test(name)) {
+	// The same server in each agent: as a plugin of Claude Code, as a server of Codex, and as a tool of opencode.
+	const qmd = /^(?:mcp__plugin_qmd_qmd__|mcp__qmd__|qmd_)(\w+)$/.exec(name)?.[1];
+	if (qmd !== undefined) {
+		if (qmd === 'get' || qmd === 'multi_get') {
 			const collection = (text(input.file) || text(input.pattern)).replace(/^qmd:\/\//, '').split('/')[0];
 			if (knowledge.brainWikiDirectories.has(collection)) return 'brain';
 			return knowledge.memoryCollections.has(collection) || knowledge.brainCollections.has(collection) ? knowledgeSource([collection]) : undefined;
 		}
-		if (!name.endsWith('__query')) return undefined;
+		if (qmd !== 'query') return undefined;
 		const collections = [input.collection, ...(Array.isArray(input.collections) ? input.collections : [])].filter(
 			(value) => typeof value === 'string'
 		);
@@ -405,41 +409,82 @@ export function summarize(tasks: TaskTrace[]) {
 	};
 }
 
-export function traceSessions({ root, days, projects, now }: { root: string; days: number; projects: RegExp; now: number }) {
-	const cutoff = new Date(now - days * 86_400_000).toISOString();
+type TracedSession = { id: string; project: string; start: string; tasks: TaskTrace[] };
+// `leftOut`: the sessions that do not say all their commands. An edit or a search that does not show gives a false verdict.
+export type AgentTrace = { agent: AgentName; sessions: TracedSession[]; leftOut: number };
 
-	const sessions: Array<{ id: string; project: string; start: string; tasks: TaskTrace[] }> = [];
-	const reader = claudeReader(root);
-	for (const ref of reader.list({ projects })) {
-		const { start, tasks } = traceSession(reader.read(ref).rows);
-		if (start === undefined || start < cutoff) continue;
-		sessions.push({ id: ref.id, project: ref.project, start, tasks });
+export function traceAgents({ readers, days, projects, now }: { readers: Reader[]; days: number; projects: RegExp; now: number }) {
+	const cutoffMs = now - days * 86_400_000;
+	const cutoff = new Date(cutoffMs).toISOString();
+	const problemCount = new Map<string, number>();
+	const onProblem = (message: string) => problemCount.set(message, (problemCount.get(message) ?? 0) + 1);
+
+	const agents = readers.map((reader): AgentTrace => {
+		const trace: AgentTrace = { agent: reader.agent, sessions: [], leftOut: 0 };
+		// Claude Code: each file, as before the other agents. A copied file can have an older time than its rows.
+		const sinceMs = reader.agent === 'claude' ? undefined : cutoffMs;
+		for (const ref of reader.list({ projects, sinceMs, onProblem })) {
+			try {
+				const { rows, unknown = [], problems = [] } = reader.read(ref);
+				problems.forEach(onProblem);
+				const { start, tasks } = traceSession(rows);
+				if (start !== undefined && start < cutoff) continue;
+				// With no row at all, nothing dates the session, and it was written inside the window.
+				if (unknown.includes('commands')) trace.leftOut++;
+				else if (start !== undefined) trace.sessions.push({ id: ref.id, project: ref.project, start, tasks });
+			} catch (error) {
+				onProblem((error as Error).message);
+			}
+		}
+		return trace;
+	});
+	return { agents, problems: [...problemCount].map(([message, n]) => (n > 1 ? `${message} (${n} files)` : message)) };
+}
+
+const USAGE = 'Usage: node context-tracer/tracer.ts [--days 30] [--projects <regex>] [--agent claude,codex,opencode] [--json]';
+
+function optionsOf(argv: string[]) {
+	try {
+		const { values } = parseArgs({ args: argv.filter((arg) => arg !== '--'), options: { days: { type: 'string', default: '30' }, projects: { type: 'string' }, agent: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' } } });
+		if (values.help) {
+			console.log(USAGE);
+			process.exit(0);
+		}
+		const days = Number(values.days);
+		if (!(days > 0)) throw new Error('--days: a number above 0');
+		const config = loadConfig();
+		return { days, json: values.json, projects: new RegExp(values.projects ?? config.projects ?? '.'), readers: chosenAgents(values.agent, config.agents).map((name) => READERS[name]()) };
+	} catch (error) {
+		console.error(`${(error as Error).message}\n${USAGE}`);
+		process.exit(2);
 	}
-	return sessions;
 }
 
 function main() {
-	const argument = (flag: string) => {
-		const index = process.argv.indexOf(flag);
-		return index === -1 ? undefined : process.argv[index + 1];
-	};
-	const days = Number(argument('--days') ?? 30);
-	const config = loadConfig();
-	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
-	const root = claudeProjects();
-
-	const sessions = traceSessions({ root, days, projects, now: Date.now() });
-	const summary = summarize(sessions.flatMap((session) => session.tasks));
-	if (process.argv.includes('--json')) {
-		const result = { schema: 'harness/v1', tool: 'context-tracer', generatedAt: new Date().toISOString(), days, ...summary, sessions };
+	const { days, json, projects, readers } = optionsOf(process.argv.slice(2));
+	const { agents, problems } = traceAgents({ readers, days, projects, now: Date.now() });
+	const summaryOf = (sessions: TracedSession[]) => summarize(sessions.flatMap((session) => session.tasks));
+	if (json) {
+		// The fields at the top are the ones of Claude Code, as before the other agents.
+		const claude = agents.find(({ agent }) => agent === 'claude')?.sessions ?? [];
+		const others = agents.filter(({ agent }) => agent !== 'claude').map(({ agent, sessions, leftOut }) => [agent, { ...summaryOf(sessions), leftOut, sessions }]);
+		const result = { schema: 'harness/v1', tool: 'context-tracer', generatedAt: new Date().toISOString(), days, ...summaryOf(claude), sessions: claude, ...(others.length ? { agents: Object.fromEntries(others) } : {}), ...(problems.length ? { problems } : {}) };
 		console.log(JSON.stringify(result, null, 2));
 		return;
 	}
-	const withTask = sessions.filter((session) => session.tasks.length > 0).length;
-	console.log(`Tasks in the last ${days} days: ${summary.total.tasks}, from ${withTask} of ${sessions.length} sessions`);
-	console.table([...summary.weeks, { week: 'total', ...summary.total }]);
-	console.log(`Brain searched before the first edit: ${Math.round(summary.brainBeforeShare * 100)} % of the tasks`);
-	console.log(`Memory read before the first edit: ${Math.round(summary.memoryBeforeShare * 100)} % of the tasks`);
+	for (const problem of problems) console.log(`Problem: ${problem}`);
+	for (const { agent, sessions, leftOut } of agents) {
+		// An agent that is not installed, or not used in the window, has nothing to say.
+		if (sessions.length === 0 && leftOut === 0 && agents.length > 1) continue;
+		const summary = summaryOf(sessions);
+		const withTask = sessions.filter((session) => session.tasks.length > 0).length;
+		console.log(`${agent}: tasks in the last ${days} days: ${summary.total.tasks}, from ${withTask} of ${sessions.length} sessions`);
+		if (leftOut > 0) console.log(`Left out: ${leftOut} sessions that do not say all their commands`);
+		console.table([...summary.weeks, { week: 'total', ...summary.total }]);
+		if (summary.total.tasks === 0) continue;
+		console.log(`Brain searched before the first edit: ${Math.round(summary.brainBeforeShare * 100)} % of the tasks`);
+		console.log(`Memory read before the first edit: ${Math.round(summary.memoryBeforeShare * 100)} % of the tasks`);
+	}
 }
 
 if (import.meta.main) main();

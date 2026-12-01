@@ -7,6 +7,8 @@ const HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode' };
 export const agentOf = (row) => row.agent ?? 'claude';
 
+// `unpriced`: the number of requests with no known price behind the figure.
+export const wasteText = (value, unpriced, money) => (!unpriced ? money(value) : value ? '≥ ' + money(value) : 'inconnu');
 // `name`: 'requests' or 'commands'. A figure that the session does not say whole is a minimum, or unknown when it is 0.
 export const known = (row, name, value, shown = String(value)) => (!row.unknown?.includes(name) ? shown : value ? '≥ ' + shown : 'inconnu');
 

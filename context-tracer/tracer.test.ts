@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { classify, commandClasses, configureKnowledge, summarize, traceSession, traceTasks, verifyCommands } from './tracer.ts';
+import { classify, commandClasses, configureKnowledge, summarize, traceSession, traceTasks, verifyCommands, traceAgents } from './tracer.ts';
 
 const CONFIG = {
 	brain: {
@@ -363,4 +363,38 @@ test('commandClasses: extra patterns from the config add to the defaults', () =>
 test('a script run with pnpm flags or a check:types script is a verify event', () => {
 	for (const command of ['pnpm --dir web test:unit a.test.ts', 'pnpm -r check:types', 'pnpm exec eslint .'])
 		assert.equal(classify('Bash', { command }), 'verify', command);
+});
+
+test('the qmd server has a name of its own per agent', () => {
+	for (const name of ['mcp__plugin_qmd_qmd__query', 'mcp__qmd__query', 'qmd_query']) assert.equal(classify(name, {}), 'brain', name);
+	for (const name of ['mcp__qmd__status', 'qmd_status', 'mcp__other_qmd__query', 'my_qmd_query']) assert.equal(classify(name, {}), undefined, name);
+});
+
+test('traceAgents gives one block per agent, and leaves out a session that hides commands', () => {
+	const edited = (): unknown[] => [
+		{ type: 'user', timestamp: '2026-02-10T10:00:00.000Z', message: { role: 'user', content: 'Go' } },
+		{ type: 'assistant', timestamp: '2026-02-10T10:00:01.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'e', name: 'Edit', input: { file_path: '/work/a.ts' } }] } }
+	];
+	const reader = (agent: 'claude' | 'codex', sessions: Record<string, () => any>) => ({ agent, list: () => Object.keys(sessions).map((id) => ({ id, project: '-work', path: id })), read: ({ id }: { id: string }) => sessions[id]() });
+	const { agents, problems } = traceAgents({
+		readers: [
+			reader('claude', { a: () => ({ rows: edited(), subagents: {} }) }),
+			reader('codex', {
+				'codex:b': () => ({ rows: edited(), subagents: {} }),
+				'codex:c': () => ({ rows: edited(), subagents: {}, unknown: ['commands'] }),
+				'codex:old': () => ({ rows: edited().map((row: any) => ({ ...row, timestamp: row.timestamp.replace('2026', '2025') })), subagents: {}, unknown: ['commands'] }),
+				'codex:d': () => {
+					throw new Error('codex 9: more than half of the rows are unknown');
+				}
+			})
+		],
+		days: 30,
+		projects: /./,
+		now: Date.parse('2026-03-01T00:00:00Z')
+	});
+	assert.deepEqual(agents.map(({ agent, sessions, leftOut }) => [agent, sessions.map(({ id, tasks }) => [id, tasks.length]), leftOut]), [
+		['claude', [['a', 1]], 0],
+		['codex', [['codex:b', 1]], 1]
+	]);
+	assert.deepEqual(problems, ['codex 9: more than half of the rows are unknown']);
 });

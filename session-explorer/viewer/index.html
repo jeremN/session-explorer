@@ -349,7 +349,7 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 </div>
 <script src="d3.min.js"></script>
 <script type="module">
-import { AGENT_NAMES, adapt, agentOf, costText, esc, known } from './adapt.mjs';
+import { AGENT_NAMES, adapt, agentOf, costText, esc, known, wasteText } from './adapt.mjs';
 import { pill, stat, wireSeg } from './ui.mjs';
 import { mountLaunch } from './launch.mjs';
 import { renderGlossary } from './glossary.mjs';
@@ -881,15 +881,15 @@ const SIGNALS=[
    prompt:f=>'Invalidation de cache dans une session Claude Code.\nLa requête suit la précédente de '+f.pauseSec+' s, mais écrit '+f.writeTokens+' tokens dans le cache. Contexte de la requête précédente : '+f.contextTokens+' tokens. Coût : '+money(f.cost)+', dont '+money(f.overWarm)+' de surcoût par rapport à un cache chaud.'},
   {key:'loop',title:'Boucles d\'erreurs',help:'Le même outil échoue avec le même message 3 fois ou plus, pour le même agent. Quand le message ne donne qu\'un code de sortie, la commande doit aussi être la même. Le coût est une borne basse : seules les requêtes qui ont lancé les échecs répétés sont comptées.',
    fix:'Hook PostToolUse : après 3 échecs identiques, injecter un message qui demande de changer d\'approche. Pour un refus de permission répété : une règle de permission.',advice:'Interrompre l\'agent au deuxième échec identique.',
-   rows:w=>w.loops,total:t=>t.loops.costAtLeast,unit:'au moins',count:t=>t.loops.count+' boucles, '+t.loops.sessions+' sessions, '+t.loops.errors+' erreurs',
+   rows:w=>w.loops,total:t=>t.loops.costAtLeast,unpriced:t=>t.loops.unpriced,agents:true,unit:'au moins',count:t=>t.loops.count+' boucles, '+t.loops.sessions+' sessions, '+t.loops.errors+' erreurs',
    head:['Date','Session','Outil · message','Fois','Au moins',''],grow:2,
-   cells:f=>[day(f.start),null,f.tool+' · '+f.msg,'×'+f.count,money(f.costAtLeast)],
+   cells:f=>[day(f.start),null,f.tool+' · '+f.msg,'×'+f.count,wasteText(f.costAtLeast,f.unpriced,money)],
    prompt:f=>'Boucle d\'erreurs dans une session Claude Code.\nL\'outil '+plain(f.tool)+' échoue '+f.count+' fois avec le même message (à lire dans le transcript). Le repère ci-dessous est le premier échec. Coût des requêtes qui ont relancé l\'échec : au moins '+money(f.costAtLeast)+'.'},
   {key:'subagent',title:'Sous-agents',help:'Coût brut de chaque lancement de sous-agent. Aucun verdict : un sous-agent cher peut être utile. Les 10 plus chers sont listés.',
    fix:'Coût brut, sans verdict.',advice:'',
-   rows:w=>w.subagents.slice(0,10),total:t=>t.subagents.cost,unit:'coût brut',count:t=>t.subagents.runs+' lancements',
+   rows:w=>w.subagents.slice(0,10),total:t=>t.subagents.cost,unpriced:t=>t.subagents.unpriced,agents:true,unit:'coût brut',count:t=>t.subagents.runs+' lancements',
    head:['Date','Session','Sous-agent','Requêtes','Coût',''],grow:2,
-   cells:f=>[day(f.start),null,f.name+(f.description?' · '+f.description:''),f.requests,money(f.cost)],
+   cells:f=>[day(f.start),null,f.name+(f.description?' · '+f.description:''),f.requests,wasteText(f.cost,f.unpriced,money)],
    prompt:f=>'Lancement d\'un sous-agent dans une session Claude Code.\nCe sous-agent a fait '+f.requests+' requêtes pour '+money(f.cost)+'. Le repère ci-dessous est son premier événement. La session parente est le fichier .jsonl du dossier au-dessus de subagents/.',
    ask:DATA_ONLY+'Lis le transcript du sous-agent, puis l\'usage de son résultat dans la session parente. Réponds sans a priori : 1. ce que le sous-agent a produit, 2. si la session parente s\'en est servie, 3. si le même résultat était atteignable pour moins cher, et comment. Un sous-agent cher peut être justifié : dis-le si c\'est le cas. Ne modifie aucun fichier.',
    askAll:DATA_ONLY+'Lis chaque transcript de sous-agent et l\'usage de son résultat dans la session parente. Réponds sans a priori : 1. lesquels étaient justifiés, 2. lesquels ne l\'étaient pas et pourquoi, 3. s\'il existe un point commun. Ne modifie aucun fichier.'}
@@ -905,28 +905,40 @@ async function copyPrompt(text,button){
 }
 const rowPrompt=(signal,f)=>signal.prompt(f)+'\nSession : '+plain(f.session)+'\nTranscript : '+transcript(f)+'\nRepère : la ligne dont le champ timestamp vaut '+stamp(f.t)+'.\nMême événement, déjà extrait : ~/.claude/scripts/session-explorer/out/sessions/'+plain(f.session)+'.json, events['+f.index+'].\n\n'+(signal.ask||ASK);
 const cardPrompt=(signal,rows,totals)=>'Signal « '+signal.title+' » sur '+WASTE.days+' jours de sessions Claude Code : '+signal.count(totals)+', '+money(signal.total(totals))+' '+signal.unit+' sur '+money(WASTE.totalCost)+' de coût total.\nDéfinition : '+signal.help+'\nDonnées : ~/.claude/scripts/session-explorer/out/waste.json (privé, ne pas le copier ailleurs).\nCas les plus chers :\n'+rows.slice(0,5).map(f=>'- '+transcript(f)+' timestamp '+stamp(f.t)).join('\n')+'\n\n'+(signal.askAll||ASK_ALL);
+// `data` and `totals` are the ones of one agent. Only Claude Code has a prompt to copy and an advice: they name its files and its hooks.
+function wasteCard(signal,data,totals,claude){
+  const rows=signal.rows(data),unpriced=signal.unpriced?.(totals),amount=wasteText(signal.total(totals),unpriced,money);
+  const section=document.createElement('section');section.className='panel';
+  section.innerHTML='<div class="wcard"><div><h3>'+signal.title+'<span class="help"><button type="button" aria-label="Aide : '+esc(signal.title)+'">?</button><span role="tooltip">'+esc(signal.help)+'</span></span></h3>'
+    +'<div class="fig">'+amount+'<small>'+(unpriced?'':signal.unit+' · ')+(unpriced||!claude?'':pct(signal.total(totals),data.totalCost)+' du coût total · ')+esc(signal.count(totals))+'</small></div></div>'
+    +(claude?'<dl><dt>Harness</dt><dd>'+esc(signal.fix)+'</dd>'+(signal.advice?'<dt>Usage</dt><dd>'+esc(signal.advice)+'</dd>':'')
+    +'<dt></dt><dd><button class="btn sm" type="button" data-card>Copier le prompt pour Claude</button></dd></dl>':'')+'</div>'
+    +'<div class="wtbl"><table><thead><tr>'+signal.head.map((h,k)=>'<th'+(k<2||k===signal.grow?' class="l"':'')+'>'+h+'</th>').join('')+'</tr></thead><tbody></tbody></table></div>';
+  section.querySelector('[data-card]')?.addEventListener('click',ev=>copyPrompt(cardPrompt(signal,rows,totals),ev.currentTarget));
+  const body=section.querySelector('tbody');
+  if(!rows.length)body.innerHTML='<tr><td class="l" colspan="'+signal.head.length+'">Aucun cas dans la fenêtre.</td></tr>';
+  rows.forEach(f=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=signal.cells(f).map((cell,k)=>k===1?'<td class="l grow clip">'+openLink(f)+'</td>':'<td'+(k===0?' class="l"':k===signal.grow?' class="l grow clip" title="'+esc(cell)+'"':'')+'>'+esc(cell)+'</td>').join('')+'<td>'+(claude?'<button class="btn sm" type="button">Copier le prompt</button>':'')+'</td>';
+    tr.querySelector('button')?.addEventListener('click',ev=>copyPrompt(rowPrompt(signal,f),ev.currentTarget));
+    body.appendChild(tr);
+  });
+  return section;
+}
+const sessionsLeft=(n,what,where)=>n?' '+n+(n>1?' sessions ne disent pas toutes leurs ':' session ne dit pas toutes ses ')+what+' : hors '+where+'.':'';
 function renderWaste(){
   const box=$('#wcards');box.innerHTML='';
-  const totals=INDEX.waste;
-  $('#wsum').textContent='Coût total sur '+WASTE.days+' jours : '+money(WASTE.totalCost)+'. Les montants ci-dessous ne s\'additionnent pas : un même coût peut relever de deux signaux.';
-  SIGNALS.forEach(signal=>{
-    const rows=signal.rows(WASTE);
-    const section=document.createElement('section');section.className='panel';
-    section.innerHTML='<div class="wcard"><div><h3>'+signal.title+'<span class="help"><button type="button" aria-label="Aide : '+esc(signal.title)+'">?</button><span role="tooltip">'+esc(signal.help)+'</span></span></h3>'
-      +'<div class="fig">'+money(signal.total(totals))+'<small>'+signal.unit+' · '+pct(signal.total(totals),WASTE.totalCost)+' du coût total · '+esc(signal.count(totals))+'</small></div></div>'
-      +'<dl><dt>Harness</dt><dd>'+esc(signal.fix)+'</dd>'+(signal.advice?'<dt>Usage</dt><dd>'+esc(signal.advice)+'</dd>':'')
-      +'<dt></dt><dd><button class="btn sm" type="button" data-card>Copier le prompt pour Claude</button></dd></dl></div>'
-      +'<div class="wtbl"><table><thead><tr>'+signal.head.map((h,k)=>'<th'+(k<2||k===signal.grow?' class="l"':'')+'>'+h+'</th>').join('')+'</tr></thead><tbody></tbody></table></div>';
-    section.querySelector('[data-card]').addEventListener('click',ev=>copyPrompt(cardPrompt(signal,rows,totals),ev.currentTarget));
-    const body=section.querySelector('tbody');
-    if(!rows.length)body.innerHTML='<tr><td class="l" colspan="'+signal.head.length+'">Aucun cas dans la fenêtre.</td></tr>';
-    rows.forEach(f=>{
-      const tr=document.createElement('tr');
-      tr.innerHTML=signal.cells(f).map((cell,k)=>k===1?'<td class="l grow clip">'+openLink(f)+'</td>':'<td'+(k===0?' class="l"':k===signal.grow?' class="l grow clip" title="'+esc(cell)+'"':'')+'>'+esc(cell)+'</td>').join('')+'<td><button class="btn sm" type="button">Copier le prompt</button></td>';
-      tr.querySelector('button').addEventListener('click',ev=>copyPrompt(rowPrompt(signal,f),ev.currentTarget));
-      body.appendChild(tr);
-    });
-    box.appendChild(section);
+  $('#wsum').textContent='Claude Code, coût total sur '+WASTE.days+' jours : '+money(WASTE.totalCost)+'. Les montants ci-dessous ne s\'additionnent pas : un même coût peut relever de deux signaux.';
+  SIGNALS.forEach(signal=>box.appendChild(wasteCard(signal,WASTE,INDEX.waste,true)));
+  Object.entries(WASTE.byAgent||{}).forEach(([agent,data])=>{
+    const totals=INDEX.wasteByAgent?.[agent];
+    if(!totals)return;
+    const head=document.createElement('div');
+    head.innerHTML='<h2 style="height:auto">'+esc(AGENT_NAMES[agent]||agent)+'</h2><p class="wsum"></p>';
+    head.querySelector('p').textContent='Coût total : '+wasteText(data.totalCost,data.unpricedRequests+(data.leftOut.requests||0),money)+'. Les reprises à froid et les invalidations suivent le cache de Claude Code : elles ne sont pas calculées ici.'
+      +sessionsLeft(data.leftOut.commands,'commandes','boucles')+sessionsLeft(data.leftOut.requests,'requêtes','coût des sous-agents');
+    box.appendChild(head);
+    SIGNALS.filter(signal=>signal.agents).forEach(signal=>box.appendChild(wasteCard(signal,data,totals,false)));
   });
 }
 /* ---------- evals view ---------- */

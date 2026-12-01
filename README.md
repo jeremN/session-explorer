@@ -25,7 +25,7 @@ node session-explorer/build.ts --days 30 --serve    # viewer on http://127.0.0.1
 The `--waste` table looks like this (illustrative numbers):
 
 ```
-Waste in the last 30 days, total cost 1000 dollars
+Waste of Claude Code in the last 30 days, total cost 1000 dollars
 signal                                                    count  dollars  share
 cold resume: cost over a warm cache (upper limit)           100   140.00   14 %
   of which after a user prompt (reach of a prompt hook)      90   125.00   13 %
@@ -43,9 +43,9 @@ Merge requests created: 40 in 15 sessions. These sessions cost 350 dollars (35 %
 |---|---|
 | `node session-explorer/build.ts` | Parse the sessions and write `session-explorer/out/` |
 | `... --agent codex` | Read the sessions of these agents only: `claude`, `codex`, `opencode`, or several with a comma |
-| `... --waste` | Also print the waste table (Claude Code only) |
+| `... --waste` | Also print the waste table, one per agent |
 | `... --serve [--port 4173]` | Also serve the viewer |
-| `node context-tracer/tracer.ts [--json]` | Print the knowledge-base verdicts per week |
+| `node context-tracer/tracer.ts [--agent codex] [--json]` | Print the knowledge-base verdicts per week, for each agent |
 | `node hook-heartbeat/heartbeat.ts [--json]` | Tell, for each configured hook, when it last fired and whether it looks dead |
 | `node eval-runner/run.ts <spec.json> [--dry-run]` | Run one task under several configurations (see [Eval runner](#eval-runner)) |
 | `node eval-runner/grade.ts <evalDir>` | Grade the diff of each run of an eval (see [Grade the diffs](#grade-the-diffs)) |
@@ -63,7 +63,7 @@ The viewer reads `~/.codex/sessions` (or `$CODEX_HOME/sessions`), and no other f
 - "≥" and "inconnu" mark a figure that the session does not say whole. Versions 0.144 to 0.149 hide many commands, and an old fork hides its requests.
 - A row type that the reader does not know gives a problem: the build prints it, and the date in the viewer says "Lecture incomplète".
 - A Codex command that exits with a code other than 0 counts as an error.
-- The waste table, the tracer, the heartbeat, `cache-warn` and `eval:mine` read Claude Code only.
+- The heartbeat, `cache-warn` and `eval:mine` read Claude Code only.
 
 ### opencode sessions
 
@@ -770,6 +770,14 @@ Under `eval-runner/out/<evalId>/`, which git ignores. `evalId` is the UTC date, 
 
 All thresholds are choices, not measured optima. They are constants at the top of `waste.ts`.
 
+Each agent has its own waste table, and no total joins two agents. For Codex and opencode:
+
+- There is no cold resume and no cache invalidation: these rules use the cache prices and lifetimes of Claude Code.
+- A request with no known price makes a cost "≥" or "unknown", never 0. Set `prices` in the config to price a model.
+- A session that hides commands is out of the loops, the retries and the task verdicts. A session that hides requests is out of the subagent cost. The table and the tracer say how many.
+- The error classes come from messages of Claude Code, so most loops of another agent are `exit_code` or `other`.
+- The viewer gives no prompt to copy and no advice: both name files and hooks of Claude Code.
+
 - **Cold resume.** A request rewrites more than half of a context larger than 20,000 tokens after a pause of 5 minutes or more. The cost shown is the extra cost over the same request with a warm cache, so it is an upper limit: after one hour the cache is gone whatever you do.
 - **Cache invalidation.** The same rewrite after a pause shorter than 5 minutes. Usually a model or settings change.
 - **Error loop.** The same failure 3 times or more: same agent, tool and message. Each loop gets a class: `exit_code`, `permission`, `blocked`, `stale_file`, `not_found`, `timeout` or `other`. The cost counts only the requests that launched the repeats, so it is a lower limit.
@@ -865,7 +873,7 @@ The hook prices the request with `session-explorer/price.ts`. Any failure ends w
 |---|---|
 | `out/index.json` | One row per session: cost, tokens, errors, `interrupts`, `refusals`, `denials`, `outages`, task verdicts with `tasks.verified` and `tasks.failed`, `mrs`, the `behavior` metrics. Totals of the waste signals. |
 | `out/sessions/<id>.json` | The event list of one session, for the viewer. |
-| `out/waste.json` | One row per finding. |
+| `out/waste.json` | One row per finding. `byAgent` holds the findings of the other agents. |
 
 > **Warning:** `out/` holds excerpts of your transcripts: prompts, commands, file paths and error messages. Do not commit or share it. The repository ignores it.
 
