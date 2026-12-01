@@ -126,5 +126,9 @@ test('failedTests gives nothing without a failing test, and bounds and cleans th
 test('failedTests stays fast on a long line', () => {
 	const started = Date.now();
 	failedTests(`${'test at '.repeat(40_000)}\n${'not ok '.repeat(40_000)}\n FAIL  ${'> '.repeat(100_000)}`);
-	assert.ok(Date.now() - started < 1000);
+	// A YAML block that never ends, and a block that holds only new failures.
+	failedTests('not ok 1 - a\n  ---\n'.repeat(60_000));
+	failedTests(`not ok 1 - a\n  ---\n${'  not ok 1 - a\n    ---\n'.repeat(60_000)}`);
+	failedTests(` FAIL  a.test.ts > t\n`.repeat(100_000));
+	assert.ok(Date.now() - started < 2000);
 });

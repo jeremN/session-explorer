@@ -49,8 +49,10 @@ function tapName(lines: string[], index: number): string | undefined {
 	const match = /^( *)not ok \d+ - (.+)$/.exec(lines[index]);
 	if (!match || / # (?:TODO|SKIP)\b/.test(match[2])) return undefined;
 	const [, indent, name] = match;
-	if (lines[index + 1] === `${indent}  ---`) {
-		for (let next = index + 2; next < lines.length && lines[next] !== `${indent}  ...`; next++) if (lines[next] === `${indent}  failureType: 'subtestsFailed'`) return undefined;
+	// The type of the failure is at the top of the YAML block. The bound keeps the search linear: the block may never end.
+	for (let next = index + 1; next < Math.min(lines.length, index + 30); next++) {
+		if (!lines[next].startsWith(`${indent}  `) || lines[next] === `${indent}  ...`) break;
+		if (lines[next] === `${indent}  failureType: 'subtestsFailed'`) return undefined;
 	}
 	return name.replace(/\\([#\\])/g, '$1');
 }
