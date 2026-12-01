@@ -42,7 +42,7 @@ Merge requests created: 40 in 15 sessions. These sessions cost 350 dollars (35 %
 | Command | What it does |
 |---|---|
 | `node session-explorer/build.ts` | Parse the sessions and write `session-explorer/out/` |
-| `... --agent codex` | Read the sessions of these agents only: `claude`, `codex`, or both with a comma |
+| `... --agent codex` | Read the sessions of these agents only: `claude`, `codex`, `opencode`, or several with a comma |
 | `... --waste` | Also print the waste table (Claude Code only) |
 | `... --serve [--port 4173]` | Also serve the viewer |
 | `node context-tracer/tracer.ts [--json]` | Print the knowledge-base verdicts per week |
@@ -53,7 +53,7 @@ Merge requests created: 40 in 15 sessions. These sessions cost 350 dollars (35 %
 | `node eval-runner/edits.ts <spec.json>` | Print the diff that the `edits` of each configuration give, with no agent (see [Edit an instruction file by pattern](#edit-an-instruction-file-by-pattern)) |
 | `node --test` | Run the test suite |
 
-All three scripts take `--days N` (default 30, 14 for the heartbeat) and `--projects <regex>`. The regex filters the folder names under `~/.claude/projects`. For Codex, the regex filters the working directory written the same way. For example, `--projects 'my-app'` keeps the sessions of every working directory whose path contains `my-app`, worktrees included.
+All three scripts take `--days N` (default 30, 14 for the heartbeat) and `--projects <regex>`. The regex filters the folder names under `~/.claude/projects`. For Codex and opencode, the regex filters the working directory written the same way. For example, `--projects 'my-app'` keeps the sessions of every working directory whose path contains `my-app`, worktrees included.
 
 ### Codex sessions
 
@@ -64,6 +64,14 @@ The viewer reads `~/.codex/sessions` (or `$CODEX_HOME/sessions`), and no other f
 - A row type that the reader does not know gives a problem: the build prints it, and the date in the viewer says "Lecture incomplète".
 - A Codex command that exits with a code other than 0 counts as an error.
 - The waste table, the tracer, the heartbeat, `cache-warn` and `eval:mine` read Claude Code only.
+
+### opencode sessions
+
+The viewer reads `~/.local/share/opencode/opencode.db` (or `$XDG_DATA_HOME/opencode/opencode.db`), read-only. SQLite still updates its index file `opencode.db-shm` at each read. The same file holds the logins of opencode: the reader selects named columns of the tables `session`, `message`, `part`, `session_v2` and `session_message`, and no other table. It was checked on opencode 1.18 to 2.3.
+
+- The cost is the one that opencode gives for each request. opencode 2 gives 0 for billed tokens: that cost is unknown, unless `prices` names the model.
+- The total of a session of opencode 2 can be a little under the total of opencode: 0.01 % of the tokens over 21 sessions on one machine. The cause is not known.
+- A forked session is not shown: nothing tells its work from the copy that it starts with. The build reports it.
 
 ## Configuration
 
@@ -80,7 +88,7 @@ The configuration file is optional. The tool reads `$SESSION_EXPLORER_CONFIG`, o
   },
   "memory": { "collections": ["agent-memory"] },
   "commands": { "test": ["^make check\\b"] },
-  "agents": ["claude", "codex"],
+  "agents": ["claude", "codex", "opencode"],
   "prices": { "some-model": { "input": 2, "output": 10, "cacheRead": 0.1 } },
   "suites": ["~/evals/my-app"],
   "vars": { "REPO": "~/code/my-app", "PNPM_STORE": "~/code/my-app/.pnpm-store" }

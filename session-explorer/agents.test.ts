@@ -35,7 +35,7 @@ test('a Codex row says its agent, its origin and what it does not say; it change
 	const alone = build([claude], 'alone');
 	const both = build([claude, codex], 'both', ratesOf({ 'gpt-a': { input: 2, output: 10, cacheRead: 0.5 } }));
 	const row = both.index.sessions.find((found: { id: string }) => found.id === 'codex:b');
-	assert.deepEqual([row.agent, row.origin, row.unknown, row.cost, row.mrs], ['codex', 'Claude Code', ['commands'], 3, ['acme/app#7']]);
+	assert.deepEqual([row.agent, row.apiPrice, row.origin, row.unknown, row.cost, row.mrs], ['codex', true, 'Claude Code', ['commands'], 3, ['acme/app#7']]);
 	assert.deepEqual(both.index.sessions.find((found: { id: string }) => found.id === 'a'), alone.index.sessions[0]);
 	assert.deepEqual([both.index.waste, both.totalCost], [alone.index.waste, alone.totalCost]);
 	assert.deepEqual([both.index.problems, alone.index.problems], [['codex 9: odd'], undefined]);
@@ -51,10 +51,17 @@ test('a session that cannot be read is a problem with a count, and the others st
 	assert.equal(index.sessions.length, 1);
 });
 
+test('a session that says nothing of its work is a problem with a count, not a silence', () => {
+	const fork = () => ({ rows: [], subagents: {}, unknown: ['requests' as const] });
+	const empty = () => ({ rows: [], subagents: {} });
+	const { index } = build([reader('codex', { x: fork, y: fork, z: empty })], 'silent');
+	assert.deepEqual(index.problems, ['codex: a fork cannot be told from its copy, so it is not shown (2 files)']);
+});
+
 test('agents: a list or a comma list, and an unknown name is refused', () => {
 	assert.deepEqual(agentsOf('codex, claude', '--agent'), ['claude', 'codex']);
 	assert.deepEqual(agentsOf(['codex'], 'agents'), ['codex']);
-	assert.throws(() => agentsOf('gemini', '--agent'), /--agent: unknown agent gemini\. Known: claude, codex/);
+	assert.throws(() => agentsOf('gemini', '--agent'), /--agent: unknown agent gemini\. Known: claude, codex, opencode/);
 	assert.throws(() => agentsOf([], 'agents'), /a list of agents/);
 });
 
@@ -81,8 +88,9 @@ test('the viewer: a minimum, an unknown, and the cost of another agent', () => {
 	const base = { cost: 3, unpricedRequests: 0, llmRequests: 2 };
 	assert.equal(costText(base, money), '3 $');
 	assert.equal(costText({ ...base, unpricedRequests: 2 }, money), 'n/a');
-	assert.equal(costText({ ...base, agent: 'codex' }, money), '3 $ au tarif API');
-	assert.equal(costText({ ...base, agent: 'codex', unknown: ['requests'] }, money), '≥ 3 $ au tarif API');
+	assert.equal(costText({ ...base, agent: 'codex', apiPrice: true }, money), '3 $ au tarif API');
+	assert.equal(costText({ ...base, agent: 'opencode' }, money), '3 $');
+	assert.equal(costText({ ...base, agent: 'codex', apiPrice: true, unknown: ['requests'] }, money), '≥ 3 $ au tarif API');
 	assert.equal(costText({ ...base, agent: 'codex', cost: 0, unpricedRequests: 2 }, money), 'inconnu');
 	assert.equal(costText({ agent: 'codex', cost: 0, unpricedRequests: 0, llmRequests: 0, unknown: ['requests'] }, money), 'inconnu');
 	assert.deepEqual([known({}, 'commands', 0), known({ unknown: ['commands'] }, 'commands', 0), known({ unknown: ['commands'] }, 'commands', 2)], ['0', 'inconnu', '≥ 2']);
