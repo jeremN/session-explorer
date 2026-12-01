@@ -23,7 +23,7 @@
 - `viewer/verdict.mjs`: `verdictOf(name, cell)` gives one sentence.
   - net: the interval excludes 0 and p < 0.05. tendance: p < 0.20. Else no measurable difference. A difference of 0 is no difference.
   - Order: net, then trends, then one clause for the measures with no difference, then the sample.
-  - Sample: with an observed pass-rate difference that is not net, the runs that `pass.power` gives (or more than 200). Else the smallest visible drop or gain, from the arcsine approximation (alpha 0.05, power 80 %). No figure when no effect is visible with so few runs.
+  - Sample: with an observed pass-rate difference that is not net, the runs that `pass.power` gives (or more than 200). Else the smallest difference that a Fisher test shows (alpha 0.05, power 80 %), computed exactly by the report (`pass.visible`). No figure when the report has none. A first version used the arcsine approximation in the page: it said 20 points for 18 runs against 18, where Fisher needs 39 runs.
 - `viewer/glossary.mjs`: the terms; `viewer/ui.mjs`: `help(key)`, a "?" button that opens a native popover. The page holds one popover per term.
 - `viewer/evals.mjs`: the "Verdict" and "Ce qui est évalué" panels, the failing tests of each run and of each campaign cell.
 - `index.html`: the campaign page reads the saved `eval.json` of each spec, not the live spec. The log of a run loads when it is opened.
@@ -32,7 +32,7 @@
 ## Differences from the design
 
 - The "?" are on one line above each table, not in each cell: a cell holds five terms.
-- `pass.power` is a number of runs, so the sample clause uses it as such. The "20 points" figure of the design comes from a function of the two sample sizes.
+- `pass.power` is a number of runs, so the sample clause uses it as such. The "20 points" figure of the design comes from `visibleDiff`.
 
 ## Review focus
 

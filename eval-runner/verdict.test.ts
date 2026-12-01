@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { smallestEffect, verdictOf } from '../session-explorer/viewer/verdict.mjs';
+import { verdictOf } from '../session-explorer/viewer/verdict.mjs';
 
 const pass = (config: [number, number], reference: [number, number], diff: number, p: number, ci: [number, number], power?: number) => ({ config: { passed: config[0], n: config[1] }, reference: { passed: reference[0], n: reference[1] }, diff, p, ci, ...(power === undefined ? {} : { power }) });
 const metric = (diff: number, p: number, ci: [number, number]) => ({ config: 1, reference: 1, n: { config: 25, reference: 25 }, diff, p, ci });
@@ -55,18 +55,13 @@ test('the sample clause: the runs for the observed difference, else the smallest
 	assert.equal(last({ pass: pass([24, 25], [12, 25], 0.48, 0.001, [0.2, 0.7]) }), '25 runs contre 25.');
 	assert.equal(last({ pass: pass([22, 25], [20, 25], 0.08, 0.7, [-0.1, 0.3], 190) }), '25 runs contre 25 : pour confirmer l’écart de réussite (+8 points), il faudrait environ 190 runs par config.');
 	assert.equal(last({ pass: pass([21, 25], [20, 25], 0.04, 1, [-0.1, 0.3]) }), '25 runs contre 25 : pour confirmer l’écart de réussite (+4 points), il faudrait plus de 200 runs par config.');
-	assert.match(last({})!, /^25 runs contre 25 : un écart de réussite de moins de \d+ points ne se verrait pas\.$/);
+	const visible = (stat: typeof flat) => ({ pass: { ...stat, visible: 0.36 } });
+	const seen = '25 runs contre 25 : un écart de réussite de moins de 36 points a peu de chances de se voir.';
+	assert.equal(last(visible(flat)), seen);
 	// The sample already has the runs that power asks for: the figure would contradict itself.
-	assert.match(last({ pass: pass([22, 25], [20, 25], 0.08, 0.1, [-0.1, 0.3], 20) })!, /moins de \d+ points/);
+	assert.equal(last(visible(pass([22, 25], [20, 25], 0.08, 0.1, [-0.1, 0.3], 20))), seen);
 	// The two rates are equal and the stratified difference is not: power has no figure for it.
-	assert.match(last({ pass: pass([20, 25], [20, 25], 0.05, 1, [-0.1, 0.3]) })!, /moins de \d+ points/);
-	assert.equal(last({ pass: pass([1, 1], [1, 1], 0, 1, [0, 0]) }), '1 run contre 1 : trop peu de runs pour voir un écart de réussite.');
-});
-
-test('smallestEffect: smaller with more runs, and only in a direction that exists', () => {
-	assert.ok(smallestEffect(0.5, 25, 25)! > smallestEffect(0.5, 100, 100)!);
-	// From 100 %, the pass rate can only drop.
-	assert.ok(Math.abs(smallestEffect(1, 10, 10)! - 0.344) < 0.01);
-	assert.ok(Math.abs(smallestEffect(1, 10, 10)! - smallestEffect(0, 10, 10)!) < 1e-9);
-	assert.equal(smallestEffect(1, 1, 1), undefined);
+	assert.equal(last(visible(pass([20, 25], [20, 25], 0.05, 1, [-0.1, 0.3]))), seen);
+	// A report saved before the figure.
+	assert.equal(last({}), '25 runs contre 25.');
 });

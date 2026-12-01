@@ -40,28 +40,17 @@ function levelOf({ diff, p, ci: [low, high] }) {
 
 const join = (items, word) => (items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' ' + word + ' ' + items.at(-1));
 
-/** The smallest change of a pass rate that the two samples show 4 times out of 5 (alpha 0.05), by the arcsine
- * approximation. Undefined when even 0 % against 100 % would not show. */
-export function smallestEffect(rate, n1, n2) {
-	const half = ((1.96 + 0.8416) * Math.sqrt(1 / n1 + 1 / n2)) / 2;
-	const at = Math.asin(Math.sqrt(rate));
-	const drop = at - half >= 0 ? rate - Math.sin(at - half) ** 2 : Infinity;
-	const gain = at + half <= Math.PI / 2 ? Math.sin(at + half) ** 2 - rate : Infinity;
-	const least = Math.min(drop, gain);
-	return Number.isFinite(least) ? least : undefined;
-}
-
 function sampleClause({ pass }) {
 	const { config, reference } = pass;
 	const size = runsOf(config.n) + ' contre ' + reference.n;
 	if (levelOf(pass) === 'net') return size + '.';
 	const rates = [config.passed / config.n, reference.passed / reference.n];
-	// `power`: the runs per config that would confirm the two rates. With other rates than these, it has no figure over 200.
+	// `power`: the runs per config that would confirm the two rates. Absent when it is over 200.
 	if (Math.abs(pass.diff) >= EPSILON && rates[0] !== rates[1] && (pass.power === undefined || pass.power > Math.min(config.n, reference.n))) {
 		return size + ' : pour confirmer l’écart de réussite (' + points(pass.diff) + '), il faudrait ' + (pass.power === undefined ? 'plus de 200' : 'environ ' + pass.power) + ' runs par config.';
 	}
-	const least = smallestEffect(rates[1], config.n, reference.n);
-	return size + ' : ' + (least === undefined ? 'trop peu de runs pour voir un écart de réussite.' : 'un écart de réussite de moins de ' + Math.round(least * 100) + ' points ne se verrait pas.');
+	// A report saved before the field has no figure, like one with too few runs.
+	return size + (pass.visible === undefined ? '.' : ' : un écart de réussite de moins de ' + Math.round(pass.visible * 100) + ' points a peu de chances de se voir.');
 }
 
 /** `level`: 'net' when a measure is net, 'trend' when the best is a trend, else 'none'. */

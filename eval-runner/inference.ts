@@ -148,3 +148,30 @@ export function powerRuns(p1: number, p2: number, { alpha = 0.05, power = 0.8, s
 	}
 	return undefined;
 }
+
+// The smallest difference of rates, in whole points, that a Fisher test at the level alpha (default 0.05) shows with the
+// wanted power (default 80 %), from the rate p of a sample of n2 runs to the rate of a sample of n1 runs. Exact: it adds
+// the two binomials. The smaller of a rise and a drop. Undefined when none shows, or with samples too large to list.
+export function visibleDiff(p: number, n1: number, n2: number, { alpha = 0.05, power = 0.8 }: { alpha?: number; power?: number } = {}): number | undefined {
+	if (n1 * n2 > 40_000) return undefined;
+	const binomial = (n: number, rate: number) => {
+		let choose = 1;
+		return Array.from({ length: n + 1 }, (_, k) => {
+			if (k > 0) choose = (choose * (n - k + 1)) / k;
+			return choose * rate ** k * (1 - rate) ** (n - k);
+		});
+	};
+	const shown = Array.from({ length: n1 + 1 }, (_, x) => Array.from({ length: n2 + 1 }, (_, y) => fisherExact(x, n1 - x, y, n2 - y) < alpha));
+	const base = binomial(n2, p);
+	const powerAt = (rate: number) => {
+		const chances = binomial(n1, rate);
+		let sum = 0;
+		for (let x = 0; x <= n1; x++) for (let y = 0; y <= n2; y++) if (shown[x][y]) sum += chances[x] * base[y];
+		return sum;
+	};
+	for (let step = 1; step <= 100; step++) {
+		const diff = step / 100;
+		for (const rate of [p - diff, p + diff]) if (rate > -1e-9 && rate < 1 + 1e-9 && powerAt(Math.min(1, Math.max(0, rate))) >= power) return diff;
+	}
+	return undefined;
+}

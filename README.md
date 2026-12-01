@@ -662,7 +662,7 @@ Details:
 The page of a campaign opens with one sentence per config, against the reference, over all the tasks.
 
 - **net**: the 95 % interval excludes 0 and p is below 0.05. **tendance**: p is below 0.20. Else the page says that no difference is measurable. This does not prove that the configs are equal.
-- The last part of the sentence gives the sample. It names the runs per config that would confirm the observed pass-rate difference (80 % power). Without a difference, it names the smallest pass-rate difference that the sample can show (arcsine approximation).
+- The last part of the sentence gives the sample. It names the runs per config that would confirm the observed pass-rate difference (80 % power). Without a difference, it names the smallest pass-rate difference that a Fisher test shows 4 times out of 5 with this sample.
 - A run whose check failed for an infra reason counts as a failure in the report. The sentence says how many there are: run `recheck.ts` on them.
 - "Ce qui est évalué" shows the tasks, the checks, the configs and the graders, from the saved evals. Set `task.summary` and the `description` fields in the specs.
 - A failed run shows its failing tests (evals of a runner that saves `acceptance.failed`) and the end of its log.
