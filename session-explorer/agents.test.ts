@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+
+import type { Reader } from '../readers/reader.ts';
+import { agentsOf, buildSessions, ratesOf } from './build.ts';
+import { AGENT_NAMES, adapt, costText, known } from './viewer/adapt.mjs';
+
+const temp = mkdtempSync(join(tmpdir(), 'agents-'));
+after(() => rmSync(temp, { recursive: true, force: true }));
+const t = (second: number) => `2026-02-10T10:00:${String(second).padStart(2, '0')}.000Z`;
+const prompt = { type: 'user', timestamp: t(0), message: { role: 'user', content: 'Go' } };
+const request = { type: 'assistant', timestamp: t(1), message: { id: 'm', role: 'assistant', model: 'gpt-a', usage: { input_tokens: 1_000_000, cache_read_input_tokens: 1_000_000, output_tokens: 0 }, content: [] } };
+const create = (second: number) => [
+	{ type: 'assistant', timestamp: t(second), message: { role: 'assistant', content: [{ type: 'tool_use', id: `c${second}`, name: 'Bash', input: { command: 'gh pr create' } }] } },
+	{ type: 'user', timestamp: t(second + 1), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `c${second}`, content: 'https://github.com/acme/app/pull/7' }] } }
+];
+const reader = (agent: Reader['agent'], sessions: Record<string, () => ReturnType<Reader['read']>>): Reader => ({
+	agent,
+	list: () => Object.keys(sessions).map((id) => ({ id, project: '-work', path: id, ...(agent === 'codex' ? { origin: 'Claude Code' } : {}) })),
+	read: ({ id }) => sessions[id]()
+});
+const build = (readers: Reader[], name: string, rates?: Parameters<typeof buildSessions>[0]['rates']) => {
+	const outDir = join(temp, name);
+	const result = buildSessions({ readers, outDir, days: 30, projects: /./, now: Date.parse('2026-03-01T00:00:00Z'), ...(rates ? { rates } : {}) });
+	return { ...result, index: JSON.parse(readFileSync(join(outDir, 'index.json'), 'utf8')), outDir };
+};
+
+test('a Codex row says its agent, its origin and what it does not say; it changes no figure of Claude Code', () => {
+	const claude = reader('claude', { a: () => ({ rows: [prompt, ...create(4)], subagents: {} }) });
+	const codex = reader('codex', { 'codex:b': () => ({ rows: [prompt, request, ...create(2)], subagents: {}, unknown: ['commands'], problems: ['codex 9: odd'] }) });
+	const alone = build([claude], 'alone');
+	const both = build([claude, codex], 'both', ratesOf({ 'gpt-a': { input: 2, output: 10, cacheRead: 0.5 } }));
+	const row = both.index.sessions.find((found: { id: string }) => found.id === 'codex:b');
+	assert.deepEqual([row.agent, row.origin, row.unknown, row.cost, row.mrs], ['codex', 'Claude Code', ['commands'], 3, ['acme/app#7']]);
+	assert.deepEqual(both.index.sessions.find((found: { id: string }) => found.id === 'a'), alone.index.sessions[0]);
+	assert.deepEqual([both.index.waste, both.totalCost], [alone.index.waste, alone.totalCost]);
+	assert.deepEqual([both.index.problems, alone.index.problems], [['codex 9: odd'], undefined]);
+	assert.ok(existsSync(join(both.outDir, 'sessions', 'codex:b.json')));
+});
+
+test('a session that cannot be read is a problem with a count, and the others stay', () => {
+	const fails = () => {
+		throw new Error('codex 9: more than half of the rows are unknown');
+	};
+	const { index } = build([reader('codex', { x: fails, y: fails, z: () => ({ rows: [prompt], subagents: {} }) })], 'fails');
+	assert.deepEqual(index.problems, ['codex 9: more than half of the rows are unknown (2 files)']);
+	assert.equal(index.sessions.length, 1);
+});
+
+test('agents: a list or a comma list, and an unknown name is refused', () => {
+	assert.deepEqual(agentsOf('codex, claude', '--agent'), ['claude', 'codex']);
+	assert.deepEqual(agentsOf(['codex'], 'agents'), ['codex']);
+	assert.throws(() => agentsOf('gemini', '--agent'), /--agent: unknown agent gemini\. Known: claude, codex/);
+	assert.throws(() => agentsOf([], 'agents'), /a list of agents/);
+});
+
+test('prices: a bad price is refused with its field', () => {
+	assert.deepEqual(ratesOf({ 'gpt-a': { input: 1, output: 2 } })['gpt-a'], { input: 1, output: 2 });
+	assert.throws(() => ratesOf({ 'gpt-a': { input: '1', output: 2 } }), /prices\.gpt-a\.input: a number, in dollars/);
+	assert.throws(() => ratesOf({ 'gpt-a': { input: 1, output: 2, cacheRead: 3 } }), /cacheRead: a number from 0 to 1/);
+});
+
+test('a flag that does not exist stops the build, and --help starts none', () => {
+	const run = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, 'build.ts'), ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: temp } });
+	const bad = run('--hlep');
+	assert.equal(bad.status, 2);
+	assert.match(bad.stderr, /--hlep[\s\S]*Usage/);
+	assert.equal(run('--days', 'x').status, 2);
+	assert.equal(run('--agent', 'nope').status, 2);
+	const help = run('--help');
+	assert.deepEqual([help.status, /^Usage/.test(help.stdout)], [0, true]);
+	assert.doesNotMatch(help.stdout, /sessions written/);
+});
+
+test('the viewer: a minimum, an unknown, and the cost of another agent', () => {
+	const money = (value: number) => `${value} $`;
+	const base = { cost: 3, unpricedRequests: 0, llmRequests: 2 };
+	assert.equal(costText(base, money), '3 $');
+	assert.equal(costText({ ...base, unpricedRequests: 2 }, money), 'n/a');
+	assert.equal(costText({ ...base, agent: 'codex' }, money), '3 $ au tarif API');
+	assert.equal(costText({ ...base, agent: 'codex', unknown: ['requests'] }, money), '≥ 3 $ au tarif API');
+	assert.equal(costText({ ...base, agent: 'codex', cost: 0, unpricedRequests: 2 }, money), 'inconnu');
+	assert.equal(costText({ agent: 'codex', cost: 0, unpricedRequests: 0, llmRequests: 0, unknown: ['requests'] }, money), 'inconnu');
+	assert.deepEqual([known({}, 'commands', 0), known({ unknown: ['commands'] }, 'commands', 0), known({ unknown: ['commands'] }, 'commands', 2)], ['0', 'inconnu', '≥ 2']);
+	const S = adapt({ ...base, agent: 'codex', origin: 'Claude Code', project: '-work', start: t(0), branch: 'main' }, { title: 'x', agents: [], events: [{ t: t(0), ta: 0, kind: 'prompt', agent: 0, msg: 'x' }], tasks: [] });
+	assert.deepEqual(S.cfg.tags, [AGENT_NAMES.codex, 'lancée par Claude Code', 'main']);
+});

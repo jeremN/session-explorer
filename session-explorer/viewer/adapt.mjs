@@ -4,6 +4,20 @@ const IDLE_GAP_SECONDS = 300;
 const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash'];
 const HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 
+export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex' };
+export const agentOf = (row) => row.agent ?? 'claude';
+
+// `name`: 'requests' or 'commands'. A figure that the session does not say whole is a minimum, or unknown when it is 0.
+export const known = (row, name, value, shown = String(value)) => (!row.unknown?.includes(name) ? shown : value ? '≥ ' + shown : 'inconnu');
+
+// The cost of a session. `money` writes dollars. A computed cost of another agent is not what its subscription bills.
+export function costText(row, money, { cost = row.cost, unpriced = row.unpricedRequests, requests = row.llmRequests } = {}) {
+	const none = requests > 0 && unpriced === requests;
+	if (!row.agent) return none ? 'n/a' : money(cost) + (unpriced ? ' + ' + unpriced + ' n/a' : '');
+	if (none || requests === 0) return row.unknown?.includes('requests') || none ? 'inconnu' : money(cost);
+	return known(row, 'requests', cost, money(cost)) + (unpriced ? ' + ' + unpriced + ' inconnu' : '') + ' au tarif API';
+}
+
 export const esc = (value) => String(value).replace(/[&<>"]/g, (character) => HTML[character]);
 
 // Greedy first fit over spans sorted by start. Returns the lane of each span.
@@ -105,7 +119,8 @@ export function adapt(row, data) {
 	const dur = last.t || 1;
 	const worktree = row.project.includes('--') ? row.project.split('--').pop() : undefined;
 	return {
-		cfg: { title: data.title, date: row.start, durMin: dur / 60, tags: [row.branch, worktree].filter(Boolean) },
+		cfg: { title: data.title, date: row.start, durMin: dur / 60, tags: [row.agent && AGENT_NAMES[row.agent], row.origin && 'lancée par ' + row.origin, row.branch, worktree].filter(Boolean) },
+		row,
 		ev,
 		llms,
 		subs,

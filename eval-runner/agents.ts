@@ -5,6 +5,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync } from 'nod
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { unwrapShell } from '../readers/codex.ts';
 import { costOf, modelKey } from '../session-explorer/price.ts';
 import type { Rate } from '../session-explorer/price.ts';
 import { AGENT_ENV, buildCommand } from './command.ts';
@@ -77,13 +78,6 @@ const jsonLines = (stdout: string): Line[] =>
 			return [];
 		}
 	});
-
-// Codex runs each command as `/bin/zsh -lc '<command>'`. The tracer classifies the command inside.
-export function unwrapShell(command: string) {
-	const match = /^\S*\b(?:ba|z)?sh -lc (['"])([\s\S]*)\1$/.exec(command);
-	if (!match) return command;
-	return match[1] === "'" ? match[2].replace(/'\\''/g, "'") : match[2].replace(/\\(["\\$`])/g, '$1');
-}
 
 // One call becomes an assistant row with the tool_use block and a user row with its tool_result.
 function call(rows: unknown[], at: () => string, id: string, name: string, input: Record<string, unknown>, failed: boolean, output: string) {

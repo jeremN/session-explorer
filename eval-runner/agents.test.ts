@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
-import { codexHome, codexInvocation, codexOutcome, opencodeInvocation, opencodeMajor, opencodeOutcome, unwrapShell } from './agents.ts';
+import { codexHome, codexInvocation, codexOutcome, opencodeInvocation, opencodeMajor, opencodeOutcome } from './agents.ts';
+import { unwrapShell } from '../readers/codex.ts';
 import { scoreRun } from './score.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'eval-agents-'));
