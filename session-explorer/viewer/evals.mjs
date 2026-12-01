@@ -385,8 +385,12 @@ const LEVEL = { net: ['net', 'info'], trend: ['tendance', 'warning'], none: ['pa
 function renderVerdicts(report, evals) {
 	const items = report.configs.map((config) => {
 		const { level, text } = verdictOf(config.name, config.pooled);
-		const infra = Object.values(evals).flatMap((ev) => ev?.runs ?? []).filter((run) => (run.config === config.name || run.config === report.reference) && run.acceptance?.infra).length;
-		const warning = infra === 0 ? '' : ' ' + (infra > 1 ? infra + ' pannes d’infra comptent comme des échecs' : '1 panne d’infra compte comme un échec') + ' : à revérifier.';
+		const out = config.pooled.pass.infra;
+		// A report saved before the field counts them as failures.
+		const infra = out ? out.config + out.reference : Object.values(evals).flatMap((ev) => ev?.runs ?? []).filter((run) => (run.config === config.name || run.config === report.reference) && run.acceptance?.infra).length;
+		const many = infra > 1;
+		const panne = infra + (many ? ' pannes d’infra ' : ' panne d’infra ');
+		const warning = infra === 0 ? '' : ' ' + panne + (out ? (many ? 'écartées' : 'écartée') + ' du calcul de la réussite.' : (many ? 'comptent comme des échecs' : 'compte comme un échec') + ' : à revérifier.');
 		return '<li>' + pill(...LEVEL[level]) + ' <span>' + esc(text + warning) + '</span></li>';
 	});
 	return '<section class="panel"><h3>Verdict</h3><p class="note">Face à la référence ' + esc(report.reference) + help('reference') + ', toutes tâches réunies. Net ou tendance' + help('verdict') + '</p><ul class="ev-verdicts">' + items.join('') + '</ul></section>';
@@ -404,7 +408,7 @@ export function renderCampaign(campaign, evals = {}) {
 	const report = campaign.report;
 	const specs = campaign.specs ?? [];
 	const evaluated = renderEvaluated(specs.map((spec) => ({ ev: evals[spec.name], base: 'campaigns/' + campaign.id + '/' + spec.name })), campaign.configs);
-	if (!report?.configs?.length) return intro + evaluated + '<section class="panel"><p class="wsum">Pas de rapport : aucun run terminé pour comparer.</p></section>';
+	if (!report?.configs?.length) return intro + evaluated + '<section class="panel"><p class="wsum">Pas de rapport : aucun run jugé pour comparer.</p></section>';
 	const head =
 		'<tr><th scope="col">Config</th>' +
 		specs.map((spec) => '<th scope="col"><a href="#evals/campaigns/' + esc(encodeURIComponent(campaign.id)) + '/' + esc(encodeURIComponent(spec.name)) + '">' + esc(spec.name) + '</a></th>').join('') +
