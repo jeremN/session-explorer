@@ -1,4 +1,4 @@
-// Session Explorer build: writes one index and one event file per session of Claude Code and Codex.
+// Session Explorer build: writes one index and one event file per session of Claude Code, Codex and opencode.
 // Usage: node build.ts [--days 30] [--projects <regex>] [--agent <names>] [--waste] [--serve] [--port 4173]
 import { randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,6 +12,7 @@ import { loadConfig, traceTasks } from '../context-tracer/tracer.ts';
 import type { TaskSpan } from '../context-tracer/tracer.ts';
 import { claudeReader } from '../readers/claude.ts';
 import { codexReader } from '../readers/codex.ts';
+import { opencodeReader } from '../readers/opencode.ts';
 import { AGENTS } from '../readers/reader.ts';
 import type { AgentName, Reader, Unknown } from '../readers/reader.ts';
 import { allowedHost, handleApi, withToken } from './api.ts';
@@ -41,7 +42,7 @@ const MIME: Record<string, string> = {
 };
 
 export function priceEvents(events: SessionEvent[], rates: Record<string, Rate> = RATES): SessionEvent[] {
-	return events.map((event) => (event.kind === 'llm' && event.tok ? { ...event, cost: costOf(event.model ?? '', event.tok, rates) } : event));
+	return events.map((event) => (event.kind === 'llm' && event.tok && event.cost === undefined ? { ...event, cost: costOf(event.model ?? '', event.tok, rates) } : event));
 }
 
 // `behavior`: the counts of behavior.ts. The parsed events hold no full command, so the caller computes them from the rows.
@@ -162,8 +163,8 @@ const dollars = (value: number) => Math.round(value * 100) / 100;
 
 // Who reads the sessions, which ones count, and the time that the window and the output start from.
 export type BuildOptions = { readers: Reader[]; outDir: string; days: number; projects: RegExp; now: number; rates?: Record<string, Rate> };
-// A row of another agent than Claude Code also says which agent, which program started it, and what it does not say.
-type IndexRow = ReturnType<typeof summarizeSession> & { agent?: AgentName; origin?: string; unknown?: Unknown[] };
+// A row of another agent than Claude Code also says which agent, which program started it, what it does not say, and whether a cost was computed (`apiPrice`).
+type IndexRow = ReturnType<typeof summarizeSession> & { agent?: AgentName; apiPrice?: boolean; origin?: string; unknown?: Unknown[] };
 
 // Writes index.json, waste.json and one file per session. `outDir` is deleted first.
 export function buildSessions({ readers, outDir, days, projects, now, rates = RATES }: BuildOptions) {
@@ -197,10 +198,12 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 			for (const message of session.problems ?? []) onProblem(message);
 			const parsed = parseSession(entries, subagents);
 			if (!parsed || parsed.start < cutoff) continue;
+			const reported = new Set(parsed.events.flatMap((event, index) => (event.cost === undefined ? [] : [index])));
 			parsed.events = priceEvents(parsed.events, rates);
+			const apiPrice = parsed.events.some((event, index) => event.kind === 'llm' && typeof event.cost === 'number' && !reported.has(index));
 			for (const event of parsed.events) if (event.kind === 'llm' && event.cost === null) unpriced.add(modelKey(event.model ?? ''));
 			const { tasks } = traceTasks(entries);
-			const other = claude ? {} : { agent: reader.agent, ...(ref.origin ? { origin: ref.origin } : {}), ...(unknown.length ? { unknown } : {}) };
+			const other = claude ? {} : { agent: reader.agent, ...(apiPrice ? { apiPrice } : {}), ...(ref.origin ? { origin: ref.origin } : {}), ...(unknown.length ? { unknown } : {}) };
 			rows.push({ ...summarizeSession(id, project, parsed, tasks, behaviorOf(entries).metrics), ...other });
 			mentions.push({ session: id, mentions: mrMentions(entries) });
 			// The waste table compares with the cache prices and lifetimes of Claude Code.
@@ -231,8 +234,8 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 	return { rows, waste, totalCost, unpriced, problems };
 }
 
-const USAGE = 'Usage: node session-explorer/build.ts [--days 30] [--projects <regex>] [--agent claude,codex] [--waste] [--serve] [--port 4173]';
-const READERS: Record<AgentName, () => Reader> = { claude: () => claudeReader(), codex: () => codexReader() };
+const USAGE = 'Usage: node session-explorer/build.ts [--days 30] [--projects <regex>] [--agent claude,codex,opencode] [--waste] [--serve] [--port 4173]';
+const READERS: Record<AgentName, () => Reader> = { claude: () => claudeReader(), codex: () => codexReader(), opencode: () => opencodeReader() };
 
 export function agentsOf(value: unknown, at: string): AgentName[] {
 	const names = typeof value === 'string' ? value.split(',').map((name) => name.trim()) : value;

@@ -122,7 +122,7 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 			if (known) {
 				if (entry.message.usage) known.tok = tokens(entry.message.usage);
 			} else if (entry.message.usage && entry.message.model !== '<synthetic>') {
-				const draft: Draft = { t, kind: 'llm', agent, model: text(entry.message.model), tok: tokens(entry.message.usage) };
+				const draft: Draft = { t, kind: 'llm', agent, model: text(entry.message.model), tok: tokens(entry.message.usage), ...(typeof entry.message.reportedCostUsd === 'number' ? { cost: entry.message.reportedCostUsd } : {}) };
 				if (messageId) llmByMessage.set(messageId, draft);
 				drafts.push(draft);
 			}

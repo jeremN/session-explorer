@@ -4,7 +4,7 @@ const IDLE_GAP_SECONDS = 300;
 const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash'];
 const HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 
-export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex' };
+export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode' };
 export const agentOf = (row) => row.agent ?? 'claude';
 
 // `name`: 'requests' or 'commands'. A figure that the session does not say whole is a minimum, or unknown when it is 0.
@@ -15,7 +15,7 @@ export function costText(row, money, { cost = row.cost, unpriced = row.unpricedR
 	const none = requests > 0 && unpriced === requests;
 	if (!row.agent) return none ? 'n/a' : money(cost) + (unpriced ? ' + ' + unpriced + ' n/a' : '');
 	if (none || requests === 0) return row.unknown?.includes('requests') || none ? 'inconnu' : money(cost);
-	return known(row, 'requests', cost, money(cost)) + (unpriced ? ' + ' + unpriced + ' inconnu' : '') + ' au tarif API';
+	return known(row, 'requests', cost, money(cost)) + (unpriced ? ' + ' + unpriced + ' inconnu' : '') + (row.apiPrice ? ' au tarif API' : '');
 }
 
 export const esc = (value) => String(value).replace(/[&<>"]/g, (character) => HTML[character]);

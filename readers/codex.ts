@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
 import { readLines } from './claude.ts';
+import { families } from './family.ts';
 import type { AgentMeta, Reader, SessionRef, Unknown } from './reader.ts';
 
 export const codexSessions = () => join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions');
@@ -243,19 +244,9 @@ export function codexReader(root = codexSessions()): Reader {
 				}
 				metas.set(meta.id, { path, meta });
 			}
-			const rootOf = (id: string, met = new Set<string>()): string => {
-				const parent = text(metas.get(id)!.meta.parent_thread_id);
-				met.add(id);
-				// Files that name each other as parent: one of them is the root, the same for all.
-				if (met.has(parent)) return [...met].sort()[0];
-				return metas.has(parent) ? rootOf(parent, met) : id;
-			};
-			const families = new Map<string, string[]>();
-			for (const [id, { path }] of metas) {
-				const top = rootOf(id);
-				families.set(top, [...(families.get(top) ?? []), ...(top === id ? [] : [path])]);
-			}
-			for (const [id, files] of families) {
+			const parents = new Map([...metas].map(([id, { meta }]) => [id, text(meta.parent_thread_id)]));
+			for (const [id, children] of families(parents)) {
+				const files = children.map((child) => metas.get(child)!.path);
 				const { path, meta } = metas.get(id)!;
 				const project = projectOf(meta.cwd);
 				if (!projects.test(project)) continue;

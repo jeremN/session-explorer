@@ -1,15 +1,16 @@
 // The contract of a session reader: one reader per agent. `read` gives rows in the Claude Code transcript format, so
 // the parser, the tracer and the waste finder need no knowledge of the agent. Nothing here imports these tools.
 
-export const AGENTS = ['claude', 'codex'] as const;
+export const AGENTS = ['claude', 'codex', 'opencode'] as const;
 export type AgentName = (typeof AGENTS)[number];
-// `project`: the folder name of Claude Code, which `--projects` filters. `path`: the main file. `files`: the files of
-// the subagents, for an agent that does not keep them next to the main file. `origin`: the program that started it.
+// `project`: the folder name of Claude Code, which `--projects` filters. `path`: the main file. `files`: the files
+// of the subagents, or their ids in a database, for an agent that does not keep them next to the main file. `origin`: the program that started it.
 export type SessionRef = { id: string; project: string; path: string; files?: string[]; origin?: string };
 export type AgentMeta = { agentType?: string; description?: string };
 // What a session does not say. `requests`: some requests, so the tokens and the cost are a minimum. `commands`: some
 // commands, so the calls, the errors and the checks are a minimum.
 export type Unknown = 'requests' | 'commands';
+// A `message` can hold `reportedCostUsd`: the cost that the agent gives for the request.
 // `subagents`: the meta of each subagent, by agent id. `problems`: the rows that the reader does not know.
 export type SessionRows = { rows: unknown[]; subagents: Record<string, AgentMeta>; unknown?: Unknown[]; problems?: string[] };
 export type Reader = {

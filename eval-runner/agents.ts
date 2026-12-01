@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { unwrapShell } from '../readers/codex.ts';
+import { OPENCODE_TOOLS } from '../readers/opencode.ts';
 import { costOf, modelKey } from '../session-explorer/price.ts';
 import type { Rate } from '../session-explorer/price.ts';
 import { AGENT_ENV, buildCommand } from './command.ts';
@@ -154,9 +155,6 @@ export function opencodeConfigHome() {
 	mkdirSync(join(home, 'opencode'));
 	return home;
 }
-
-// The tools of opencode, under the names the tracer knows. A file path goes in `file_path`, as in Claude Code.
-const OPENCODE_TOOLS: Record<string, string> = { bash: 'Bash', write: 'Write', edit: 'Edit', patch: 'Edit', multiedit: 'Edit', read: 'Read', grep: 'Grep', glob: 'Glob', list: 'LS', webfetch: 'WebFetch', todowrite: 'TodoWrite', task: 'Task' };
 
 export function opencodeOutcome(stdout: string, { model, prompt, start }: { model?: string; prompt: string; start: number }): Outcome {
 	const at = clock(start);
