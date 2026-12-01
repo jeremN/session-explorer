@@ -77,7 +77,7 @@ export type Spec = {
 	dir: string;
 	// category: the kind of task, for the routing table (matrix.ts). Not part of the cache key.
 	// summary: one sentence for a reader of the results. Not part of the cache key.
-	task: { repo: string; base: string; category?: string; summary?: string; prompt?: string; promptFile?: string; timeoutSec: number; setup?: { command: string; timeoutSec: number }; acceptance: { command: string; timeoutSec: number; infraExitCode?: number; passEnv?: string[] }; container?: CheckContainer; hiddenTests?: { commit: string; paths: string[] }; services?: Service[]; mirror?: false };
+	task: { repo: string; base: string; category?: string; summary?: string; prompt?: string; promptFile?: string; timeoutSec: number; setup?: { command: string; timeoutSec: number }; acceptance: { command: string; timeoutSec: number; infraExitCode?: number; passEnv?: string[]; failedPattern?: string }; container?: CheckContainer; hiddenTests?: { commit: string; paths: string[] }; services?: Service[]; mirror?: false };
 	// gradersUsd: the budget of the command graders, apart from the budget of the agents.
 	budget: { perRunUsd: number; perEvalUsd: number; gradersUsd?: number };
 	runs: number;
@@ -237,6 +237,15 @@ function regex(value: unknown, field: string): string {
 	return source;
 }
 
+// The regex that finds the names of the failing tests in the output of the check. Kept only when set: an older spec keeps its keys.
+function failedPatternOf(value: unknown): { failedPattern?: string } {
+	const failedPattern = optional(value, 'spec.task.acceptance.failedPattern', regex);
+	if (failedPattern === undefined) return {};
+	// The alternative with nothing always matches, so the match tells the number of groups.
+	if (new RegExp(`${failedPattern}|`).exec('')!.length < 2) fail('spec.task.acceptance.failedPattern', 'needs a group: it is the name of the test');
+	return { failedPattern };
+}
+
 // Names unique in their list, each a slug.
 function slugOf(value: unknown, field: string, seen: Set<string>): string {
 	const name = string(value, field);
@@ -372,7 +381,7 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 	if ((prompt === undefined) === (promptFile === undefined)) fail('spec.task.prompt', 'set exactly one of prompt and promptFile');
 	const mirror = task.mirror ?? true;
 	if (typeof mirror !== 'boolean') fail('spec.task.mirror', 'true or false');
-	const acceptance = object(task.acceptance, 'spec.task.acceptance', ['command', 'timeoutSec', 'infraExitCode', 'passEnv']);
+	const acceptance = object(task.acceptance, 'spec.task.acceptance', ['command', 'timeoutSec', 'infraExitCode', 'passEnv', 'failedPattern']);
 	const container = optional(task.container, 'spec.task.container', (value) => checkContainerOf(value, dir));
 	if (container && acceptance.passEnv) fail('spec.task.acceptance.passEnv', 'no host variable enters a container: use spec.task.container.env');
 	let hiddenTests: { commit: string; paths: string[] } | undefined;
@@ -527,7 +536,8 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 				command: string(acceptance.command, 'spec.task.acceptance.command'),
 				timeoutSec: optional(acceptance.timeoutSec, 'spec.task.acceptance.timeoutSec', (value, field) => number(value, field, 1)) ?? 300,
 				...infraExitCodeOf(acceptance.infraExitCode),
-				...passEnvOf(acceptance.passEnv, 'spec.task.acceptance.passEnv')
+				...passEnvOf(acceptance.passEnv, 'spec.task.acceptance.passEnv'),
+				...failedPatternOf(acceptance.failedPattern)
 			},
 			...(container === undefined ? {} : { container }),
 			...(hiddenTests === undefined ? {} : { hiddenTests }),

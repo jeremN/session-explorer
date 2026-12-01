@@ -115,6 +115,13 @@ test('other fields are checked: slug, runs range, config count, acceptance, unkn
 	failure('nope', 'spec');
 });
 
+test('task.acceptance.failedPattern is a regex with a group, and is absent when not set', () => {
+	const withPattern = (failedPattern: unknown) => ({ ...base(), task: { ...base().task, acceptance: { command: 'true', failedPattern } } });
+	assert.equal(validateSpec(withPattern('^FAIL: (.+)'), '/s').task.acceptance.failedPattern, '^FAIL: (.+)');
+	for (const bad of ['(', 'no group', '(?:still none)', 3, '']) failure(withPattern(bad), 'spec.task.acceptance.failedPattern');
+	assert.ok(!('failedPattern' in validateSpec(base(), '/s').task.acceptance));
+});
+
 test('loadSpec reads promptFile and names a missing or invalid file', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'eval-spec-'));
 	try {

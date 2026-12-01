@@ -177,3 +177,16 @@ test('a note holds no control character, and is short', async () => {
 	assert.ok(run.acceptance.note.length <= 300);
 	assert.equal(changedManifest('diff --git a/x b/x\r/package.json\n'), undefined);
 });
+
+test('a failed check saves the names of its failing tests, from the whole output', async () => {
+	// The name comes first: the saved log keeps the last 64 KB only.
+	const command = `echo ' FAIL  a.test.ts > first'; node -e "process.stdout.write('x'.repeat(100000))"; echo; echo '      Tests  1 failed | 2 passed (3)'; exit 1`;
+	const { run } = await runSpec('failed-names', { acceptance: { command } }, { container: null });
+	assert.deepEqual(run.acceptance.failed, ['a.test.ts > first']);
+	const passing = await runSpec('failed-none', { acceptance: { command: "echo ' FAIL  a.test.ts > retried'" } }, { container: null });
+	assert.ok(!('failed' in passing.run.acceptance));
+	const infra = await runSpec('failed-infra', { acceptance: { command: "echo ' FAIL  a.test.ts > first'; exit 3", infraExitCode: 3 } }, { container: null });
+	assert.ok(!('failed' in infra.run.acceptance));
+	const other = await runSpec('failed-pattern', { acceptance: { command: "echo 'KO: one'; exit 1", failedPattern: '^KO: (.+)$' } }, { container: null });
+	assert.deepEqual(other.run.acceptance.failed, ['one']);
+});

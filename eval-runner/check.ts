@@ -11,7 +11,7 @@ import { containerName } from './container.ts';
 import type { Exec } from './exec.ts';
 import type { Spec } from './spec.ts';
 import type { RunRecord } from './stats.ts';
-import { countTests } from './testcount.ts';
+import { countTests, failedTests } from './testcount.ts';
 import { collectDiff, placeHiddenTests, rebuildRun, removeWorkspace } from './workspace.ts';
 import type { Setup } from './workspace.ts';
 
@@ -55,11 +55,12 @@ export async function runCheck(exec: Exec, task: Spec['task'], specDir: string, 
 	// The check itself failed (a database that did not start, a port in use): the run says nothing about the agent.
 	const infra = task.acceptance.infraExitCode !== undefined && check.code === task.acceptance.infraExitCode;
 	const passed = check.code === 0 && !check.timedOut;
+	const failed = passed || infra ? undefined : failedTests(check.stdout + check.stderr, task.acceptance.failedPattern);
 	const manifest = task.container && !passed ? changedManifest(readFileSync(join(runDir, 'diff.patch'), 'utf8')) : undefined;
 	// A wrong image fails like a wrong change: the package manager does not start, and no test runs.
 	const untested = task.container && !passed && !infra && !check.timedOut && !check.note && !tests ? 'no test was counted: the image or the setup can be wrong, see acceptance.log' : undefined;
 	const notes = [check.note, untested, manifest && `the diff changes ${manifest}, and the check has no network`].filter(Boolean);
-	return { exitCode: check.code, passed, timedOut: check.timedOut, durationMs, ...(tests ? { tests } : {}), ...(infra ? { infra } : {}), ...(notes.length ? { note: plain(notes.join('; ')) } : {}) };
+	return { exitCode: check.code, passed, timedOut: check.timedOut, durationMs, ...(tests ? { tests } : {}), ...(failed ? { failed } : {}), ...(infra ? { infra } : {}), ...(notes.length ? { note: plain(notes.join('; ')) } : {}) };
 }
 
 export type Rebuild = { task: Spec['task']; baseSha: string; specDir: string; setup: Setup; patch: string; dir: string; gitDir: string; mirror?: string; saved: { files: number; added: number; deleted: number } };
