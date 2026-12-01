@@ -157,7 +157,7 @@ test('one row per subagent run, most costly first', () => {
 		llm(4, {}, { cost: 0.5, agent: 1 })
 	];
 	assert.deepEqual(findWaste(events, agents, RATES).subagents, [
-		{ index: 2, t: at(2), agent: 2, agentId: 'b2', name: 'reviewer', description: '', requests: 2, cost: 3 },
+		{ index: 2, t: at(2), agent: 2, agentId: 'b2', name: 'reviewer', description: '', requests: 2, cost: 3, unpriced: 1 },
 		{ index: 1, t: at(1), agent: 1, agentId: 'a1', name: 'Explore', description: 'Find the cart', requests: 2, cost: 1.5 }
 	]);
 });
@@ -292,4 +292,15 @@ test('a request sent before the first failure launched no retry', () => {
 	// Two calls of one response: the second one repeats the first without a new request.
 	const events = [llm(0, {}, { cost: 5 }), error(1, 'Exit code 1'), call(2)];
 	assert.equal(findWaste(events, [], RATES).retries[0].costAtLeast, 0);
+});
+
+test('a cost that is not known is not 0: each finding and each total counts its requests without a price', () => {
+	const fail = (second: number) => [llm(second, { out: 10 }, { cost: null }), error(second + 1, 'boom')];
+	const events = [...fail(0), ...fail(2), ...fail(4), llm(6, { out: 10 }, { cost: 0.5, agent: 1 })];
+	const found = findWaste(events, EXPLORE, RATES);
+	assert.deepEqual([found.loops[0].costAtLeast, found.loops[0].unpriced, found.retries[0].unpriced], [0, 2, 2]);
+	assert.equal('unpriced' in found.subagents[0], false);
+	const totals = totalsOf([{ session: 's', project: 'p', title: '', start: '', ...found }]);
+	assert.deepEqual([totals.loops.unpriced, totals.loops.byClass.other.unpriced, totals.retries.unpriced], [2, 2, 2]);
+	assert.equal('unpriced' in totals.subagents, false);
 });

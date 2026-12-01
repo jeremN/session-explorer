@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 
 import type { Reader } from '../readers/reader.ts';
 import { agentsOf, buildSessions, ratesOf } from './build.ts';
-import { AGENT_NAMES, adapt, costText, known } from './viewer/adapt.mjs';
+import { AGENT_NAMES, adapt, costText, known, wasteText } from './viewer/adapt.mjs';
 
 const temp = mkdtempSync(join(tmpdir(), 'agents-'));
 after(() => rmSync(temp, { recursive: true, force: true }));
@@ -56,6 +56,41 @@ test('a session that says nothing of its work is a problem with a count, not a s
 	const empty = () => ({ rows: [], subagents: {} });
 	const { index } = build([reader('codex', { x: fork, y: fork, z: empty })], 'silent');
 	assert.deepEqual(index.problems, ['codex: a fork cannot be told from its copy, so it is not shown (2 files)']);
+});
+
+const failing = (second: number) => [
+	{ type: 'assistant', timestamp: t(second), message: { id: `m${second}`, role: 'assistant', model: 'gpt-a', usage: { input_tokens: 1000, output_tokens: 0 }, content: [] } },
+	{ type: 'assistant', timestamp: t(second), message: { role: 'assistant', content: [{ type: 'tool_use', id: `f${second}`, name: 'Bash', input: { command: 'pnpm test' } }] } },
+	{ type: 'user', timestamp: t(second + 1), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `f${second}`, is_error: true, content: 'Exit code 1\nno' }] } }
+];
+// A cold cache by the rule of Claude Code: another agent never gets the finding.
+const coldRows = [0, 1].map((n) => ({ type: 'assistant', timestamp: `2026-02-10T1${n}:30:00.000Z`, message: { id: `c${n}`, role: 'assistant', model: 'gpt-a', usage: { input_tokens: 0, cache_creation_input_tokens: 100_000, output_tokens: 0 }, content: [] } }));
+
+test('the waste of another agent has its own block, and the one of Claude Code does not move', () => {
+	const loop = () => ({ rows: [prompt, ...failing(2), ...failing(5), ...failing(8), ...coldRows], subagents: {} });
+	const claude = reader('claude', { a: loop });
+	const alone = build([claude], 'waste-alone');
+	const both = build([claude, reader('codex', { 'codex:b': loop, 'codex:c': () => ({ ...loop(), unknown: ['commands'] }) })], 'waste-both');
+	assert.equal('wasteByAgent' in alone.index, false);
+	assert.deepEqual(both.index.waste, alone.index.waste);
+	const files = [alone, both].map(({ outDir }) => JSON.parse(readFileSync(join(outDir, 'waste.json'), 'utf8')));
+	const { byAgent, ...rest } = files[1];
+	assert.deepEqual(rest, files[0]);
+	const block = both.index.wasteByAgent.codex;
+	assert.deepEqual([block.loops.count, block.loops.costAtLeast, block.loops.unpriced, block.leftOut, block.unpricedRequests], [1, 0, 2, { commands: 1 }, 10]);
+	assert.equal('coldResumes' in block || 'invalidations' in block, false);
+	assert.deepEqual([byAgent.codex.loops.length, byAgent.codex.loops[0].session, 'coldResumes' in byAgent.codex], [1, 'codex:b', false]);
+});
+
+test('with a session that hides requests, the cost of its subagents is left out', () => {
+	const rows = [prompt, { ...request, agentId: 'x', isSidechain: true }];
+	const { index } = build([reader('codex', { 'codex:b': () => ({ rows, subagents: { x: {} }, unknown: ['requests'] }), 'codex:c': () => ({ rows, subagents: { x: {} } }) })], 'waste-requests');
+	assert.deepEqual([index.wasteByAgent.codex.subagents.runs, index.wasteByAgent.codex.leftOut], [1, { requests: 1 }]);
+});
+
+test('the viewer never shows 0 for a waste that has no price', () => {
+	const money = (value: number) => `${value} $`;
+	assert.deepEqual([wasteText(0, undefined, money), wasteText(0, 2, money), wasteText(3, 2, money)], ['0 $', 'inconnu', '≥ 3 $']);
 });
 
 test('agents: a list or a comma list, and an unknown name is refused', () => {

@@ -10,10 +10,7 @@ import { parseArgs } from 'node:util';
 
 import { loadConfig, traceTasks } from '../context-tracer/tracer.ts';
 import type { TaskSpan } from '../context-tracer/tracer.ts';
-import { claudeReader } from '../readers/claude.ts';
-import { codexReader } from '../readers/codex.ts';
-import { opencodeReader } from '../readers/opencode.ts';
-import { AGENTS } from '../readers/reader.ts';
+import { READERS, agentsOf, chosenAgents } from '../readers/index.ts';
 import type { AgentName, Reader, Unknown } from '../readers/reader.ts';
 import { allowedHost, handleApi, withToken } from './api.ts';
 import { behaviorOf } from './behavior.ts';
@@ -106,7 +103,7 @@ export function resolveRequest(url: string, viewerDir: string, outDir: string, e
 	}
 }
 
-export { allowedHost };
+export { agentsOf, allowedHost };
 
 export function createApp({ viewerDir, outDir, evalDir, launcher, suites, token }: { viewerDir: string; outDir: string; evalDir: string; launcher: Launcher; suites: () => Suite[]; token: string }): Server {
 	const server = createServer(async (request, response) => {
@@ -163,6 +160,15 @@ const dollars = (value: number) => Math.round(value * 100) / 100;
 
 // Who reads the sessions, which ones count, and the time that the window and the output start from.
 export type BuildOptions = { readers: Reader[]; outDir: string; days: number; projects: RegExp; now: number; rates?: Record<string, Rate> };
+// The waste of one agent other than Claude Code: no cold resume, since the rule compares with the cache of Claude Code.
+// `leftOut`: the sessions that do not say all their commands (no loop, no retry) or all their requests (no subagent cost).
+type AgentWaste = { sessions: SessionWaste[]; leftOut: Partial<Record<Unknown, number>>; rows: IndexRow[] };
+const leaveOut = (found: ReturnType<typeof findWaste>, unknown: Unknown[]) => ({
+	coldResumes: [],
+	loops: unknown.includes('commands') ? [] : found.loops,
+	retries: unknown.includes('commands') ? [] : found.retries,
+	subagents: unknown.includes('requests') ? [] : found.subagents
+});
 // A row of another agent than Claude Code also says which agent, which program started it, what it does not say, and whether a cost was computed (`apiPrice`).
 type IndexRow = ReturnType<typeof summarizeSession> & { agent?: AgentName; apiPrice?: boolean; origin?: string; unknown?: Unknown[] };
 
@@ -177,6 +183,7 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 	const rows: IndexRow[] = [];
 	const unpriced = new Set<string>();
 	const wasted: SessionWaste[] = [];
+	const others = new Map<AgentName, AgentWaste>();
 	const created: Record<string, string[]> = {};
 	const problemCount = new Map<string, number>();
 	const onProblem = (message: string) => problemCount.set(message, (problemCount.get(message) ?? 0) + 1);
@@ -205,10 +212,19 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 			for (const event of parsed.events) if (event.kind === 'llm' && event.cost === null) unpriced.add(modelKey(event.model ?? ''));
 			const { tasks } = traceTasks(entries);
 			const other = claude ? {} : { agent: reader.agent, ...(apiPrice ? { apiPrice } : {}), ...(ref.origin ? { origin: ref.origin } : {}), ...(unknown.length ? { unknown } : {}) };
-			rows.push({ ...summarizeSession(id, project, parsed, tasks, behaviorOf(entries).metrics), ...other });
+			const row: IndexRow = { ...summarizeSession(id, project, parsed, tasks, behaviorOf(entries).metrics), ...other };
+			rows.push(row);
 			mentions.push({ session: id, mentions: mrMentions(entries) });
-			// The waste table compares with the cache prices and lifetimes of Claude Code.
-			if (claude) wasted.push({ session: id, project, title: parsed.title, start: parsed.start, ...findWaste(parsed.events, parsed.agents) });
+			const head = { session: id, project, title: parsed.title, start: parsed.start };
+			const found = findWaste(parsed.events, parsed.agents);
+			if (claude) wasted.push({ ...head, ...found });
+			else {
+				const waste = others.get(reader.agent) ?? { sessions: [], leftOut: {}, rows: [] };
+				others.set(reader.agent, waste);
+				waste.sessions.push({ ...head, ...leaveOut(found, unknown) });
+				waste.rows.push(row);
+				for (const name of unknown) waste.leftOut[name] = (waste.leftOut[name] ?? 0) + 1;
+			}
 			writeFileSync(join(outDir, 'sessions', `${id}.json`), JSON.stringify({ id, title: parsed.title, agents: parsed.agents, events: parsed.events, tasks }));
 		}
 		Object.assign(created, createdMrs(mentions));
@@ -219,32 +235,33 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 	const generatedAt = new Date(now).toISOString();
 	const inDollars = ({ count, overWarm }: { count: number; overWarm: number }) => ({ count, overWarm: dollars(overWarm) });
 	const totals = totalsOf(wasted);
+	const shared = ({ loops, retries, subagents }: typeof totals) => ({
+		loops: { ...loops, costAtLeast: dollars(loops.costAtLeast) },
+		retries: { ...retries, costAtLeast: dollars(retries.costAtLeast) },
+		subagents: { ...subagents, cost: dollars(subagents.cost) }
+	});
+	const headOf = ({ leftOut, rows: own }: AgentWaste) => ({ totalCost: dollars(own.reduce((total, row) => total + row.cost, 0)), unpricedRequests: own.reduce((total, row) => total + row.unpricedRequests, 0), leftOut });
+	const perAgent = <Block>(block: (waste: AgentWaste) => Block) => Object.fromEntries([...others].map(([agent, waste]) => [agent, block(waste)]));
+	const wasteByAgent = perAgent((waste) => ({ ...headOf(waste), ...shared(totalsOf(waste.sessions)) }));
 	const waste = {
 		coldResumes: { ...inDollars(totals.coldResumes), afterPrompt: inDollars(totals.coldResumes.afterPrompt) },
 		invalidations: inDollars(totals.invalidations),
-		loops: { ...totals.loops, costAtLeast: dollars(totals.loops.costAtLeast) },
-		retries: { ...totals.retries, costAtLeast: dollars(totals.retries.costAtLeast) },
-		subagents: { runs: totals.subagents.runs, cost: dollars(totals.subagents.cost) }
+		...shared(totals)
 	};
-	const index = { schema: 'harness/v1', tool: 'session-explorer', generatedAt, days, waste, ...(problems.length ? { problems } : {}), sessions: rows };
+	const index = { schema: 'harness/v1', tool: 'session-explorer', generatedAt, days, waste, ...(others.size ? { wasteByAgent } : {}), ...(problems.length ? { problems } : {}), sessions: rows };
 	writeFileSync(join(outDir, 'index.json'), JSON.stringify(index));
 
+	const byAgent = perAgent((waste) => {
+		const { loops, retries, subagents } = flattenFindings(waste.sessions);
+		return { ...headOf(waste), loops, retries, subagents };
+	});
 	// Private file: it holds error messages. Only the totals above follow the harness/v1 contract.
 	const totalCost = dollars(rows.filter((row) => !row.agent).reduce((total, row) => total + row.cost, 0));
-	writeFileSync(join(outDir, 'waste.json'), JSON.stringify({ generatedAt, days, totalCost, ...flattenFindings(wasted) }));
-	return { rows, waste, totalCost, unpriced, problems };
+	writeFileSync(join(outDir, 'waste.json'), JSON.stringify({ generatedAt, days, totalCost, ...flattenFindings(wasted), ...(others.size ? { byAgent } : {}) }));
+	return { rows, waste, wasteByAgent, totalCost, unpriced, problems };
 }
 
 const USAGE = 'Usage: node session-explorer/build.ts [--days 30] [--projects <regex>] [--agent claude,codex,opencode] [--waste] [--serve] [--port 4173]';
-const READERS: Record<AgentName, () => Reader> = { claude: () => claudeReader(), codex: () => codexReader(), opencode: () => opencodeReader() };
-
-export function agentsOf(value: unknown, at: string): AgentName[] {
-	const names = typeof value === 'string' ? value.split(',').map((name) => name.trim()) : value;
-	if (!Array.isArray(names) || names.length === 0) throw new Error(`${at}: a list of agents, among ${AGENTS.join(', ')}`);
-	for (const name of names) if (!AGENTS.includes(name)) throw new Error(`${at}: unknown agent ${name}. Known: ${AGENTS.join(', ')}`);
-	return AGENTS.filter((name) => names.includes(name));
-}
-
 // `prices` of the config adds models to the public list of Anthropic, or replaces one. Same form as the `price` of an eval config.
 export function ratesOf(prices: unknown): Record<string, Rate> {
 	if (prices === undefined) return RATES;
@@ -272,7 +289,7 @@ function optionsOf(argv: string[]) {
 		const days = Number(values.days);
 		if (!(days > 0)) throw new Error('--days: a number above 0');
 		const config = loadConfig();
-		const agents = values.agent !== undefined ? agentsOf(values.agent, '--agent') : config.agents !== undefined ? agentsOf(config.agents, 'agents') : [...AGENTS];
+		const agents = chosenAgents(values.agent, config.agents);
 		return { ...values, days, projects: new RegExp(values.projects ?? config.projects ?? '.'), port: Number(values.port), readers: agents.map((name) => READERS[name]()), rates: ratesOf(config.prices) };
 	} catch (error) {
 		console.error(`${(error as Error).message}\n${USAGE}`);
@@ -286,7 +303,7 @@ function main() {
 	const viewerDir = join(import.meta.dirname, 'viewer');
 	// Eval results live apart from `outDir`: the build deletes `outDir` at each run.
 	const evalDir = join(import.meta.dirname, '..', 'eval-runner', 'out');
-	const { rows, waste, totalCost, unpriced, problems } = buildSessions({ readers, outDir, days, projects, now: Date.now(), rates });
+	const { rows, waste, wasteByAgent, totalCost, unpriced, problems } = buildSessions({ readers, outDir, days, projects, now: Date.now(), rates });
 
 	console.log(`${rows.length} sessions written to ${outDir}`);
 	for (const problem of problems) console.log(`Problem: ${problem}`);
@@ -310,6 +327,18 @@ function main() {
 		const mrCount = delivering.reduce((total, row) => total + row.mrs.length, 0);
 		const deliveringCost = dollars(delivering.reduce((total, row) => total + row.cost, 0));
 		console.log(`Merge requests created: ${mrCount} in ${delivering.length} sessions. These sessions cost ${deliveringCost} dollars (${share(deliveringCost)} of the total).`);
+		for (const [agent, block] of Object.entries(wasteByAgent)) {
+			const money = (value: number, count?: number) => (!count ? value : value ? `>= ${value}` : 'unknown');
+			console.log(`Waste of ${agent} in the last ${days} days, total cost ${money(block.totalCost, block.unpricedRequests + (block.leftOut.requests ?? 0))} dollars`);
+			console.table([
+				{ signal: `error loop, at least (${block.loops.sessions} sessions, ${block.loops.errors} errors)`, count: block.loops.count, dollars: money(block.loops.costAtLeast, block.loops.unpriced) },
+				{ signal: `retry streak, at least (${block.retries.sessions} sessions, ${block.retries.attempts} attempts, ${block.retries.fixed} fixed; overlaps loops)`, count: block.retries.count, dollars: money(block.retries.costAtLeast, block.retries.unpriced) },
+				{ signal: 'subagent runs, raw cost, no verdict', count: block.subagents.runs, dollars: money(block.subagents.cost, block.subagents.unpriced) }
+			]);
+			const { commands, requests } = block.leftOut;
+			if (commands) console.log(`Left out of the loops and retries: ${commands} sessions that do not say all their commands.`);
+			if (requests) console.log(`Left out of the subagent cost: ${requests} sessions that do not say all their requests.`);
+		}
 	}
 	if (flags.serve) serve(viewerDir, outDir, evalDir, port);
 }

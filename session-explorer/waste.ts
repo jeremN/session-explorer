@@ -35,13 +35,24 @@ export type ColdResume = Located & {
 	cost: number | null;
 	overWarm: number | null;
 };
-export type Loop = Located & { tool: string; msg: string; cls: string; count: number; costAtLeast: number };
-export type Retry = Located & { tool: string; target: string; attempts: number; fixed: boolean; costAtLeast: number };
-export type SubagentRun = Located & { name: string; description: string; requests: number; cost: number };
+// `unpriced`: how many of the counted requests have no known price. Absent when each one has a price.
+type Unpriced = { unpriced?: number };
+export type Loop = Located & Unpriced & { tool: string; msg: string; cls: string; count: number; costAtLeast: number };
+export type Retry = Located & Unpriced & { tool: string; target: string; attempts: number; fixed: boolean; costAtLeast: number };
+export type SubagentRun = Located & Unpriced & { name: string; description: string; requests: number; cost: number };
 export type Waste = { coldResumes: ColdResume[]; loops: Loop[]; retries: Retry[]; subagents: SubagentRun[] };
 type Agents = ParsedSession['agents'];
 
 export const errorClass = (msg: string) => ERROR_CLASSES.find(([, pattern]) => pattern.test(msg))?.[0] ?? 'other';
+
+const unpricedOf = (requests: SessionEvent[]): Unpriced => {
+	const unpriced = requests.filter((event) => event.cost == null).length;
+	return unpriced > 0 ? { unpriced } : {};
+};
+const sumUnpriced = (found: Unpriced[]): Unpriced => {
+	const unpriced = found.reduce((total, one) => total + (one.unpriced ?? 0), 0);
+	return unpriced > 0 ? { unpriced } : {};
+};
 
 const idOf = (agents: Agents, agent: number) => (agent > 0 ? (agents[agent - 1]?.id ?? '') : '');
 
@@ -111,7 +122,8 @@ function loops(events: SessionEvent[], agents: Agents): Loop[] {
 			msg: first.msg ?? '',
 			cls: errorClass(first.msg ?? ''),
 			count: indexes.length,
-			costAtLeast
+			costAtLeast,
+			...unpricedOf([...launchers].map((index) => events[index]))
 		});
 	}
 	return found.sort((a, b) => b.costAtLeast - a.costAtLeast || b.count - a.count);
@@ -138,7 +150,10 @@ function retries(events: SessionEvent[], agents: Agents): Retry[] {
 		const launcher = events.findLastIndex((candidate, at) => at < index && candidate.kind === 'llm' && candidate.agent === event.agent);
 		streak.attempts += 1;
 		streak.fixed = event.kind !== 'error';
-		streak.costAtLeast += launcher > previous ? (events[launcher].cost ?? 0) : 0;
+		if (launcher > previous) {
+			streak.costAtLeast += events[launcher].cost ?? 0;
+			if (events[launcher].cost == null) streak.unpriced = (streak.unpriced ?? 0) + 1;
+		}
 		streakOf.set(index, streak);
 	});
 	return found.sort((a, b) => b.costAtLeast - a.costAtLeast || b.attempts - a.attempts);
@@ -158,7 +173,8 @@ function subagents(events: SessionEvent[], agents: Agents): SubagentRun[] {
 				name: meta.name,
 				description: meta.description ?? '',
 				requests: requests.length,
-				cost: requests.reduce((total, event) => total + (event.cost ?? 0), 0)
+				cost: requests.reduce((total, event) => total + (event.cost ?? 0), 0),
+				...unpricedOf(requests)
 			};
 		})
 		.filter((run) => run.index !== -1)
@@ -179,11 +195,12 @@ export function totalsOf(sessions: SessionWaste[]) {
 	const allLoops = sessions.flatMap((session) => session.loops);
 	const allRetries = sessions.flatMap((session) => session.retries);
 	const runs = sessions.flatMap((session) => session.subagents);
-	const byClass: Record<string, { count: number; costAtLeast: number }> = {};
+	const byClass: Record<string, Unpriced & { count: number; costAtLeast: number }> = {};
 	for (const found of allLoops) {
 		const total = (byClass[found.cls] ??= { count: 0, costAtLeast: 0 });
 		total.count += 1;
 		total.costAtLeast += found.costAtLeast;
+		if (found.unpriced) total.unpriced = (total.unpriced ?? 0) + found.unpriced;
 	}
 	return {
 		// Only a resume that follows a user prompt is in reach of a hook on the prompt.
@@ -194,6 +211,7 @@ export function totalsOf(sessions: SessionWaste[]) {
 			sessions: sessions.filter((session) => session.loops.length > 0).length,
 			errors: allLoops.reduce((total, found) => total + found.count, 0),
 			costAtLeast: allLoops.reduce((total, found) => total + found.costAtLeast, 0),
+			...sumUnpriced(allLoops),
 			byClass
 		},
 		retries: {
@@ -201,9 +219,10 @@ export function totalsOf(sessions: SessionWaste[]) {
 			sessions: sessions.filter((session) => session.retries.length > 0).length,
 			attempts: allRetries.reduce((total, found) => total + found.attempts, 0),
 			fixed: allRetries.filter((found) => found.fixed).length,
-			costAtLeast: allRetries.reduce((total, found) => total + found.costAtLeast, 0)
+			costAtLeast: allRetries.reduce((total, found) => total + found.costAtLeast, 0),
+			...sumUnpriced(allRetries)
 		},
-		subagents: { runs: runs.length, cost: runs.reduce((total, found) => total + found.cost, 0) }
+		subagents: { runs: runs.length, cost: runs.reduce((total, found) => total + found.cost, 0), ...sumUnpriced(runs) }
 	};
 }
 

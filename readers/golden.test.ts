@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 
-import { configureKnowledge, traceSessions } from '../context-tracer/tracer.ts';
+import { configureKnowledge, traceAgents } from '../context-tracer/tracer.ts';
 import { buildSessions } from '../session-explorer/build.ts';
 import { claudeReader } from './claude.ts';
 
@@ -93,7 +93,7 @@ test('the build and the tracer give the golden output on synthetic Claude Code s
 	const read = (file: string) => JSON.parse(readFileSync(join(outDir, file), 'utf8'));
 	// The order of the folder listing depends on the file system. The waste findings are sorted by the build.
 	const files = [...readdirSync(outDir), ...readdirSync(join(outDir, 'sessions')).map((name) => `sessions/${name}`)].filter((name) => name.endsWith('.json')).sort();
-	const traced = traceSessions(options).sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
+	const traced = traceAgents({ ...options, readers: [claudeReader(options.root)] }).agents[0].sessions.sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
 	const text = `${JSON.stringify({ files: Object.fromEntries(files.map((file) => [file, read(file)])), traced, unpriced: [...unpriced] }, null, '\t')}\n`;
 	if (process.env.UPDATE_GOLDEN) {
 		mkdirSync(dirname(golden), { recursive: true });
