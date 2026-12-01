@@ -197,6 +197,7 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 			const { rows: entries, subagents, unknown = [] } = session;
 			for (const message of session.problems ?? []) onProblem(message);
 			const parsed = parseSession(entries, subagents);
+			if (!parsed && unknown.length) onProblem(`${reader.agent}: a fork cannot be told from its copy, so it is not shown`);
 			if (!parsed || parsed.start < cutoff) continue;
 			const reported = new Set(parsed.events.flatMap((event, index) => (event.cost === undefined ? [] : [index])));
 			parsed.events = priceEvents(parsed.events, rates);

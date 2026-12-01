@@ -51,6 +51,13 @@ test('a session that cannot be read is a problem with a count, and the others st
 	assert.equal(index.sessions.length, 1);
 });
 
+test('a session that says nothing of its work is a problem with a count, not a silence', () => {
+	const fork = () => ({ rows: [], subagents: {}, unknown: ['requests' as const] });
+	const empty = () => ({ rows: [], subagents: {} });
+	const { index } = build([reader('codex', { x: fork, y: fork, z: empty })], 'silent');
+	assert.deepEqual(index.problems, ['codex: a fork cannot be told from its copy, so it is not shown (2 files)']);
+});
+
 test('agents: a list or a comma list, and an unknown name is refused', () => {
 	assert.deepEqual(agentsOf('codex, claude', '--agent'), ['claude', 'codex']);
 	assert.deepEqual(agentsOf(['codex'], 'agents'), ['codex']);

@@ -67,11 +67,11 @@ The viewer reads `~/.codex/sessions` (or `$CODEX_HOME/sessions`), and no other f
 
 ### opencode sessions
 
-The viewer reads `~/.local/share/opencode/opencode.db` (or `$XDG_DATA_HOME/opencode/opencode.db`), read-only. The same file holds the logins of opencode: the reader selects named columns of the tables `session`, `message`, `part`, `session_v2` and `session_message`, and no other table. It was checked on opencode 1.18 to 2.3.
+The viewer reads `~/.local/share/opencode/opencode.db` (or `$XDG_DATA_HOME/opencode/opencode.db`), read-only. SQLite still updates its index file `opencode.db-shm` at each read. The same file holds the logins of opencode: the reader selects named columns of the tables `session`, `message`, `part`, `session_v2` and `session_message`, and no other table. It was checked on opencode 1.18 to 2.3.
 
 - The cost is the one that opencode gives for each request. opencode 2 gives 0 for billed tokens: that cost is unknown, unless `prices` names the model.
-- opencode 2 also counts some tokens outside the messages. The total of a session can be a little under the total of opencode: 0.01 % of the tokens over the 21 sessions of opencode 2 on one machine.
-- A forked session shows as unknown.
+- The total of a session of opencode 2 can be a little under the total of opencode: 0.01 % of the tokens over 21 sessions on one machine. The cause is not known.
+- A forked session is not shown: nothing tells its work from the copy that it starts with. The build reports it.
 
 ## Configuration
 
