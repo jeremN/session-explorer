@@ -375,7 +375,8 @@ test('a campaign cell names the most frequent failing test of its config, and th
 	const data = campaign();
 	(data.report.configs[0].pooled.pass as Record<string, unknown>).infra = { config: 1, reference: 1 };
 	const out = renderCampaign(data, { alpha: ev });
-	assert.match(out, /2 pannes d’infra écartées du calcul de la réussite/);
+	// An agent can make its check fail this way: the sentence gives the worst case.
+	assert.match(out, /2 pannes d’infra écartées du calcul de la réussite : à revérifier \(comptées en échec : 5\/7 contre 3\/7\)\./);
 	assert.doesNotMatch(out, /comme un échec/);
 });
 

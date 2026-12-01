@@ -385,12 +385,13 @@ const LEVEL = { net: ['net', 'info'], trend: ['tendance', 'warning'], none: ['pa
 function renderVerdicts(report, evals) {
 	const items = report.configs.map((config) => {
 		const { level, text } = verdictOf(config.name, config.pooled);
-		const out = config.pooled.pass.infra;
+		const { pass } = config.pooled;
+		const out = pass.infra;
 		// A report saved before the field counts them as failures.
 		const infra = out ? out.config + out.reference : Object.values(evals).flatMap((ev) => ev?.runs ?? []).filter((run) => (run.config === config.name || run.config === report.reference) && run.acceptance?.infra).length;
 		const many = infra > 1;
 		const panne = infra + (many ? ' pannes d’infra ' : ' panne d’infra ');
-		const warning = infra === 0 ? '' : ' ' + panne + (out ? (many ? 'écartées' : 'écartée') + ' du calcul de la réussite.' : (many ? 'comptent comme des échecs' : 'compte comme un échec') + ' : à revérifier.');
+		const warning = infra === 0 ? '' : ' ' + panne + (out ? (many ? 'écartées' : 'écartée') + ' du calcul de la réussite : à revérifier (' + (many ? 'comptées' : 'comptée') + ' en échec : ' + pass.config.passed + '/' + (pass.config.n + out.config) + ' contre ' + pass.reference.passed + '/' + (pass.reference.n + out.reference) + ').' : (many ? 'comptent comme des échecs' : 'compte comme un échec') + ' : à revérifier.');
 		return '<li>' + pill(...LEVEL[level]) + ' <span>' + esc(text + warning) + '</span></li>';
 	});
 	return '<section class="panel"><h3>Verdict</h3><p class="note">Face à la référence ' + esc(report.reference) + help('reference') + ', toutes tâches réunies. Net ou tendance' + help('verdict') + '</p><ul class="ev-verdicts">' + items.join('') + '</ul></section>';

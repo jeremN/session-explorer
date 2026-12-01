@@ -169,3 +169,16 @@ test('a spec where one side has only infra failures leaves the pass rate of both
 	assert.deepEqual(pooled.pass.infra, { config: 2, reference: 0 });
 	assert.deepEqual(buildReport([broken], options).configs, []);
 });
+
+test('an infra check after a timeout, or after an agent that stopped partway, stays a failure', () => {
+	const worked = { billedTokens: 10 } as RunRecord['metrics'];
+	const broken: ReportEval = { name: 'one', runs: [run('tested', 1, true), run('tested', 2, false, { ...infra, status: 'timeout' }), run('tested', 3, false, { ...infra, status: 'error', metrics: worked }), run('base', 1, true)] };
+	const { pass } = buildReport([broken], options).configs[0].pooled;
+	assert.deepEqual(pass.config, { passed: 1, n: 3 });
+	assert.ok(!('infra' in pass));
+});
+
+test('the text report gives the pass rate with the infra failures as failures too', () => {
+	const broken: ReportEval = { name: 'one', runs: [run('tested', 1, true), run('tested', 2, false, infra), run('base', 1, true)] };
+	assert.match(renderReport(buildReport([broken], options)), /infra failures left out: 1 and 0 \(as failures: 1\/2 vs 1\/1\)/);
+});
