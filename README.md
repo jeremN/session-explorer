@@ -117,6 +117,7 @@ One JSON file per eval. Paths in it resolve against the spec directory.
 | `task.acceptance.command` | Required. It runs in the clone after the agent stops, with `EVAL_SPEC_DIR` set. Exit code 0 means passed. Keep the check script next to the spec, outside the clone. |
 | `task.acceptance.timeoutSec` | Default 300. |
 | `task.acceptance.passEnv` | Optional names of host variables for the acceptance command. See [Environment of the checks](#environment-of-the-checks). |
+| `task.acceptance.failedPattern` | Optional regex (multiline) that finds the failing tests in the output of the acceptance command. Its first group is the name of the test. Without it, the runner reads vitest and node:test. |
 | `task.container` | Optional. The acceptance command runs in a container. See [Check container](#check-container). |
 | `task.mirror` | Optional. Set `false` to clone each run from `task.repo` itself, not from the mirror. See [Mirror](#mirror). |
 | `task.hiddenTests` | Optional `{ commit, paths }`. The runner copies these files from `commit` in `task.repo` into the clone after the agent stops and after the diff, then runs the acceptance command. Use it for a task mined from a past session: `commit` is the solution, `paths` are its tests. |
@@ -718,7 +719,7 @@ Under `eval-runner/out/<evalId>/`, which git ignores. `evalId` is the UTC date, 
 | `runs/<runId>/transcript.jsonl`, `subagents/` | Copy of the transcript. For Codex and opencode, the transcript built from the events. |
 | `runs/<runId>/session.json` | The session file of the viewer. |
 | `runs/<runId>/diff.patch` | The final diff against the setup commit. |
-| `runs/<runId>/acceptance.log` | The last 64 KB of the acceptance output. |
+| `runs/<runId>/acceptance.log` | The last 64 KB of the acceptance output. `eval.json` holds the names of the failing tests (`acceptance.failed`, 50 at most). |
 | `runs/<runId>/grade-<name>.log` | The stdout and the stderr of the command grader `<name>`. |
 | `eval-runner/out/index.json` | The list of evals. |
 | `eval-runner/out/campaigns/<id>/` | A campaign: `campaign.json` and one eval folder per spec. See [Campaign](#campaign). |
