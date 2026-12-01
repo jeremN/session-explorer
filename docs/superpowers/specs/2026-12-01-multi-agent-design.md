@@ -121,6 +121,7 @@ An agent filter next to the session picker, and the agent name on each session. 
 ### What waits for a measure
 
 - **cache-warn for Codex.** On 152 requests after a pause of 5 to 60 minutes, the median cached share is 0.86 to 0.88, and 9 to 18 % of these requests have less than half of their input cached. After a pause under 5 minutes, it is 0.99 and 1 %. So a cold cache exists and is rarer than on Claude Code. The waste in dollars comes first, from the reader, and the decision after it.
+- **eval:mine** keeps reading Claude Code sessions only, until the readers have run for a while.
 - **hook-heartbeat.** The probe found no row about hooks in the main row types of Codex, and no hook row in the Grok sample. The present verdict needs such rows. The tool stays Claude Code only, and says so.
 
 ## Delivery
