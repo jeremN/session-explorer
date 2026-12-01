@@ -235,7 +235,8 @@ export function codexReader(root = codexSessions()): Reader {
 				if (sinceMs !== undefined && statSync(path).mtimeMs < sinceMs) continue;
 				const row = firstRow(path);
 				const meta = row?.type === 'session_meta' ? row.payload : undefined;
-				if (!text(meta?.id) || !text(meta?.cwd)) {
+				// The id becomes a file name.
+				if (!/^[A-Za-z0-9-]+$/.test(text(meta?.id)) || !text(meta?.cwd)) {
 					// An empty file is a session that did not start yet.
 					if (statSync(path).size > 0) onProblem?.('codex: a file does not start with a session_meta row');
 					continue;

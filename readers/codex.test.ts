@@ -158,6 +158,14 @@ test('a subagent of a subagent joins the root, and a subagent with no root in th
 	assert.deepEqual([...reader.list({ projects: /^-other$/ })], []);
 });
 
+test('an id that is not a plain name is refused: it names the file of the session', () => {
+	const root = join(temp, 'ids');
+	write(root, 'x', [meta('../../x')]);
+	const problems: string[] = [];
+	assert.deepEqual([...codexReader(root).list({ projects: /./, onProblem: (message) => problems.push(message) })], []);
+	assert.deepEqual(problems, ['codex: a file does not start with a session_meta row']);
+});
+
 test('two files that name each other as parent do not loop', () => {
 	const root = join(temp, 'loop');
 	write(root, 'one', [meta('one', { parent_thread_id: 'two' })]);
