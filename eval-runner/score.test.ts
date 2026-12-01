@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { readLines } from '../context-tracer/tracer.ts';
+import { readLines } from '../readers/claude.ts';
 import { scoreRun } from './score.ts';
 
 // The knowledge config of the user must not change the verdicts of a test.

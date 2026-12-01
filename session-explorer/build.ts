@@ -1,22 +1,22 @@
 // Session Explorer build: writes one index and one event file per Claude Code session.
 // Usage: node build.ts [--days 30] [--projects <regex>] [--waste] [--serve] [--port 4173]
 import { randomBytes } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { homedir } from 'node:os';
 import { basename, extname, join, resolve, sep } from 'node:path';
 
-import { listJsonl, loadConfig, readLines, traceTasks } from '../context-tracer/tracer.ts';
+import { loadConfig, traceTasks } from '../context-tracer/tracer.ts';
 import type { TaskSpan } from '../context-tracer/tracer.ts';
+import { claudeProjects, claudeReader } from '../readers/claude.ts';
 import { allowedHost, handleApi, withToken } from './api.ts';
 import { behaviorOf } from './behavior.ts';
 import type { BehaviorMetrics } from './behavior.ts';
 import { createLauncher, listSuites } from './launcher.ts';
 import type { Launcher, Suite } from './launcher.ts';
 import { parseSession } from './parse.ts';
-import type { AgentMeta, ParsedSession, SessionEvent } from './parse.ts';
+import type { ParsedSession, SessionEvent } from './parse.ts';
 import { RATES, costOf, modelKey } from './price.ts';
 import type { Rate } from './price.ts';
 import { createdMrs, mrMentions } from './mr.ts';
@@ -103,19 +103,6 @@ export function resolveRequest(url: string, viewerDir: string, outDir: string, e
 
 export { allowedHost };
 
-export function readAgentMeta(subagentFiles: string[]) {
-	const meta: Record<string, AgentMeta> = {};
-	for (const file of subagentFiles) {
-		try {
-			const { agentType, description } = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8'));
-			meta[basename(file, '.jsonl').replace(/^agent-/, '')] = { agentType, description };
-		} catch {
-			// An old subagent transcript has no meta file. The parser then names it "subagent".
-		}
-	}
-	return meta;
-}
-
 export function createApp({ viewerDir, outDir, evalDir, launcher, suites, token }: { viewerDir: string; outDir: string; evalDir: string; launcher: Launcher; suites: () => Suite[]; token: string }): Server {
 	const server = createServer(async (request, response) => {
 		const { port } = server.address() as AddressInfo;
@@ -167,21 +154,14 @@ function serve(viewerDir: string, outDir: string, evalDir: string, port: number)
 	});
 }
 
-function main() {
-	const argument = (flag: string) => {
-		const index = process.argv.indexOf(flag);
-		return index === -1 ? undefined : process.argv[index + 1];
-	};
-	const days = Number(argument('--days') ?? 30);
-	const config = loadConfig();
-	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
-	const port = Number(argument('--port') ?? 4173);
-	const outDir = join(import.meta.dirname, 'out');
-	const viewerDir = join(import.meta.dirname, 'viewer');
-	// Eval results live apart from `outDir`: the build deletes `outDir` at each run.
-	const evalDir = join(import.meta.dirname, '..', 'eval-runner', 'out');
-	const root = join(homedir(), '.claude', 'projects');
-	const cutoffMs = Date.now() - days * 86_400_000;
+const dollars = (value: number) => Math.round(value * 100) / 100;
+
+// Where the sessions are, which ones count, and the time that the window and the output start from.
+export type BuildOptions = { root: string; outDir: string; days: number; projects: RegExp; now: number };
+
+// Writes index.json, waste.json and one file per session. `outDir` is deleted first.
+export function buildSessions({ root, outDir, days, projects, now }: BuildOptions) {
+	const cutoffMs = now - days * 86_400_000;
 	const cutoff = new Date(cutoffMs).toISOString();
 
 	rmSync(outDir, { recursive: true, force: true });
@@ -191,29 +171,25 @@ function main() {
 	const unpriced = new Set<string>();
 	const wasted: SessionWaste[] = [];
 	const mentions: Array<{ session: string; mentions: MrMention[] }> = [];
-	for (const project of readdirSync(root).filter((name) => projects.test(name))) {
-		for (const file of listJsonl(join(root, project))) {
-			// A session that started inside the window was written inside the window.
-			if (statSync(file).mtimeMs < cutoffMs) continue;
-			const subagentFiles = listJsonl(join(file.slice(0, -'.jsonl'.length), 'subagents'));
-			const entries = [file, ...subagentFiles].flatMap(readLines);
-			const parsed = parseSession(entries, readAgentMeta(subagentFiles));
-			if (!parsed || parsed.start < cutoff) continue;
-			parsed.events = priceEvents(parsed.events);
-			for (const event of parsed.events) if (event.kind === 'llm' && event.cost === null) unpriced.add(modelKey(event.model ?? ''));
-			const { tasks } = traceTasks(entries);
-			const id = basename(file, '.jsonl');
-			rows.push(summarizeSession(id, project, parsed, tasks, behaviorOf(entries).metrics));
-			mentions.push({ session: id, mentions: mrMentions(entries) });
-			wasted.push({ session: id, project, title: parsed.title, start: parsed.start, ...findWaste(parsed.events, parsed.agents) });
-			writeFileSync(join(outDir, 'sessions', `${id}.json`), JSON.stringify({ id, title: parsed.title, agents: parsed.agents, events: parsed.events, tasks }));
-		}
+	const reader = claudeReader(root);
+	// A session that started inside the window was written inside the window.
+	for (const ref of reader.list({ projects, sinceMs: cutoffMs })) {
+		const { id, project } = ref;
+		const { rows: entries, subagents } = reader.read(ref);
+		const parsed = parseSession(entries, subagents);
+		if (!parsed || parsed.start < cutoff) continue;
+		parsed.events = priceEvents(parsed.events);
+		for (const event of parsed.events) if (event.kind === 'llm' && event.cost === null) unpriced.add(modelKey(event.model ?? ''));
+		const { tasks } = traceTasks(entries);
+		rows.push(summarizeSession(id, project, parsed, tasks, behaviorOf(entries).metrics));
+		mentions.push({ session: id, mentions: mrMentions(entries) });
+		wasted.push({ session: id, project, title: parsed.title, start: parsed.start, ...findWaste(parsed.events, parsed.agents) });
+		writeFileSync(join(outDir, 'sessions', `${id}.json`), JSON.stringify({ id, title: parsed.title, agents: parsed.agents, events: parsed.events, tasks }));
 	}
 	rows.sort((a, b) => b.start.localeCompare(a.start));
 	const created = createdMrs(mentions);
 	for (const row of rows) row.mrs = created[row.id] ?? [];
-	const generatedAt = new Date().toISOString();
-	const dollars = (value: number) => Math.round(value * 100) / 100;
+	const generatedAt = new Date(now).toISOString();
 	const inDollars = ({ count, overWarm }: { count: number; overWarm: number }) => ({ count, overWarm: dollars(overWarm) });
 	const totals = totalsOf(wasted);
 	const waste = {
@@ -229,6 +205,24 @@ function main() {
 	// Private file: it holds error messages. Only the totals above follow the harness/v1 contract.
 	const totalCost = dollars(rows.reduce((total, row) => total + row.cost, 0));
 	writeFileSync(join(outDir, 'waste.json'), JSON.stringify({ generatedAt, days, totalCost, ...flattenFindings(wasted) }));
+	return { rows, waste, totalCost, unpriced };
+}
+
+function main() {
+	const argument = (flag: string) => {
+		const index = process.argv.indexOf(flag);
+		return index === -1 ? undefined : process.argv[index + 1];
+	};
+	const days = Number(argument('--days') ?? 30);
+	const config = loadConfig();
+	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
+	const port = Number(argument('--port') ?? 4173);
+	const outDir = join(import.meta.dirname, 'out');
+	const viewerDir = join(import.meta.dirname, 'viewer');
+	// Eval results live apart from `outDir`: the build deletes `outDir` at each run.
+	const evalDir = join(import.meta.dirname, '..', 'eval-runner', 'out');
+	const root = claudeProjects();
+	const { rows, waste, totalCost, unpriced } = buildSessions({ root, outDir, days, projects, now: Date.now() });
 
 	console.log(`${rows.length} sessions written to ${outDir}`);
 	if (unpriced.size > 0) console.log(`Models without a price (cost not counted): ${[...unpriced].join(', ')}`);

@@ -1,6 +1,6 @@
 # Multi-agent: read and evaluate sessions of Codex, opencode and Grok
 
-Date: 2026-12-01. Status: draft, for approval.
+Date: 2026-12-01. Status: approved.
 
 ## Intent
 
@@ -63,7 +63,7 @@ A new folder `readers/`, with one module per agent and an index.
 
 ```ts
 type AgentName = 'claude' | 'codex' | 'opencode' | 'grok';
-type SessionRef = { agent: AgentName; id: string; cwd: string; path: string; mtimeMs: number; parentId?: string; origin?: string };
+type SessionRef = { agent: AgentName; id: string; project: string; path: string; mtimeMs: number; parentId?: string; origin?: string };
 type SessionRows = { rows: unknown[]; subagents: Record<string, AgentMeta>; title?: string; costUsd?: number | null; unknown: string[]; problems: string[] };
 type Reader = { agent: AgentName; list(sinceMs: number): SessionRef[]; read(ref: SessionRef): SessionRows };
 ```
@@ -74,7 +74,7 @@ type Reader = { agent: AgentName; list(sinceMs: number): SessionRef[]; read(ref:
 
 `session-explorer/build.ts` and `context-tracer/tracer.ts` loop over the readers in place of `~/.claude/projects`. The Claude Code reader is the present code, moved. `--agent <names>` and `"agents"` in the config limit them. The default is all the agents found.
 
-The regex `--projects` matches a Claude Code folder name today. For the other agents it matches the working directory, written the same way (`/` becomes `-`), so one regex serves all. Session ids get the agent as a prefix in the output (`codex:<id>`), and a Claude Code id stays as it is: the saved links keep working.
+The regex `--projects` matches a Claude Code folder name today. For the other agents it matches the working directory, written the same way (each character that is not a letter or a digit becomes `-`), so one regex serves all. This rule gives the Claude Code folder name for 6923 of 6924 sessions. A Claude Code session keeps its real folder name. Session ids get the agent as a prefix in the output (`codex:<id>`), and a Claude Code id stays as it is: the saved links keep working.
 
 ### Codex
 
@@ -140,7 +140,9 @@ Each step is a pull request and can stop there.
 - Per reader: each row type, an unknown row type, a cut last line, a file that another process is writing, a fork, a subagent, a session with no cost.
 - A count check on the real sessions, by hand and with numbers only, before each merge: requests and tokens of the reader against the totals that the agent saved.
 
-## Open decisions for the owner
+## Decisions of the owner
+
+The owner agreed with the three recommendations.
 
 1. **Prices of the Codex models.** Recommended: unknown by default, and you fill `prices` if you want dollars.
 2. **Codex sessions before 0.149** (343 files). Recommended: read what they give, and mark the commands unknown for the versions that hide them.
