@@ -448,7 +448,7 @@ function renderHead(){
 }
 function renderErrors(){
   const box=$('#errs');box.innerHTML='';box.scrollTop=0;
-  if(!S.errors.length){box.innerHTML='<p class="note">Aucune erreur dans cette session.</p>';return}
+  if(!S.errors.length){box.innerHTML='<p class="note">'+(S.row.unknown?.includes('commands')?'Erreurs inconnues : cette session ne dit pas toutes ses commandes.':'Aucune erreur dans cette session.')+'</p>';return}
   S.errors.forEach(g=>{
     const b=document.createElement('button');b.type='button';b.className='errrow';
     b.innerHTML='<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style="margin-top:3px"><path d="M6 0l6 6-6 6-6-6z" fill="var(--crit)"/></svg><span><span class="msg"></span></span><span class="n">×'+g.n+'</span>';
