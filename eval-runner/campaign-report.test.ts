@@ -145,3 +145,40 @@ test('two evals of the same spec keep a row each: the second one gets a number',
 	assert.deepEqual(report.specs, ['one', 'one (2)']);
 	assert.equal(report.configs[0].pooled.n.config, 12);
 });
+
+const infra = { acceptance: { exitCode: 3, passed: false, timedOut: false, durationMs: 1, infra: true } };
+
+test('a run whose check failed for an infra reason is no pass-rate sample, and its cost still counts', () => {
+	const broken: ReportEval = { name: 'one', runs: [run('tested', 1, true, { cost: 1 }), run('tested', 2, true, { cost: 1 }), run('tested', 3, false, { cost: 1, ...infra }), run('base', 1, true, { cost: 1 }), run('base', 2, false, { cost: 1 })] };
+	const { pooled } = buildReport([broken], options).configs[0];
+	assert.deepEqual(pooled.pass.config, { passed: 2, n: 2 });
+	assert.deepEqual(pooled.pass.reference, { passed: 1, n: 2 });
+	assert.deepEqual(pooled.n, { config: 2, reference: 2 });
+	assert.deepEqual(pooled.pass.infra, { config: 1, reference: 0 });
+	near(pooled.pass.diff, 0.5, 1e-9);
+	assert.deepEqual(pooled.metrics.cost.n, { config: 3, reference: 2 });
+	// With no infra failure, the cell has the shape of before.
+	assert.ok(!('infra' in buildReport(evals, options).configs[0].pooled.pass));
+});
+
+test('a spec where one side has only infra failures leaves the pass rate of both sides', () => {
+	const broken: ReportEval = { name: 'four', runs: [run('tested', 1, false, infra), run('tested', 2, false, infra), run('base', 1, true), run('base', 2, true)] };
+	const { perSpec, pooled } = buildReport([...evals, broken], options).configs[0];
+	assert.equal(perSpec.four, undefined);
+	assert.deepEqual([pooled.pass.config, pooled.pass.reference], [{ passed: 13, n: 18 }, { passed: 7, n: 18 }]);
+	assert.deepEqual(pooled.pass.infra, { config: 2, reference: 0 });
+	assert.deepEqual(buildReport([broken], options).configs, []);
+});
+
+test('an infra check after a timeout, or after an agent that stopped partway, stays a failure', () => {
+	const worked = { billedTokens: 10 } as RunRecord['metrics'];
+	const broken: ReportEval = { name: 'one', runs: [run('tested', 1, true), run('tested', 2, false, { ...infra, status: 'timeout' }), run('tested', 3, false, { ...infra, status: 'error', metrics: worked }), run('base', 1, true)] };
+	const { pass } = buildReport([broken], options).configs[0].pooled;
+	assert.deepEqual(pass.config, { passed: 1, n: 3 });
+	assert.ok(!('infra' in pass));
+});
+
+test('the text report gives the pass rate with the infra failures as failures too', () => {
+	const broken: ReportEval = { name: 'one', runs: [run('tested', 1, true), run('tested', 2, false, infra), run('base', 1, true)] };
+	assert.match(renderReport(buildReport([broken], options)), /infra failures left out: 1 and 0 \(as failures: 1\/2 vs 1\/1\)/);
+});

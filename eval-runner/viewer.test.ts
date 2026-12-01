@@ -371,6 +371,13 @@ test('a campaign cell names the most frequent failing test of its config, and th
 	assert.match(cells[1], /échoue surtout sur : <span title="two &lt;b&gt;">two &lt;b&gt;<\/span> \(2 runs sur 3\)/);
 	assert.doesNotMatch(cells[2], /échoue surtout/);
 	assert.match(html, /1 panne d’infra compte comme un échec/);
+	// A report that leaves them out says so.
+	const data = campaign();
+	(data.report.configs[0].pooled.pass as Record<string, unknown>).infra = { config: 1, reference: 1 };
+	const out = renderCampaign(data, { alpha: ev });
+	// An agent can make its check fail this way: the sentence gives the worst case.
+	assert.match(out, /2 pannes d’infra écartées du calcul de la réussite : à revérifier \(comptées en échec : 5\/7 contre 3\/7\)\./);
+	assert.doesNotMatch(out, /comme un échec/);
 });
 
 test('each help button of the campaign view has its definition in the glossary', async () => {

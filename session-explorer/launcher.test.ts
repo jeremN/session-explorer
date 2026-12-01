@@ -342,7 +342,8 @@ test('a campaign that a terminal resumes does not resume here', async () => {
 	await until(() => !launcher.current().running);
 	const terminal = nodeSpawn(process.execPath, [join(root, 'fake-campaign.mjs'), '--resume', join(out, 'campaigns', id), '--out', out], { env: { ...process.env, FAKE_CAMPAIGN: 'run' }, stdio: 'ignore' });
 	try {
-		await until(() => JSON.parse(readFileSync(join(out, 'campaigns', id, 'campaign.json'), 'utf8')).status === 'running');
+		// The file can be half written.
+		await until(() => readFileSync(join(out, 'campaigns', id, 'campaign.json'), 'utf8').includes('"status":"running"'));
 		await assert.rejects(launcher.start({ resume: id }), status(409));
 		assert.equal(calls.length, 1);
 	} finally {

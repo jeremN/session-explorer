@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 
 import { bootstrapCI, fisherExact, permutationTest, powerRuns, visibleDiff } from './inference.ts';
 import type { Stat, Stratum } from './inference.ts';
+import { verdictOf } from './matrix.ts';
 import { median } from './stats.ts';
 import type { RunRecord } from './stats.ts';
 
@@ -14,8 +15,8 @@ export type ReportOptions = { reference: string; resamples?: number; seed?: numb
 
 type Pair = { config: number; reference: number };
 // `power`: the runs per config that would confirm the two rates. `visible`: the smallest difference from the rate of the
-// reference that the two samples can show.
-export type PassStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; visible?: number };
+// reference that the two samples can show. `infra`: the runs left out, because their check failed for an infra reason.
+export type PassStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; visible?: number; infra?: Pair };
 // `config` and `reference`: the median of the values. `diff`: the stratified difference of the medians.
 export type MetricStat = { config: number; reference: number; n: Pair; diff: number; p: number; ci: [number, number] };
 // `findings`: the mean count of findings per run, a finer signal than the share of flagged runs when the verdict of a
@@ -69,7 +70,13 @@ const rate = (counts: { n: number }, hits: number) => (counts.n === 0 ? 0 : hits
 
 function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resamples: number; seed: number }): Cell | undefined {
 	const draws = (what: string, stat: Stat) => ({ stat, resamples, seed: seedOf(seed, `${label}|${what}`) });
-	const passes = strataOf(pairs, (run) => (run.acceptance?.passed ? 1 : 0));
+	// An infra failure says nothing about the agent. Its cost and its diff still do: the metrics and the grades keep the run.
+	// After a timeout, or an agent that stopped partway, the run is a failure whatever the check says.
+	const judged = (runs: RunRecord[]) => runs.filter((run) => !(run.acceptance?.infra && verdictOf(run) === 'out'));
+	const infra = { config: 0, reference: 0 };
+	for (const side of ['config', 'reference'] as const) for (const pair of pairs) infra[side] += pair[side].length - judged(pair[side]).length;
+	const kept = pairs.map((pair) => ({ ...pair, config: judged(pair.config), reference: judged(pair.reference) })).filter((pair) => pair.config.length > 0 && pair.reference.length > 0);
+	const passes = strataOf(kept, (run) => (run.acceptance?.passed ? 1 : 0));
 	const n = nOf(passes);
 	if (n.config === 0 || n.reference === 0) return undefined;
 	const passed = { config: total(all(passes, 'a')), reference: total(all(passes, 'b')) };
@@ -83,7 +90,8 @@ function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resample
 		p: fisherExact(passed.config, n.config - passed.config, passed.reference, n.reference - passed.reference),
 		ci: [ci.low, ci.high],
 		power: powerRuns(rates.config, rates.reference, { seed: seedOf(seed, `${label}|pass|power`), simulations: 1000 }),
-		...(visible === undefined ? {} : { visible })
+		...(visible === undefined ? {} : { visible }),
+		...(infra.config + infra.reference === 0 ? {} : { infra })
 	};
 
 	const metrics: Record<string, MetricStat> = {};
@@ -165,7 +173,7 @@ export function renderReport(report: Report): string {
 		lines.push('  pass rate');
 		for (const [label, cell] of rows) {
 			const { pass } = cell;
-			lines.push(`    ${label.padEnd(width)}${`${pass.config.passed}/${pass.config.n}`.padStart(6)} ${percent(rate(pass.config, pass.config.passed)).padStart(6)} vs ${`${pass.reference.passed}/${pass.reference.n}`.padStart(5)} ${percent(rate(pass.reference, pass.reference.passed)).padStart(6)}   ${points(pass.diff)} [${points(pass.ci[0])}, ${points(pass.ci[1])}]  Fisher ${pText(pass.p)}  ${powerText(pass.power, pass.diff)}`);
+			lines.push(`    ${label.padEnd(width)}${`${pass.config.passed}/${pass.config.n}`.padStart(6)} ${percent(rate(pass.config, pass.config.passed)).padStart(6)} vs ${`${pass.reference.passed}/${pass.reference.n}`.padStart(5)} ${percent(rate(pass.reference, pass.reference.passed)).padStart(6)}   ${points(pass.diff)} [${points(pass.ci[0])}, ${points(pass.ci[1])}]  Fisher ${pText(pass.p)}  ${powerText(pass.power, pass.diff)}${pass.infra ? `  infra failures left out: ${pass.infra.config} and ${pass.infra.reference} (as failures: ${pass.config.passed}/${pass.config.n + pass.infra.config} vs ${pass.reference.passed}/${pass.reference.n + pass.infra.reference})` : ''}`);
 		}
 		const keys = [...new Set(rows.flatMap(([, cell]) => Object.keys(cell.metrics)))];
 		for (const key of keys) {
