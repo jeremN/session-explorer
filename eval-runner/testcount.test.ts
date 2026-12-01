@@ -94,6 +94,8 @@ not ok 4 - group
 test('failedTests reads vitest: each test once, the file that does not load, through colors', () => {
 	assert.deepEqual(failedTests(VITEST), ['test/price.test.ts > price > formats cents', 'test/price.test.ts > price > rounds', 'test/gone.test.ts']);
 	assert.deepEqual(failedTests('\u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m a.test.ts\u001b[2m > \u001b[22mone\n'), ['a.test.ts > one']);
+	// `includeTaskLocation` adds the line and the column. The same test has one name in each environment.
+	assert.deepEqual(failedTests(' FAIL  |web| src/(a b)/x.test.ts:61 > one > at 10:30 > two\n FAIL  y.test.ts:27:2 > three\n'), ['src/(a b)/x.test.ts > one > at 10:30 > two', 'y.test.ts > three']);
 	// A jest FAIL line names a file, not a test.
 	assert.equal(failedTests(' FAIL src/a.test.js\n  ● one › two\n'), undefined);
 });

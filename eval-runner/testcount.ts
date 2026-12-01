@@ -39,7 +39,9 @@ const clean = (name: string) => name.replace(/[\u0000-\u001f\u007f-\u009f\u2028\
 function vitestName(line: string): string | undefined {
 	const text = /^\s*FAIL\s+(?:\|[^|]{1,100}\|\s+)?(\S.*)$/.exec(line)?.[1];
 	if (!text) return undefined;
-	if (text.includes(' > ')) return text;
+	const end = text.indexOf(' > ');
+	// `file:line` or `file:line:column`, from the option `includeTaskLocation` of vitest.
+	if (end > 0) return text.slice(0, end).replace(/:\d+(?::\d+)?$/, '') + text.slice(end);
 	const at = text.indexOf(' [ ');
 	return at > 0 && text.trimEnd().endsWith(' ]') ? text.slice(0, at) : undefined;
 }
