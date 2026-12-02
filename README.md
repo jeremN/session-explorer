@@ -82,6 +82,8 @@ The viewer reads `updates.jsonl` in each folder of `~/.grok/sessions` (or `$GROK
 - A turn that has no usage row makes the requests of the session unknown.
 - A session with subagents hides their commands and requests: no sample had one. The build reports it.
 - A shell command that exits with a code other than 0 counts as an error. A grep with no match does not.
+- Each sample session holds one prompt. The reader takes the usage of a turn as the usage of that turn only, not a running total: no sample proves it.
+- Grok calls an MCP tool through `use_tool`. The tracer does not see a qmd search made that way, so the brain verdict of a Grok task is not proven.
 
 ## Configuration
 
@@ -98,7 +100,7 @@ The configuration file is optional. The tool reads `$SESSION_EXPLORER_CONFIG`, o
   },
   "memory": { "collections": ["agent-memory"] },
   "commands": { "test": ["^make check\\b"] },
-  "agents": ["claude", "codex", "opencode"],
+  "agents": ["claude", "codex", "opencode", "grok"],
   "prices": { "some-model": { "input": 2, "output": 10, "cacheRead": 0.1 } },
   "suites": ["~/evals/my-app"],
   "vars": { "REPO": "~/code/my-app", "PNPM_STORE": "~/code/my-app/.pnpm-store" }
