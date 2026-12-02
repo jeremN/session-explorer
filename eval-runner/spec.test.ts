@@ -146,6 +146,11 @@ test('agent: claude stays unset, codex and opencode refuse the Claude Code optio
 	failure(withConfig({ agent: 'codex', permissionMode: 'auto' }), 'spec.configs[0].permissionMode');
 	failure(withConfig({ agent: 'codex', skills: ['./s'] }), 'spec.configs[0].skills');
 	failure(withConfig({ agent: 'codex', sandbox: false }), 'spec.configs[0].sandbox');
+	assert.equal(validateSpec(withConfig({ agent: 'grok', model: 'grok-x', effort: 'minimal' }), '/s').configs[0].effort, 'minimal');
+	failure(withConfig({ agent: 'grok', sandbox: false }), 'spec.configs[0].sandbox');
+	failure(withConfig({ agent: 'grok', container: true }), 'spec.configs[0].container');
+	failure(withConfig({ agent: 'grok', price: { input: 1, output: 2 } }), 'spec.configs[0].price');
+	failure(withConfig({ agent: 'grok', settings: {} }), 'spec.configs[0].settings');
 	failure(withConfig({ agent: 'opencode', model: 'go/flash' }), 'spec.configs[0].sandbox');
 	failure(withConfig({ agent: 'opencode', sandbox: false }), 'spec.configs[0].model');
 	assert.equal(validateSpec(withConfig({ agent: 'opencode', model: 'go/flash', sandbox: false }), '/s').configs[0].sandbox, false);

@@ -1,5 +1,5 @@
 // Eval runner: runs one task under several Claude Code configurations, N times each, and scores every run.
-// Usage: node eval-runner/run.ts <spec.json> [--dry-run] [--runs N] [--only <config>[,<config>]] [--keep] [--no-cache] [--no-grade] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]
+// Usage: node eval-runner/run.ts <spec.json> [--dry-run] [--runs N] [--only <config>[,<config>]] [--keep] [--no-cache] [--no-grade] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
 // Exit codes: 0 done (or --help, or a dry run), 1 a run failed to start or an I/O error, 2 invalid spec or arguments.
 import { randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { cacheKey, readCache, writeCache } from './cache.ts';
-import { claudeInvocation, claudeOutcome, codexHome, codexInvocation, codexOutcome, opencodeConfigHome, opencodeInvocation, opencodeOutcome } from './agents.ts';
+import { claudeInvocation, claudeOutcome, codexHome, codexInvocation, codexOutcome, grokHome, grokInvocation, grokOutcome, opencodeConfigHome, opencodeInvocation, opencodeOutcome } from './agents.ts';
 import type { Invocation, Outcome } from './agents.ts';
 import { checkImage, stopOnSignal } from './check-container.ts';
 import { checkName, containerCheck, runCheck } from './check.ts';
@@ -29,7 +29,7 @@ import { aggregate } from './stats.ts';
 import type { RunRecord, Status } from './stats.ts';
 import { changeNote, collectDiff, createWorkspace, removeWorkspace, resolveBase, sourceStatus, treeWarning, writeFullPatch } from './workspace.ts';
 
-const USAGE = `Usage: node eval-runner/run.ts <spec.json> [--dry-run] [--runs N] [--only <config>[,<config>]] [--keep] [--no-cache] [--no-grade] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]
+const USAGE = `Usage: node eval-runner/run.ts <spec.json> [--dry-run] [--runs N] [--only <config>[,<config>]] [--keep] [--no-cache] [--no-grade] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
 
   <spec.json>   the eval spec: one task, the configurations, the run count
   --dry-run     validate the spec and print the planned runs. Starts no agent and writes nothing.
@@ -41,6 +41,7 @@ const USAGE = `Usage: node eval-runner/run.ts <spec.json> [--dry-run] [--runs N]
   --claude P    the claude executable (default: claude)
   --codex P     the codex executable (default: codex)
   --opencode P  the opencode executable (default: opencode)
+  --grok P      the grok executable (default: grok)
   --docker P    the docker executable, for a config with container: true (default: docker)
   --out DIR     where the results go (default: eval-runner/out)
   --spec-dir D  the value of EVAL_SPEC_DIR (default: the folder of the spec file). eval diff sets it.
@@ -49,7 +50,7 @@ const USAGE = `Usage: node eval-runner/run.ts <spec.json> [--dry-run] [--runs N]
 export type Options = { specPath: string; dryRun: boolean; runs?: number; only?: string[]; keep: boolean; noCache: boolean; noGrade: boolean; bin: Record<AgentName, string>; docker: string; out: string; specDir?: string };
 
 function parseArgs(argv: string[]): Options | 'help' {
-	const options: Options = { specPath: '', dryRun: false, keep: false, noCache: false, noGrade: false, bin: { claude: 'claude', codex: 'codex', opencode: 'opencode' }, docker: 'docker', out: join(import.meta.dirname, 'out') };
+	const options: Options = { specPath: '', dryRun: false, keep: false, noCache: false, noGrade: false, bin: { claude: 'claude', codex: 'codex', opencode: 'opencode', grok: 'grok' }, docker: 'docker', out: join(import.meta.dirname, 'out') };
 	for (let index = 0; index < argv.length; index++) {
 		const flag = argv[index];
 		const value = () => {
@@ -69,6 +70,7 @@ function parseArgs(argv: string[]): Options | 'help' {
 		else if (flag === '--claude') options.bin.claude = value();
 		else if (flag === '--codex') options.bin.codex = value();
 		else if (flag === '--opencode') options.bin.opencode = value();
+		else if (flag === '--grok') options.bin.grok = value();
 		else if (flag === '--docker') options.docker = value();
 		else if (flag === '--out') options.out = resolve(value());
 		else if (flag === '--spec-dir') options.specDir = resolve(value());
@@ -119,11 +121,12 @@ function invocationOf(config: Config, context: { sessionId: string; perRunUsd: n
 		return containerize(inner, config.agent!, { noProxy: context.serviceNames, image: where.image, name: where.name, clone: where.clone, home: where.home, user: USER, network: networkFor(config, where.name), passEnv: [...(config.containerEnv ?? []), ...(config.agent === 'opencode' ? OPENCODE_KEY_ENVS : [])] }, options.docker);
 	}
 	const agent = config.agent ?? 'claude';
-	const invocation = agent === 'codex' ? codexInvocation(config, where.home, prompt) : agent === 'opencode' ? opencodeInvocation(config, where.home, prompt, where.clone, context.opencodeVersion) : claudeInvocation(config, context, prompt);
+	const invocation = agent === 'codex' ? codexInvocation(config, where.home, prompt) : agent === 'grok' ? grokInvocation(config, where.home, prompt, where.clone, context.sessionId) : agent === 'opencode' ? opencodeInvocation(config, where.home, prompt, where.clone, context.opencodeVersion) : claudeInvocation(config, context, prompt);
 	return { ...invocation, command: options.bin[agent], env: { ...invocation.env, ...serviceEnv, PWD: where.clone } };
 }
 
-function outcomeOf(config: Config, stdout: string, prompt: string, start: number): Outcome {
+function outcomeOf(config: Config, stdout: string, prompt: string, start: number, home: string | undefined): Outcome {
+	if (config.agent === 'grok') return grokOutcome(stdout, { model: config.model, prompt, start, home: home ?? '' });
 	if (config.agent === 'codex') return codexOutcome(stdout, { model: config.model, prompt, start, price: config.price });
 	if (config.agent === 'opencode') return opencodeOutcome(stdout, { model: config.model, prompt, start });
 	return claudeOutcome(stdout);
@@ -172,7 +175,7 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		const agentName = planned.config.agent ?? 'claude';
 		const prompt = spec.task.prompt ?? '';
 		if (planned.config.container) home = containerHome(planned.config.agent!);
-		else home = agentName === 'codex' ? codexHome() : agentName === 'opencode' ? opencodeConfigHome() : undefined;
+		else home = agentName === 'codex' ? codexHome() : agentName === 'opencode' ? opencodeConfigHome() : agentName === 'grok' ? grokHome() : undefined;
 		if (planned.config.container) {
 			network = networkFor(planned.config, name);
 			await startNetwork(exec, network, image, USER, options.docker);
@@ -204,7 +207,7 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		}
 		writeFileSync(join(runDir, agentName === 'claude' ? 'claude.json' : 'events.jsonl'), agent.stdout);
 		if (agent.aborted) throw new Interrupted();
-		const outcome = outcomeOf(planned.config, agent.stdout, prompt, started);
+		const outcome = outcomeOf(planned.config, agent.stdout, prompt, started, home);
 		record.cliCostUsd = outcome.costUsd === null ? null : Math.round(outcome.costUsd * 10_000) / 10_000;
 		const status: Status = agent.timedOut ? 'timeout' : outcome.budget ? 'budget' : agent.code !== 0 || outcome.isError ? 'error' : 'ok';
 		record.status = status;

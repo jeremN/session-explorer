@@ -13,11 +13,11 @@ export class SpecError extends Error {
 
 export const PERMISSION_MODES = ['acceptEdits', 'auto', 'dontAsk', 'plan'] as const;
 export type PermissionMode = (typeof PERMISSION_MODES)[number];
-export const AGENT_NAMES = ['claude', 'codex', 'opencode'] as const;
+export const AGENT_NAMES = ['claude', 'codex', 'opencode', 'grok'] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];
 // These fields drive the Claude Code CLI. The other agents have no such option.
 const CLAUDE_ONLY = ['userClaudeMd', 'appendSystemPrompt', 'settings', 'skills', 'plugins', 'permissionMode', 'allowedTools', 'disallowedTools', 'mcpConfig', 'bare'] as const;
-export const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['low', 'medium', 'high', 'xhigh'] } as const;
+export const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['low', 'medium', 'high', 'xhigh'], grok: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] } as const;
 export type Effort = (typeof EFFORTS.claude)[number];
 
 export type Config = {
@@ -507,6 +507,9 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 			for (const key of CLAUDE_ONLY) if (result[key] !== undefined) fail(`${at}.${key}`, `a Claude Code option: agent ${result.agent} has none`);
 			// Codex always runs its shell in its workspace-write sandbox. opencode has no sandbox: the spec must say it knows.
 			if (result.agent === 'codex' && result.sandbox === false) fail(`${at}.sandbox`, 'codex always runs in its workspace-write sandbox');
+			// Grok runs in its `workspace` sandbox profile, on this machine only: the image holds no Grok.
+			if (result.agent === 'grok' && result.sandbox === false) fail(`${at}.sandbox`, 'grok always runs in its workspace sandbox profile');
+			if (result.agent === 'grok' && result.container) fail(`${at}.container`, 'grok does not run in a container: the image holds no Grok');
 			if (result.agent === 'opencode' && !result.container && result.sandbox !== false) fail(`${at}.sandbox`, 'opencode has no sandbox: its shell runs on this machine, outside the clone. Set container: true, or sandbox: false to accept that');
 			// Without a model, opencode takes the last model of the user (~/.local/state/opencode/model.json).
 			if (result.agent === 'opencode' && !result.model) fail(`${at}.model`, 'opencode needs a model, as provider/model');

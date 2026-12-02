@@ -1,5 +1,5 @@
 // Campaign: several specs (tasks) under several configs, with one budget, one reference config and a report.
-// Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]
+// Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
 // Exit codes: 0 done (or --help, or a dry run), 1 a run failed to start or an I/O error, 2 invalid file or arguments, 130 stopped by Ctrl-C.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,7 +23,7 @@ import { median } from './stats.ts';
 import type { RunRecord } from './stats.ts';
 import { changeNote, sourceStatus, treeWarning } from './workspace.ts';
 
-const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]
+const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
 
   <campaign.json>  the campaign: the specs, the configs, the reference, the runs, the order and the budget
   --dry-run        validate the file and print the planned runs. Starts no agent and writes nothing.
@@ -36,6 +36,7 @@ const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [-
   --claude P       the claude executable (default: claude)
   --codex P        the codex executable (default: codex)
   --opencode P     the opencode executable (default: opencode)
+  --grok P         the grok executable (default: grok)
   --docker P       the docker executable, for a config with container: true (default: docker)
   --out DIR        where the results go (default: eval-runner/out). The campaign goes in DIR/campaigns/<id>.
 
@@ -154,7 +155,7 @@ export function planCampaign(specs: { name: string }[], configs: string[], runs:
 type CliOptions = { file?: string; resume?: string; id?: string; dryRun: boolean; json: boolean; noGrade: boolean; keep: boolean; bin: Options['bin']; docker: string; out: string };
 
 function parseArgs(argv: string[]): CliOptions | 'help' {
-	const options: CliOptions = { dryRun: false, json: false, noGrade: false, keep: false, bin: { claude: 'claude', codex: 'codex', opencode: 'opencode' }, docker: 'docker', out: join(import.meta.dirname, 'out') };
+	const options: CliOptions = { dryRun: false, json: false, noGrade: false, keep: false, bin: { claude: 'claude', codex: 'codex', opencode: 'opencode', grok: 'grok' }, docker: 'docker', out: join(import.meta.dirname, 'out') };
 	for (let index = 0; index < argv.length; index++) {
 		const flag = argv[index];
 		const value = () => {
@@ -172,6 +173,7 @@ function parseArgs(argv: string[]): CliOptions | 'help' {
 		else if (flag === '--claude') options.bin.claude = value();
 		else if (flag === '--codex') options.bin.codex = value();
 		else if (flag === '--opencode') options.bin.opencode = value();
+		else if (flag === '--grok') options.bin.grok = value();
 		else if (flag === '--docker') options.docker = value();
 		else if (flag === '--out') options.out = resolve(value());
 		else if (flag.startsWith('-')) throw new SpecError(`${flag}: unknown option`);

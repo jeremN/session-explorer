@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
-import { codexHome, codexInvocation, codexOutcome, opencodeInvocation, opencodeMajor, opencodeOutcome } from './agents.ts';
+import { codexHome, codexInvocation, codexOutcome, grokHome, grokInvocation, grokOutcome, opencodeInvocation, opencodeMajor, opencodeOutcome } from './agents.ts';
 import { unwrapShell } from '../readers/codex.ts';
 import { scoreRun } from './score.ts';
 
@@ -126,3 +126,65 @@ test('codex gets its effort as a quoted TOML value', () => {
 	assert.deepEqual(args.slice(-3), ['-c', 'model_reasoning_effort="high"', '-']);
 });
 
+
+test('grokHome is a new HOME with a Grok home that holds the login and the built-in skills only, with no link', () => {
+	const source = join(root, 'grok-source');
+	mkdirSync(join(source, 'bundled', 'skills'), { recursive: true });
+	writeFileSync(join(source, 'auth.json'), '{}');
+	writeFileSync(join(source, 'config.toml'), 'model = "x"');
+	mkdirSync(join(source, 'hooks'));
+	mkdirSync(join(source, 'memory-v2'));
+	const home = grokHome(source);
+	assert.equal(realpathSync(home), home);
+	assert.deepEqual(readdirSync(home), ['.grok']);
+	assert.deepEqual(readdirSync(join(home, '.grok')).sort(), ['auth.json', 'bundled']);
+	assert.equal(statSync(home).mode & 0o777, 0o700);
+	assert.equal(lstatSync(join(home, '.grok')).isSymbolicLink(), false);
+	rmSync(home, { recursive: true });
+});
+
+test('the grok argv: prompt file, stream, clone, sandbox, session id, model, effort, and a home with no user config', () => {
+	const invocation = grokInvocation({ name: 'g', agent: 'grok', model: 'grok-x', effort: 'high' }, '/h', '-starts with a dash', '/clone', 'sid');
+	assert.deepEqual(invocation.args, ['--prompt-file', '/h/prompt.md', '--output-format', 'streaming-json', '--cwd', '/clone', '--always-approve', '--sandbox', 'workspace', '--no-auto-update', '-s', 'sid', '--model', 'grok-x', '--effort', 'high']);
+	assert.deepEqual(invocation.files, [{ path: '/h/prompt.md', content: '-starts with a dash' }]);
+	assert.equal(invocation.input, '');
+	assert.equal(invocation.env.HOME, '/h');
+	assert.equal(invocation.env.GROK_HOME, '/h/.grok');
+	assert.equal(invocation.env.GROK_CLAUDE_HOOKS_ENABLED, 'false');
+	assert.equal(invocation.env.GROK_CURSOR_SKILLS_ENABLED, 'false');
+});
+
+function grokSession(name: string, stop = 'end_turn', end: Record<string, unknown> = {}) {
+	const home = join(root, name);
+	const folder = join(home, '.grok', 'sessions', encodeURIComponent('/clone'), 'sid');
+	mkdirSync(folder, { recursive: true });
+	const row = (ms: number, update: object) => ({ method: 'session/update', params: { sessionId: 'sid', _meta: { agentTimestampMs: START + ms }, update }, timestamp: 0 });
+	const usage = { inputTokens: 1000, cachedReadTokens: 800, cacheCreationTokens: 0, outputTokens: 100, costUsdTicks: 50_000_000, modelUsage: { 'grok-x': {} } };
+	writeFileSync(join(folder, 'updates.jsonl'), [
+		row(0, { sessionUpdate: 'user_message_chunk', content: { text: 'Fix it.' } }),
+		row(10, { sessionUpdate: 'tool_call', toolCallId: 'c1', rawInput: { variant: 'Bash', command: 'node --test' }, _meta: { 'x.ai/tool': { name: 'run_terminal_command' } } }),
+		row(20, { sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed', content: [], rawOutput: { exit_code: 1 } }),
+		row(30, { sessionUpdate: 'turn_completed', stop_reason: stop, usage })
+	].map((value) => JSON.stringify(value)).join('\n'));
+	const stdout = lines([{ type: 'text', data: 'x' }, { type: 'end', stopReason: stop, sessionId: 'sid', cwd: '/clone', total_cost_usd: 0.005, ...end }]);
+	return { home, stdout };
+}
+
+test('grokOutcome: rows from the session in the home, the cost from end, and a failed command', () => {
+	const { home, stdout } = grokSession('grok-ok');
+	const outcome = grokOutcome(stdout, { model: 'grok-x', prompt: 'Fix it.', start: START, home });
+	assert.deepEqual([outcome.costUsd, outcome.isError, outcome.note], [0.005, false, undefined]);
+	const scored = scoreRun(outcome.entries!, {}, 'sid', {})!;
+	assert.deepEqual([scored.metrics.errors, scored.metrics.toolCalls], [1, 1]);
+});
+
+test('grokOutcome: a partial cost is unknown; another stop reason, an error line or no end is an error', () => {
+	const partial = grokSession('grok-partial', 'end_turn', { cost_is_partial: true });
+	const unknown = grokOutcome(partial.stdout, { prompt: 'x', start: START, home: partial.home });
+	assert.deepEqual([unknown.costUsd, unknown.isError, unknown.note], [null, false, 'grok reported no complete cost: the cost is unknown']);
+	const refused = grokSession('grok-refusal', 'refusal');
+	assert.equal(grokOutcome(refused.stdout, { prompt: 'x', start: START, home: refused.home }).note, 'grok stopped with refusal');
+	const failed = grokOutcome(lines([{ type: 'error', message: 'quota' }]), { prompt: 'x', start: START, home: join(root, 'none') });
+	assert.deepEqual([failed.isError, failed.note], [true, 'quota; grok wrote no session: the run has no steps']);
+	assert.equal(grokOutcome('', { prompt: 'x', start: START, home: join(root, 'none') }).note, 'grok printed no end event; grok wrote no session: the run has no steps');
+});
