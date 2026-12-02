@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -127,7 +127,7 @@ test('codex gets its effort as a quoted TOML value', () => {
 });
 
 
-test('grokHome is a new HOME with a Grok home that holds the login and the built-in skills only, with no link', () => {
+test('grokHome is a new HOME with a Grok home that holds the login, the built-in skills and the MCP policy, with no link', () => {
 	const source = join(root, 'grok-source');
 	mkdirSync(join(source, 'bundled', 'skills'), { recursive: true });
 	writeFileSync(join(source, 'auth.json'), '{}');
@@ -137,7 +137,8 @@ test('grokHome is a new HOME with a Grok home that holds the login and the built
 	const home = grokHome(source);
 	assert.equal(realpathSync(home), home);
 	assert.deepEqual(readdirSync(home), ['.grok']);
-	assert.deepEqual(readdirSync(join(home, '.grok')).sort(), ['auth.json', 'bundled']);
+	assert.deepEqual(readdirSync(join(home, '.grok')).sort(), ['auth.json', 'bundled', 'requirements.toml']);
+	assert.equal(readFileSync(join(home, '.grok', 'requirements.toml'), 'utf8'), 'allow_managed_mcp_servers_only = true\n');
 	assert.equal(statSync(home).mode & 0o777, 0o700);
 	assert.equal(lstatSync(join(home, '.grok')).isSymbolicLink(), false);
 	rmSync(home, { recursive: true });

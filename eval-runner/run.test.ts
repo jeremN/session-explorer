@@ -295,7 +295,7 @@ test('a grok config: a private HOME with the login only, the prompt in a file, t
 	assert.equal(result.code, 0, result.stderr);
 	const seen = JSON.parse(readFileSync(record, 'utf8'));
 	assert.equal(seen.prompt, 'Make the change.');
-	assert.deepEqual([seen.homeFiles, seen.grokFiles], [['.grok', 'prompt.md'], ['auth.json', 'bundled']]);
+	assert.deepEqual([seen.homeFiles, seen.grokFiles], [['.grok', 'prompt.md'], ['auth.json', 'bundled', 'requirements.toml']]);
 	assert.equal(seen.grokHome, join(seen.home, '.grok'));
 	assert.equal(seen.folderTrust, '0');
 	assert.equal(existsSync(seen.home), false);

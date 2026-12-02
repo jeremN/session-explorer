@@ -1,7 +1,7 @@
 // Agent adapters: how to start each agent CLI, and how to read what it printed. Claude Code writes its own transcript.
 // Codex and opencode print JSON events: the adapter turns them into entries in the Claude Code transcript format, so the
 // session-explorer pipeline scores every agent the same way.
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -202,7 +202,7 @@ export function opencodeOutcome(stdout: string, { model, prompt, start }: { mode
 
 // Grok reads the Claude Code, Cursor, Codex and ~/.agents folders of the home: CLAUDE.md, skills, plugins with their
 // hooks, MCP servers. Its compat switches do not keep them all out (`grok inspect`, Grok 1.0.88). So the agent gets a
-// new HOME, with GROK_HOME in it. The home holds a copy of the login and of the built-in skills, and nothing else.
+// new HOME, with GROK_HOME in it. The home holds a copy of the login and of the built-in skills, and a policy file.
 // The real home of Grok is `$GROK_HOME`, else `~/.grok`.
 export function grokHome(source = process.env.GROK_HOME || join(homedir(), '.grok')) {
 	const home = privateDir('eval-runner-grok-');
@@ -210,6 +210,9 @@ export function grokHome(source = process.env.GROK_HOME || join(homedir(), '.gro
 	mkdirSync(grok, { mode: 0o700 });
 	if (existsSync(join(source, 'auth.json'))) copyFileSync(join(source, 'auth.json'), join(grok, 'auth.json'));
 	if (existsSync(join(source, 'bundled'))) cpSync(join(source, 'bundled'), join(grok, 'bundled'), { recursive: true, verbatimSymlinks: true });
+	// The runner trusts the clone (GROK_FOLDER_TRUST=0). Claude Code in print mode starts no MCP server of a project that
+	// nobody approved: this policy keeps the MCP servers of the clone (.mcp.json, .grok, .cursor) off for Grok too.
+	writeFileSync(join(grok, 'requirements.toml'), 'allow_managed_mcp_servers_only = true\n');
 	return home;
 }
 
