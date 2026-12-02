@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A fake `grok` for the tests. It writes the session that a real run writes in GROK_HOME and prints
 // `--output-format streaming-json` events. FAKE_AGENT_RECORD names a file where it writes its argv, its cwd, its
-// prompt, HOME and GROK_HOME, the files of the home and the compat variables.
+// prompt, HOME and GROK_HOME, the files of the home and GROK_FOLDER_TRUST.
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -17,8 +17,7 @@ const sessionId = option('-s');
 appendFileSync(join(cwd, 'agent-output.txt'), `agent was here: ${prompt.trim()}\n`);
 const { HOME: home, GROK_HOME: grokHome } = process.env;
 if (process.env.FAKE_AGENT_RECORD) {
-	const compat = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^GROK_(CLAUDE|CURSOR)_/.test(name)));
-	writeFileSync(process.env.FAKE_AGENT_RECORD, JSON.stringify({ args, prompt, cwd: process.cwd(), home, grokHome, homeFiles: readdirSync(home).sort(), grokFiles: readdirSync(grokHome).sort(), compat }));
+	writeFileSync(process.env.FAKE_AGENT_RECORD, JSON.stringify({ args, prompt, cwd: process.cwd(), home, grokHome, homeFiles: readdirSync(home).sort(), grokFiles: readdirSync(grokHome).sort(), folderTrust: process.env.GROK_FOLDER_TRUST }));
 }
 const at = Date.now();
 const row = (ms, update) => ({ method: 'session/update', params: { sessionId, _meta: { agentTimestampMs: at + ms }, update }, timestamp: Math.floor((at + ms) / 1000) });

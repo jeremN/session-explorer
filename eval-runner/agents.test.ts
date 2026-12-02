@@ -150,8 +150,7 @@ test('the grok argv: prompt file, stream, clone, sandbox, session id, model, eff
 	assert.equal(invocation.input, '');
 	assert.equal(invocation.env.HOME, '/h');
 	assert.equal(invocation.env.GROK_HOME, '/h/.grok');
-	assert.equal(invocation.env.GROK_CLAUDE_HOOKS_ENABLED, 'false');
-	assert.equal(invocation.env.GROK_CURSOR_SKILLS_ENABLED, 'false');
+	assert.equal(invocation.env.GROK_FOLDER_TRUST, '0');
 });
 
 function grokSession(name: string, stop = 'end_turn', end: Record<string, unknown> = {}) {
@@ -184,6 +183,10 @@ test('grokOutcome: a partial cost is unknown; another stop reason, an error line
 	assert.deepEqual([unknown.costUsd, unknown.isError, unknown.note], [null, false, 'grok reported no complete cost: the cost is unknown']);
 	const refused = grokSession('grok-refusal', 'refusal');
 	assert.equal(grokOutcome(refused.stdout, { prompt: 'x', start: START, home: refused.home }).note, 'grok stopped with refusal');
+	// An error line has no session id: the id of the runner still finds the session.
+	const cut = grokSession('grok-error');
+	const errored = grokOutcome(lines([{ type: 'error', message: 'stopped' }]), { prompt: 'x', start: START, home: cut.home, sessionId: 'sid' });
+	assert.deepEqual([errored.isError, errored.note, scoreRun(errored.entries!, {}, 'sid', {})!.metrics.toolCalls], [true, 'stopped', 1]);
 	const failed = grokOutcome(lines([{ type: 'error', message: 'quota' }]), { prompt: 'x', start: START, home: join(root, 'none') });
 	assert.deepEqual([failed.isError, failed.note], [true, 'quota; grok wrote no session: the run has no steps']);
 	assert.equal(grokOutcome('', { prompt: 'x', start: START, home: join(root, 'none') }).note, 'grok printed no end event; grok wrote no session: the run has no steps');

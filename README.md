@@ -441,13 +441,16 @@ The Claude Code fields (`appendSystemPrompt`, `settings`, `skills`, `plugins`, `
 Set `agent: "grok"`. The runner was checked with a fake `grok` and with the argument check of Grok 1.0.88. No paid run has proved it yet.
 
 - **Command:** `grok --prompt-file <home>/prompt.md --output-format streaming-json --cwd <clone> --always-approve --sandbox workspace --no-auto-update -s <session id>`, plus `--model` and `--effort` when the config sets them. A headless Grok refuses each tool call that needs an approval, so the runner approves them all. The `workspace` profile lets the agent write only in the clone, its Grok home and the temp folders. On macOS it does not block the network.
-- **User config kept out:** Grok reads the Claude Code, Cursor, Codex and `~/.agents` folders of the home: `CLAUDE.md`, skills, plugins with their hooks, and MCP servers. Its compat switches do not keep them all out. So the agent gets a new `HOME` (mode 0700), with `GROK_HOME` in it. It holds a copy of `auth.json` and of the built-in skills, and nothing else. The agent also gets no `~/.gitconfig` and no `~/.npmrc`. The other agents keep your `HOME`.
+- **User config kept out:** Grok reads the Claude Code, Cursor, Codex and `~/.agents` folders of the home: `CLAUDE.md`, skills, plugins with their hooks, and MCP servers. `grok inspect` still listed them with its compat switches off. So the agent gets a new `HOME` (mode 0700), with `GROK_HOME` in it. It holds a copy of `auth.json` and of the built-in skills, and nothing else. The agent also gets no `~/.gitconfig` and no `~/.npmrc`. The other agents keep your `HOME`.
+- **Harness of the project:** Grok leaves out the project files of a folder that it does not trust, and it trusts no clone. The runner sets `GROK_FOLDER_TRUST=0`, so Grok reads the `AGENTS.md`, `CLAUDE.md`, `.claude` and `.agents` skills and `.claude` hooks of the clone. `claudeMd` is written as `AGENTS.md`.
 - **Steps:** the runner reads the session that Grok writes in its home (`updates.jsonl`), with the reader of the viewer. One request per turn, as in the viewer.
 - **Outcome:** Grok exits with 0 after a refused tool call. The runner reads the last line: `end` with the stop reason `end_turn` is a success. Another stop reason, an `error` line or no `end` is an error.
 - **Cost:** the `total_cost_usd` of `end`. A cost that Grok marks as partial or incomplete is unknown. The budget then counts `perRunUsd` for the run.
 - `container: true`, `sandbox: false` and `price` are refused.
 
-> **Caution:** the copy of `auth.json` is a real login. Grok can refresh the token in the copy. If the server then refuses the old token, run `grok login` again.
+- **Files of a run:** `events.jsonl` (the stream) and `grok-updates.jsonl` (the session that Grok wrote, before the home goes).
+
+> **Caution:** the copy of `auth.json` is a real login. Grok can refresh the token in the copy. If the server then refuses the old token, run `grok login` again. A runner killed with SIGKILL leaves its `eval-runner-grok-*` folder, login included, in the temp folder: remove it.
 
 > **Warning:** opencode outside a container has no sandbox. Its shell runs as your user and can write anywhere. The runner checks `git status` of the source repository after each run and stops the eval when it changed. Use `container: true`, or use opencode only on a task you trust.
 

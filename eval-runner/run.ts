@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { cacheKey, readCache, writeCache } from './cache.ts';
-import { claudeInvocation, claudeOutcome, codexHome, codexInvocation, codexOutcome, grokHome, grokInvocation, grokOutcome, opencodeConfigHome, opencodeInvocation, opencodeOutcome } from './agents.ts';
+import { claudeInvocation, claudeOutcome, codexHome, codexInvocation, codexOutcome, grokHome, grokInvocation, grokOutcome, grokSessionFile, opencodeConfigHome, opencodeInvocation, opencodeOutcome } from './agents.ts';
 import type { Invocation, Outcome } from './agents.ts';
 import { checkImage, stopOnSignal } from './check-container.ts';
 import { checkName, containerCheck, runCheck } from './check.ts';
@@ -125,8 +125,8 @@ function invocationOf(config: Config, context: { sessionId: string; perRunUsd: n
 	return { ...invocation, command: options.bin[agent], env: { ...invocation.env, ...serviceEnv, PWD: where.clone } };
 }
 
-function outcomeOf(config: Config, stdout: string, prompt: string, start: number, home: string | undefined): Outcome {
-	if (config.agent === 'grok') return grokOutcome(stdout, { model: config.model, prompt, start, home: home ?? '' });
+function outcomeOf(config: Config, stdout: string, prompt: string, start: number, home: string | undefined, sessionId: string): Outcome {
+	if (config.agent === 'grok') return grokOutcome(stdout, { model: config.model, prompt, start, home: home ?? '', sessionId });
 	if (config.agent === 'codex') return codexOutcome(stdout, { model: config.model, prompt, start, price: config.price });
 	if (config.agent === 'opencode') return opencodeOutcome(stdout, { model: config.model, prompt, start });
 	return claudeOutcome(stdout);
@@ -207,7 +207,10 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		}
 		writeFileSync(join(runDir, agentName === 'claude' ? 'claude.json' : 'events.jsonl'), agent.stdout);
 		if (agent.aborted) throw new Interrupted();
-		const outcome = outcomeOf(planned.config, agent.stdout, prompt, started, home);
+		const outcome = outcomeOf(planned.config, agent.stdout, prompt, started, home, sessionId);
+		// The home goes after the run: its session file stays, raw, next to the transcript built from it.
+		const grokFile = agentName === 'grok' && home ? grokSessionFile(home, sessionId) : undefined;
+		if (grokFile) cpSync(grokFile, join(runDir, 'grok-updates.jsonl'));
 		record.cliCostUsd = outcome.costUsd === null ? null : Math.round(outcome.costUsd * 10_000) / 10_000;
 		const status: Status = agent.timedOut ? 'timeout' : outcome.budget ? 'budget' : agent.code !== 0 || outcome.isError ? 'error' : 'ok';
 		record.status = status;

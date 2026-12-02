@@ -213,8 +213,8 @@ export function grokHome(source = process.env.GROK_HOME || join(homedir(), '.gro
 	return home;
 }
 
-const GROK_COMPAT_OFF = Object.fromEntries(['CLAUDE', 'CURSOR'].flatMap((vendor) => ['AGENTS', 'HOOKS', 'MCPS', 'RULES', 'SKILLS'].map((surface) => [`GROK_${vendor}_${surface}_ENABLED`, 'false'])));
-
+// The clone is a folder that Grok does not trust: it would leave out the AGENTS.md, CLAUDE.md, skills and hooks of the
+// project. GROK_FOLDER_TRUST=0 reads them, as Claude Code reads its own. The home is new, so no file of the user comes in.
 // `workspace`: the agent writes only in the clone, its Grok home and the temp folders. Headless Grok cannot ask for
 // an approval, so it refuses a tool call that needs one: --always-approve. The prompt goes in a file of the home, out
 // of the clone: a prompt that starts with a dash is no option then. `-s` names the session, so the runner finds it.
@@ -223,31 +223,39 @@ export function grokInvocation(config: Config, home: string, prompt: string, dir
 	const args = ['--prompt-file', promptFile, '--output-format', 'streaming-json', '--cwd', dir, '--always-approve', '--sandbox', 'workspace', '--no-auto-update', '-s', sessionId];
 	if (config.model) args.push('--model', config.model);
 	if (config.effort) args.push('--effort', config.effort);
-	return { args, files: [{ path: promptFile, content: prompt }], env: { ...AGENT_ENV, ...GROK_COMPAT_OFF, HOME: home, GROK_HOME: join(home, '.grok') }, input: '' };
+	return { args, files: [{ path: promptFile, content: prompt }], env: { ...AGENT_ENV, HOME: home, GROK_HOME: join(home, '.grok'), GROK_FOLDER_TRUST: '0' }, input: '' };
 }
 
 // The rows come from the session that Grok writes in its home (`updates.jsonl`): they have the time of each row. The
 // stream gives the outcome: `end`, or `error`. Grok exits with 0 after a refused tool call, so the exit code is no proof.
 // A stop reason other than end_turn is no success. The cost is known only when Grok reports a complete one.
-export function grokOutcome(stdout: string, { model, prompt, start, home }: { model?: string; prompt: string; start: number; home: string }): Outcome {
+// The file of the session in the home: the runner names the session with `-s`. An `error` line and a timeout give
+// no session id, so the id of the runner comes first.
+export function grokSessionFile(home: string, sessionId: string | undefined): string | undefined {
+	const sessions = join(home, '.grok', 'sessions');
+	if (!sessionId || !/^[A-Za-z0-9_-]+$/.test(sessionId) || !existsSync(sessions)) return undefined;
+	for (const folder of readdirSync(sessions)) {
+		const path = join(sessions, folder, sessionId, 'updates.jsonl');
+		if (existsSync(path)) return path;
+	}
+	return undefined;
+}
+
+export function grokOutcome(stdout: string, { model, prompt, start, home, sessionId }: { model?: string; prompt: string; start: number; home: string; sessionId?: string }): Outcome {
 	const lines = jsonLines(stdout);
 	const end = lines.findLast((line) => line.type === 'end');
 	const error = lines.findLast((line) => line.type === 'error');
-	const sessionId = typeof end?.sessionId === 'string' ? end.sessionId : undefined;
+	const id = sessionId ?? (typeof end?.sessionId === 'string' ? end.sessionId : undefined);
 	let rows: unknown[] | undefined;
 	let note: string | undefined;
-	const sessions = join(home, '.grok', 'sessions');
-	if (sessionId && /^[A-Za-z0-9_-]+$/.test(sessionId) && existsSync(sessions)) {
-		for (const folder of readdirSync(sessions)) {
-			const path = join(sessions, folder, sessionId, 'updates.jsonl');
-			if (!existsSync(path)) continue;
-			try {
-				const read = readGrok(path, sessionId, typeof end?.cwd === 'string' ? end.cwd : '');
-				rows = read.rows;
-				if (read.unknown.length) note = `the session does not say all its ${read.unknown.join(' and ')}`;
-			} catch (cause) {
-				note = (cause as Error).message;
-			}
+	const path = grokSessionFile(home, id);
+	if (path) {
+		try {
+			const read = readGrok(path, id!, typeof end?.cwd === 'string' ? end.cwd : '');
+			rows = read.rows;
+			if (read.unknown.length) note = `the session does not say all its ${read.unknown.join(' and ')}`;
+		} catch (cause) {
+			note = (cause as Error).message;
 		}
 	}
 	if (!rows) {

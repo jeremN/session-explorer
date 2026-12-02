@@ -297,13 +297,13 @@ test('a grok config: a private HOME with the login only, the prompt in a file, t
 	assert.equal(seen.prompt, 'Make the change.');
 	assert.deepEqual([seen.homeFiles, seen.grokFiles], [['.grok', 'prompt.md'], ['auth.json', 'bundled']]);
 	assert.equal(seen.grokHome, join(seen.home, '.grok'));
-	assert.equal(seen.compat.GROK_CLAUDE_SKILLS_ENABLED, 'false');
+	assert.equal(seen.folderTrust, '0');
 	assert.equal(existsSync(seen.home), false);
 	const run = JSON.parse(readFileSync(join(evalDir(out), 'eval.json'), 'utf8')).runs[0];
 	assert.equal(run.status, 'ok', run.note);
 	assert.equal(run.acceptance.passed, true);
 	assert.deepEqual([run.cliCostUsd, run.metrics.cost, run.metrics.verified, run.metrics.errors], [0.005, 0.005, 1, 0]);
-	for (const file of ['events.jsonl', 'transcript.jsonl', 'session.json', 'diff.patch']) assert.ok(existsSync(join(evalDir(out), 'runs', 'grok-1', file)), file);
+	for (const file of ['events.jsonl', 'grok-updates.jsonl', 'transcript.jsonl', 'session.json', 'diff.patch']) assert.ok(existsSync(join(evalDir(out), 'runs', 'grok-1', file)), file);
 });
 
 test('a codex config and an opencode config: AGENTS.md, private config homes, events turned into a scored transcript', async () => {
