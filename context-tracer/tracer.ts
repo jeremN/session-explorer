@@ -441,7 +441,7 @@ export function traceAgents({ readers, days, projects, now }: { readers: Reader[
 	return { agents, problems: [...problemCount].map(([message, n]) => (n > 1 ? `${message} (${n} files)` : message)) };
 }
 
-const USAGE = 'Usage: node context-tracer/tracer.ts [--days 30] [--projects <regex>] [--agent claude,codex,opencode] [--json]';
+const USAGE = 'Usage: node context-tracer/tracer.ts [--days 30] [--projects <regex>] [--agent claude,codex,opencode,grok] [--json]';
 
 function optionsOf(argv: string[]) {
 	try {

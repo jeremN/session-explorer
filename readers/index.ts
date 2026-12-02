@@ -1,11 +1,12 @@
 // The readers by agent, and the choice of the agents from a flag or from the config.
 import { claudeReader } from './claude.ts';
 import { codexReader } from './codex.ts';
+import { grokReader } from './grok.ts';
 import { opencodeReader } from './opencode.ts';
 import { AGENTS } from './reader.ts';
 import type { AgentName, Reader } from './reader.ts';
 
-export const READERS: Record<AgentName, () => Reader> = { claude: () => claudeReader(), codex: () => codexReader(), opencode: () => opencodeReader() };
+export const READERS: Record<AgentName, () => Reader> = { claude: () => claudeReader(), codex: () => codexReader(), opencode: () => opencodeReader(), grok: () => grokReader() };
 
 export function agentsOf(value: unknown, at: string): AgentName[] {
 	const names = typeof value === 'string' ? value.split(',').map((name) => name.trim()) : value;

@@ -1,4 +1,4 @@
-// Session Explorer build: writes one index and one event file per session of Claude Code, Codex and opencode.
+// Session Explorer build: writes one index and one event file per session of Claude Code, Codex, opencode and Grok.
 // Usage: node build.ts [--days 30] [--projects <regex>] [--agent <names>] [--waste] [--serve] [--port 4173]
 import { randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -261,7 +261,7 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 	return { rows, waste, wasteByAgent, totalCost, unpriced, problems };
 }
 
-const USAGE = 'Usage: node session-explorer/build.ts [--days 30] [--projects <regex>] [--agent claude,codex,opencode] [--waste] [--serve] [--port 4173]';
+const USAGE = 'Usage: node session-explorer/build.ts [--days 30] [--projects <regex>] [--agent claude,codex,opencode,grok] [--waste] [--serve] [--port 4173]';
 // `prices` of the config adds models to the public list of Anthropic, or replaces one. Same form as the `price` of an eval config.
 export function ratesOf(prices: unknown): Record<string, Rate> {
 	if (prices === undefined) return RATES;

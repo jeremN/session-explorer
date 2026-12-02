@@ -1,7 +1,7 @@
 // The contract of a session reader: one reader per agent. `read` gives rows in the Claude Code transcript format, so
 // the parser, the tracer and the waste finder need no knowledge of the agent. Nothing here imports these tools.
 
-export const AGENTS = ['claude', 'codex', 'opencode'] as const;
+export const AGENTS = ['claude', 'codex', 'opencode', 'grok'] as const;
 export type AgentName = (typeof AGENTS)[number];
 // `project`: the folder name of Claude Code, which `--projects` filters. `path`: the main file. `files`: the files
 // of the subagents, or their ids in a database, for an agent that does not keep them next to the main file. `origin`: the program that started it.
