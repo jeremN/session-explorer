@@ -42,7 +42,7 @@ Merge requests created: 40 in 15 sessions. These sessions cost 350 dollars (35 %
 | Command | What it does |
 |---|---|
 | `node session-explorer/build.ts` | Parse the sessions and write `session-explorer/out/` |
-| `... --agent codex` | Read the sessions of these agents only: `claude`, `codex`, `opencode`, or several with a comma |
+| `... --agent codex` | Read the sessions of these agents only: `claude`, `codex`, `opencode`, `grok`, or several with a comma |
 | `... --waste` | Also print the waste table, one per agent |
 | `... --serve [--port 4173]` | Also serve the viewer |
 | `node context-tracer/tracer.ts [--agent codex] [--json]` | Print the knowledge-base verdicts per week, for each agent |
@@ -53,7 +53,7 @@ Merge requests created: 40 in 15 sessions. These sessions cost 350 dollars (35 %
 | `node eval-runner/edits.ts <spec.json>` | Print the diff that the `edits` of each configuration give, with no agent (see [Edit an instruction file by pattern](#edit-an-instruction-file-by-pattern)) |
 | `node --test` | Run the test suite |
 
-All three scripts take `--days N` (default 30, 14 for the heartbeat) and `--projects <regex>`. The regex filters the folder names under `~/.claude/projects`. For Codex and opencode, the regex filters the working directory written the same way. For example, `--projects 'my-app'` keeps the sessions of every working directory whose path contains `my-app`, worktrees included.
+All three scripts take `--days N` (default 30, 14 for the heartbeat) and `--projects <regex>`. The regex filters the folder names under `~/.claude/projects`. For Codex, opencode and Grok, the regex filters the working directory written the same way. For example, `--projects 'my-app'` keeps the sessions of every working directory whose path contains `my-app`, worktrees included.
 
 ### Codex sessions
 
@@ -73,6 +73,18 @@ The viewer reads `~/.local/share/opencode/opencode.db` (or `$XDG_DATA_HOME/openc
 - The total of a session of opencode 2 can be a little under the total of opencode: 0.01 % of the tokens over 21 sessions on one machine. The cause is not known.
 - A forked session is not shown: nothing tells its work from the copy that it starts with. The build reports it.
 
+### Grok sessions (experimental)
+
+The viewer reads `updates.jsonl` in each folder of `~/.grok/sessions` (or `$GROK_HOME/sessions`), and no other file of Grok. The reader stays experimental until it reads 50 sessions with no problem: it was checked on 7 sessions of Grok 1.0.88.
+
+- Grok writes its usage once per turn, not once per request. The viewer shows one request per turn.
+- The cost is the one that Grok gives for the turn, in ticks of 10^-10 dollar. A cost that Grok marks as partial is unknown.
+- A turn that has no usage row makes the requests of the session unknown.
+- A session with subagents hides their commands and requests: no sample had one. The build reports it.
+- A shell command that exits with a code other than 0 counts as an error. A grep with no match does not.
+- Each sample session holds one prompt. The reader takes the usage of a turn as the usage of that turn only, not a running total: no sample proves it.
+- Grok calls an MCP tool through `use_tool`. The tracer does not see a qmd search made that way, so the brain verdict of a Grok task is not proven.
+
 ## Configuration
 
 The configuration file is optional. The tool reads `$SESSION_EXPLORER_CONFIG`, or else `~/.config/session-explorer/config.json`.
@@ -88,7 +100,7 @@ The configuration file is optional. The tool reads `$SESSION_EXPLORER_CONFIG`, o
   },
   "memory": { "collections": ["agent-memory"] },
   "commands": { "test": ["^make check\\b"] },
-  "agents": ["claude", "codex", "opencode"],
+  "agents": ["claude", "codex", "opencode", "grok"],
   "prices": { "some-model": { "input": 2, "output": 10, "cacheRead": 0.1 } },
   "suites": ["~/evals/my-app"],
   "vars": { "REPO": "~/code/my-app", "PNPM_STORE": "~/code/my-app/.pnpm-store" }
@@ -770,7 +782,7 @@ Under `eval-runner/out/<evalId>/`, which git ignores. `evalId` is the UTC date, 
 
 All thresholds are choices, not measured optima. They are constants at the top of `waste.ts`.
 
-Each agent has its own waste table, and no total joins two agents. For Codex and opencode:
+Each agent has its own waste table, and no total joins two agents. For Codex, opencode and Grok:
 
 - There is no cold resume and no cache invalidation: these rules use the cache prices and lifetimes of Claude Code.
 - A request with no known price makes a cost "≥" or "unknown", never 0. Set `prices` in the config to price a model.

@@ -4,7 +4,7 @@ const IDLE_GAP_SECONDS = 300;
 const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash'];
 const HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 
-export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode' };
+export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode', grok: 'Grok' };
 export const agentOf = (row) => row.agent ?? 'claude';
 
 // `unpriced`: the number of requests with no known price behind the figure.
