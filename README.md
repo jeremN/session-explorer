@@ -125,7 +125,7 @@ Without a `brain` section, only an unscoped qmd search counts as a knowledge-bas
 
 ## Eval runner
 
-`eval-runner/` runs one task under several agent configurations, N times each: Claude Code, Codex or opencode. It scores every run with the same pipeline as the viewer, and it runs an acceptance command of your choice. The "Évaluations" view of the viewer shows the result. It shows the pass rate, the share of tests that passed (a 27/28 run is not a 0/28 run), the checks that failed for an infra reason, the runs checked again, the hosts the network filter blocked, the behavior metrics and the steps of each run, and the last verdict of each file that `pnpm eval:watch` follows.
+`eval-runner/` runs one task under several agent configurations, N times each: Claude Code, Codex, opencode or Grok. It scores every run with the same pipeline as the viewer, and it runs an acceptance command of your choice. The "Évaluations" view of the viewer shows the result. It shows the pass rate, the share of tests that passed (a 27/28 run is not a 0/28 run), the checks that failed for an infra reason, the runs checked again, the hosts the network filter blocked, the behavior metrics and the steps of each run, and the last verdict of each file that `pnpm eval:watch` follows.
 
 ```sh
 node eval-runner/run.ts eval-runner/examples/format-dollars.json --dry-run   # print the plan and the maximum spend
@@ -133,7 +133,7 @@ node eval-runner/run.ts eval-runner/examples/format-dollars.json             # r
 node session-explorer/build.ts --serve                                        # then open the "Évaluations" view
 ```
 
-Options: `[--dry-run] [--runs N] [--only <config>[,<config>]] [--keep] [--no-cache] [--no-grade] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]`. Exit codes: 0 done, 1 a run failed to start or an I/O error, 2 invalid spec or arguments.
+Options: `[--dry-run] [--runs N] [--only <config>[,<config>]] [--keep] [--no-cache] [--no-grade] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]`. Exit codes: 0 done, 1 a run failed to start or an I/O error, 2 invalid spec or arguments.
 
 The runner makes no network call. The agent CLIs are the only network users, and the only things that spend money. A command grader is the exception: it is your own command, and it can call a model too (see [Grade the diffs](#grade-the-diffs)).
 
@@ -423,7 +423,7 @@ It prints the diff that the edits of each config give at `task.base`, with no cl
 
 ### Other agents: Codex and opencode
 
-Set `agent` in a config: `claude` (the default), `codex` or `opencode`. The other agents print JSON events. The runner turns them into a transcript in the Claude Code format, so the same pipeline scores every agent. The run folder keeps the raw events in `events.jsonl`.
+Set `agent` in a config: `claude` (the default), `codex`, `opencode` or `grok`. The other agents print JSON events. The runner turns them into a transcript in the Claude Code format, so the same pipeline scores every agent. The run folder keeps the raw events in `events.jsonl`.
 
 | | Codex | opencode |
 |---|---|---|
@@ -435,6 +435,22 @@ Set `agent` in a config: `claude` (the default), `codex` or `opencode`. The othe
 | Budget | No dollar cap per run: only `task.timeoutSec` bounds a run. | Same. |
 
 The Claude Code fields (`appendSystemPrompt`, `settings`, `skills`, `plugins`, `permissionMode`, `allowedTools`, `disallowedTools`, `mcpConfig`, `bare`) are refused for the other agents.
+
+#### Grok (experimental)
+
+Set `agent: "grok"`. The runner was checked with a fake `grok` and with the argument check of Grok 1.0.88. No paid run has proved it yet.
+
+- **Command:** `grok --prompt-file <home>/prompt.md --output-format streaming-json --cwd <clone> --always-approve --sandbox workspace --no-auto-update -s <session id>`, plus `--model` and `--effort` when the config sets them. A headless Grok refuses each tool call that needs an approval, so the runner approves them all. The `workspace` profile lets the agent write only in the clone, its Grok home and the temp folders. On macOS it does not block the network.
+- **User config kept out:** Grok reads the Claude Code, Cursor, Codex and `~/.agents` folders of the home: `CLAUDE.md`, skills, plugins with their hooks, and MCP servers. `grok inspect` still listed them with its compat switches off. So the agent gets a new `HOME` (mode 0700), with `GROK_HOME` in it. It holds a copy of `auth.json` and of the built-in skills, and a `requirements.toml`. The agent also gets no `~/.gitconfig` and no `~/.npmrc`. The other agents keep your `HOME`.
+- **Harness of the project:** Grok leaves out the project files of a folder that it does not trust, and it trusts no clone. The runner sets `GROK_FOLDER_TRUST=0`, so Grok reads the `AGENTS.md`, `CLAUDE.md`, `.claude` and `.agents` skills and `.claude` hooks of the clone. `claudeMd` is written as `AGENTS.md`. The `requirements.toml` sets `allow_managed_mcp_servers_only`: no MCP server of the clone starts (`.mcp.json`, `.grok`, `.cursor`), as Claude Code in print mode starts no project server that nobody approved. Run Grok only on a repository that you trust: its hooks run.
+- **Steps:** the runner reads the session that Grok writes in its home (`updates.jsonl`), with the reader of the viewer. One request per turn, as in the viewer.
+- **Outcome:** Grok exits with 0 after a refused tool call. The runner reads the last line: `end` with the stop reason `end_turn` is a success. Another stop reason, an `error` line or no `end` is an error.
+- **Cost:** the `total_cost_usd` of `end`. A cost that Grok marks as partial or incomplete is unknown. The budget then counts `perRunUsd` for the run.
+- `container: true`, `sandbox: false` and `price` are refused.
+
+- **Files of a run:** `events.jsonl` (the stream) and `grok-updates.jsonl` (the session that Grok wrote, before the home goes).
+
+> **Caution:** the copy of `auth.json` is a real login. Grok can refresh the token in the copy. If the server then refuses the old token, run `grok login` again. A runner killed with SIGKILL leaves its `eval-runner-grok-*` folder, login included, in the temp folder: remove it.
 
 > **Warning:** opencode outside a container has no sandbox. Its shell runs as your user and can write anywhere. The runner checks `git status` of the source repository after each run and stops the eval when it changed. Use `container: true`, or use opencode only on a task you trust.
 
@@ -586,7 +602,7 @@ pnpm eval:campaign campaign.json --resume eval-runner/out/campaigns/<id>   # run
 pnpm eval:campaign-report <evalDir>... --reference bare   # the report of finished evals, no run
 ```
 
-Options: `[--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--docker <path>] [--out <dir>]`. Exit codes: 0 done, 1 a run failed to start or an I/O error, 2 invalid file or arguments, 130 stopped by Ctrl-C.
+Options: `[--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]`. Exit codes: 0 done, 1 a run failed to start or an I/O error, 2 invalid file or arguments, 130 stopped by Ctrl-C.
 
 #### Campaign file
 

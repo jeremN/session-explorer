@@ -283,6 +283,29 @@ test('G1: the runner git dir is outside every path the agent gets, and it is gon
 	assert.equal(existsSync(join(evalDir(out), 'runs', 'baseline-1', 'gitdir')), false);
 });
 
+test('a grok config: a private HOME with the login only, the prompt in a file, the session turned into a scored transcript', async () => {
+	const out = join(root, 'out-grok');
+	const record = join(root, 'grok-record.json');
+	const grokAuth = join(root, 'grok-auth');
+	mkdirSync(join(grokAuth, 'bundled'), { recursive: true });
+	writeFileSync(join(grokAuth, 'auth.json'), '{}');
+	writeFileSync(join(grokAuth, 'config.toml'), 'model = "x"');
+	const spec = writeSpec('grok', { runs: 1, configs: [{ name: 'grok', agent: 'grok', model: 'grok-x', claudeMd: { text: 'Be terse.\n' } }] });
+	const result = await cli([spec, '--out', out, '--grok', join(import.meta.dirname, 'fixtures', 'fake-grok.mjs')], { FAKE_AGENT_RECORD: record, GROK_HOME: grokAuth });
+	assert.equal(result.code, 0, result.stderr);
+	const seen = JSON.parse(readFileSync(record, 'utf8'));
+	assert.equal(seen.prompt, 'Make the change.');
+	assert.deepEqual([seen.homeFiles, seen.grokFiles], [['.grok', 'prompt.md'], ['auth.json', 'bundled', 'requirements.toml']]);
+	assert.equal(seen.grokHome, join(seen.home, '.grok'));
+	assert.equal(seen.folderTrust, '0');
+	assert.equal(existsSync(seen.home), false);
+	const run = JSON.parse(readFileSync(join(evalDir(out), 'eval.json'), 'utf8')).runs[0];
+	assert.equal(run.status, 'ok', run.note);
+	assert.equal(run.acceptance.passed, true);
+	assert.deepEqual([run.cliCostUsd, run.metrics.cost, run.metrics.verified, run.metrics.errors], [0.005, 0.005, 1, 0]);
+	for (const file of ['events.jsonl', 'grok-updates.jsonl', 'transcript.jsonl', 'session.json', 'diff.patch']) assert.ok(existsSync(join(evalDir(out), 'runs', 'grok-1', file)), file);
+});
+
 test('a codex config and an opencode config: AGENTS.md, private config homes, events turned into a scored transcript', async () => {
 	const out = join(root, 'out-agents');
 	const record = join(root, 'agent-record.json');

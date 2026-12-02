@@ -1,11 +1,12 @@
 // Agent adapters: how to start each agent CLI, and how to read what it printed. Claude Code writes its own transcript.
 // Codex and opencode print JSON events: the adapter turns them into entries in the Claude Code transcript format, so the
 // session-explorer pipeline scores every agent the same way.
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { unwrapShell } from '../readers/codex.ts';
+import { readGrok } from '../readers/grok.ts';
 import { OPENCODE_TOOLS } from '../readers/opencode.ts';
 import { costOf, modelKey } from '../session-explorer/price.ts';
 import type { Rate } from '../session-explorer/price.ts';
@@ -18,13 +19,14 @@ export type Invocation = { args: string[]; files: GeneratedFile[]; env: Record<s
 export type Outcome = { costUsd: number | null; isError: boolean; budget: boolean; entries?: unknown[]; note?: string };
 
 // The file the agent reads its project instructions from. The `claudeMd` of a config is written under this name.
-export const INSTRUCTION_FILE: Record<AgentName, string> = { claude: 'CLAUDE.md', codex: 'AGENTS.md', opencode: 'AGENTS.md' };
+export const INSTRUCTION_FILE: Record<AgentName, string> = { claude: 'CLAUDE.md', codex: 'AGENTS.md', opencode: 'AGENTS.md', grok: 'AGENTS.md' };
 
-const NO_MODEL = { codex: 'codex-default', opencode: 'opencode-default' };
+const NO_MODEL = { codex: 'codex-default', opencode: 'opencode-default', grok: 'grok-default' };
 
 // A private folder for the agent home. The caller removes it after the run.
 function privateDir(prefix: string) {
-	const dir = mkdtempSync(join(tmpdir(), prefix));
+	// Grok refuses a home that goes through a link, and the temp folder of macOS does (/var).
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 	chmodSync(dir, 0o700);
 	return dir;
 }
@@ -194,4 +196,83 @@ export function opencodeOutcome(stdout: string, { model, prompt, start }: { mode
 	const unpriced = costUsd === 0 && billed > 0;
 	const note = failure ?? (finished ? (unpriced ? 'opencode reported a cost of 0 for billed tokens: the cost is unknown' : undefined) : 'opencode never finished a step with reason stop');
 	return { costUsd: unpriced ? null : costUsd, isError: Boolean(failure) || !finished, budget: false, entries: rows, note };
+}
+
+// ---------- Grok ----------
+
+// Grok reads the Claude Code, Cursor, Codex and ~/.agents folders of the home: CLAUDE.md, skills, plugins with their
+// hooks, MCP servers. Its compat switches do not keep them all out (`grok inspect`, Grok 1.0.88). So the agent gets a
+// new HOME, with GROK_HOME in it. The home holds a copy of the login and of the built-in skills, and a policy file.
+// The real home of Grok is `$GROK_HOME`, else `~/.grok`.
+export function grokHome(source = process.env.GROK_HOME || join(homedir(), '.grok')) {
+	const home = privateDir('eval-runner-grok-');
+	const grok = join(home, '.grok');
+	mkdirSync(grok, { mode: 0o700 });
+	if (existsSync(join(source, 'auth.json'))) copyFileSync(join(source, 'auth.json'), join(grok, 'auth.json'));
+	if (existsSync(join(source, 'bundled'))) cpSync(join(source, 'bundled'), join(grok, 'bundled'), { recursive: true, verbatimSymlinks: true });
+	// The runner trusts the clone (GROK_FOLDER_TRUST=0). Claude Code in print mode starts no MCP server of a project that
+	// nobody approved: this policy keeps the MCP servers of the clone (.mcp.json, .grok, .cursor) off for Grok too.
+	writeFileSync(join(grok, 'requirements.toml'), 'allow_managed_mcp_servers_only = true\n');
+	return home;
+}
+
+// The clone is a folder that Grok does not trust: it would leave out the AGENTS.md, CLAUDE.md, skills and hooks of the
+// project. GROK_FOLDER_TRUST=0 reads them, as Claude Code reads its own. The home is new, so no file of the user comes in.
+// `workspace`: the agent writes only in the clone, its Grok home and the temp folders. Headless Grok cannot ask for
+// an approval, so it refuses a tool call that needs one: --always-approve. The prompt goes in a file of the home, out
+// of the clone: a prompt that starts with a dash is no option then. `-s` names the session, so the runner finds it.
+export function grokInvocation(config: Config, home: string, prompt: string, dir: string, sessionId: string): Invocation {
+	const promptFile = join(home, 'prompt.md');
+	const args = ['--prompt-file', promptFile, '--output-format', 'streaming-json', '--cwd', dir, '--always-approve', '--sandbox', 'workspace', '--no-auto-update', '-s', sessionId];
+	if (config.model) args.push('--model', config.model);
+	if (config.effort) args.push('--effort', config.effort);
+	return { args, files: [{ path: promptFile, content: prompt }], env: { ...AGENT_ENV, HOME: home, GROK_HOME: join(home, '.grok'), GROK_FOLDER_TRUST: '0' }, input: '' };
+}
+
+// The rows come from the session that Grok writes in its home (`updates.jsonl`): they have the time of each row. The
+// stream gives the outcome: `end`, or `error`. Grok exits with 0 after a refused tool call, so the exit code is no proof.
+// A stop reason other than end_turn is no success. The cost is known only when Grok reports a complete one.
+// The file of the session in the home: the runner names the session with `-s`. An `error` line and a timeout give
+// no session id, so the id of the runner comes first.
+export function grokSessionFile(home: string, sessionId: string | undefined): string | undefined {
+	const sessions = join(home, '.grok', 'sessions');
+	if (!sessionId || !/^[A-Za-z0-9_-]+$/.test(sessionId) || !existsSync(sessions)) return undefined;
+	for (const folder of readdirSync(sessions)) {
+		const path = join(sessions, folder, sessionId, 'updates.jsonl');
+		if (existsSync(path)) return path;
+	}
+	return undefined;
+}
+
+export function grokOutcome(stdout: string, { model, prompt, start, home, sessionId }: { model?: string; prompt: string; start: number; home: string; sessionId?: string }): Outcome {
+	const lines = jsonLines(stdout);
+	const end = lines.findLast((line) => line.type === 'end');
+	const error = lines.findLast((line) => line.type === 'error');
+	const id = sessionId ?? (typeof end?.sessionId === 'string' ? end.sessionId : undefined);
+	let rows: unknown[] | undefined;
+	let note: string | undefined;
+	const path = grokSessionFile(home, id);
+	if (path) {
+		try {
+			const read = readGrok(path, id!, typeof end?.cwd === 'string' ? end.cwd : '');
+			rows = read.rows;
+			if (read.unknown.length) note = `the session does not say all its ${read.unknown.join(' and ')}`;
+		} catch (cause) {
+			note = (cause as Error).message;
+		}
+	}
+	if (!rows) {
+		const at = clock(start);
+		rows = [{ type: 'user', timestamp: at(), message: { role: 'user', content: prompt } }];
+		note ??= 'grok wrote no session: the run has no steps';
+	}
+	const name = model ?? NO_MODEL.grok;
+	// The rows name the model that Grok reports. A config without a model keeps the name of the config.
+	for (const row of rows as Line[]) if (row.message?.model === 'grok-default') row.message.model = name;
+	const partial = end?.cost_is_partial === true || end?.usage_is_incomplete === true;
+	const costUsd = !partial && typeof end?.total_cost_usd === 'number' && Number.isFinite(end.total_cost_usd) ? end.total_cost_usd : null;
+	const stop = typeof end?.stopReason === 'string' ? end.stopReason : undefined;
+	const failure = error ? String(error.message ?? 'error') : !end ? 'grok printed no end event' : end.error ? String(end.error) : stop !== 'end_turn' ? `grok stopped with ${stop ?? 'no stop reason'}` : undefined;
+	const unpriced = !failure && costUsd === null ? 'grok reported no complete cost: the cost is unknown' : undefined;
+	return { costUsd, isError: Boolean(failure), budget: false, entries: rows, note: [failure, note, unpriced].filter(Boolean).join('; ') || undefined };
 }
