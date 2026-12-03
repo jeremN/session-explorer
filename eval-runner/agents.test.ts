@@ -43,9 +43,12 @@ test('the codex and opencode argv: sandbox, no user config, the model, and the p
 	// opencode works in $PWD unless --dir names the folder.
 	assert.deepEqual(opencode.args, ['run', '--format', 'json', '--auto', '--pure', '--dir', '/clone', '--', '--danger']);
 	assert.deepEqual([opencode.env.XDG_CONFIG_HOME, opencode.env.OPENCODE_DISABLE_CLAUDE_CODE], ['/x', '1']);
+	assert.equal(opencode.env.OPENCODE_CONFIG_CONTENT, undefined);
 	// opencode 2 refuses --pure and --dir: it works in its cwd, on a private server.
 	const v2 = opencodeInvocation({ name: 'b', agent: 'opencode', sandbox: false, model: 'm/x' }, '/x', 'Fix it.', '/clone', 'opencode v2.3.2');
 	assert.deepEqual(v2.args, ['--standalone', 'run', '--format', 'json', '--auto', '--model', 'm/x', '--', 'Fix it.']);
+	// A run cannot answer the form that opencode 2 opens before a web search.
+	assert.deepEqual(JSON.parse(v2.env.OPENCODE_CONFIG_CONTENT!), { permission: { websearch: 'deny' } });
 	assert.deepEqual(opencodeInvocation({ name: 'b', agent: 'opencode', sandbox: false }, '/x', 'p', '/clone', '1.19.6').args.slice(4, 7), ['--pure', '--dir', '/clone']);
 	assert.deepEqual([opencodeMajor('opencode v2.3.2'), opencodeMajor('1.19.6'), opencodeMajor('unknown'), opencodeMajor(undefined)], [2, 1, 1, 1]);
 });

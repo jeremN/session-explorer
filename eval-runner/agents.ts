@@ -136,6 +136,9 @@ export function codexOutcome(stdout: string, { model, prompt, start, price }: { 
 // into the source repository. The empty XDG_CONFIG_HOME keeps the user config (MCP servers, plugins) out, and
 // OPENCODE_DISABLE_CLAUDE_CODE keeps out ~/.claude/CLAUDE.md and the Claude Code skills, which opencode reads by default.
 // In a container, the home is empty already: no XDG_CONFIG_HOME (`configHome` undefined).
+// A run cannot answer a form. opencode 2 opens one before its first web search, and the run then stops with an error.
+// The inline config denies the web search tool: opencode 2 does not offer it. opencode 1 gets no inline config.
+export const OPENCODE_CONFIG = JSON.stringify({ permission: { websearch: 'deny' } });
 // The major version in the output of `opencode --version` ("1.19.6", "opencode v2.3.2"). 1 when it cannot be read.
 export function opencodeMajor(version: string | undefined) {
 	const match = /(\d+)\.\d+/.exec(version ?? '');
@@ -146,10 +149,11 @@ export function opencodeMajor(version: string | undefined) {
 // in its cwd (the runner sets it, and PWD, to the clone), and the private config folder holds no plugin. Without
 // --standalone, opencode 2 sends the run to a shared background service that another config folder may have started.
 export function opencodeInvocation(config: Config, configHome: string | undefined, prompt: string, dir: string, version?: string): Invocation {
-	const args = opencodeMajor(version) >= 2 ? ['--standalone', 'run', '--format', 'json', '--auto'] : ['run', '--format', 'json', '--auto', '--pure', '--dir', dir];
+	const two = opencodeMajor(version) >= 2;
+	const args = two ? ['--standalone', 'run', '--format', 'json', '--auto'] : ['run', '--format', 'json', '--auto', '--pure', '--dir', dir];
 	if (config.model) args.push('--model', config.model);
 	args.push('--', prompt);
-	return { args, files: [], env: { ...AGENT_ENV, ...(configHome ? { XDG_CONFIG_HOME: configHome } : {}), OPENCODE_DISABLE_CLAUDE_CODE: '1' }, input: '' };
+	return { args, files: [], env: { ...AGENT_ENV, ...(configHome ? { XDG_CONFIG_HOME: configHome } : {}), OPENCODE_DISABLE_CLAUDE_CODE: '1', ...(two ? { OPENCODE_CONFIG_CONTENT: OPENCODE_CONFIG } : {}) }, input: '' };
 }
 
 export function opencodeConfigHome() {
