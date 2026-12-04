@@ -28,8 +28,13 @@ test('codexHome holds the login and nothing else, in a private folder', () => {
 	writeFileSync(join(source, 'config.toml'), 'model = "x"');
 	writeFileSync(join(source, 'AGENTS.md'), 'Read ~/.claude/skills.');
 	const home = codexHome(source);
-	assert.deepEqual(readdirSync(home), ['auth.json']);
-	assert.equal(statSync(home).mode & 0o777, 0o700);
+	try {
+		assert.deepEqual(readdirSync(home), ['auth.json']);
+		assert.equal(statSync(home).mode & 0o777, 0o700);
+	} finally {
+		// The folder is in the system temp folder, outside `root`.
+		rmSync(home, { recursive: true, force: true });
+	}
 });
 
 test('the codex and opencode argv: sandbox, no user config, the model, and the prompt', () => {
