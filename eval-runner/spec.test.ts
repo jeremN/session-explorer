@@ -440,9 +440,15 @@ test('task.container: the spec folder cannot be the home folder or a parent of i
 	for (const dir of [homedir(), dirname(homedir()), '/']) assert.throws(() => validateSpec(spec, dir), /spec\.task\.container.*home folder/);
 	assert.doesNotThrow(() => validateSpec(raw, homedir()));
 	assert.doesNotThrow(() => validateSpec(spec, join(homedir(), 'no-such-suite')));
-	const link = join(mkdtempSync(join(tmpdir(), 'eval-spec-home-')), 'link');
+	const folder = mkdtempSync(join(tmpdir(), 'eval-spec-home-'));
+	const link = join(folder, 'link');
 	symlinkSync(homedir(), link);
-	assert.throws(() => validateSpec(spec, link), /home folder/);
+	try {
+		assert.throws(() => validateSpec(spec, link), /home folder/);
+	} finally {
+		// rmSync removes the symlink, never its target.
+		rmSync(folder, { recursive: true, force: true });
+	}
 	// The temporary folder holds the clones of the other runs and the copies of the logins.
 	assert.throws(() => validateSpec(spec, tmpdir()), /temporary folder/);
 	// On a file system that ignores case, another spelling is the same folder.
