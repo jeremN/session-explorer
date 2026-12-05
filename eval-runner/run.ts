@@ -286,7 +286,9 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		if (network) await stopNetwork(exec, network, options.docker);
 		if (home && planned.config.agent === 'grok' && !planned.config.container) {
 			try {
-				if (grokLoginBack(home) === 'changed') console.error(`${planned.id}: the Grok login of the run did not go back: your auth.json changed during the run`);
+				const back = grokLoginBack(home);
+				if (back === 'changed') console.error(`${planned.id}: the Grok login of the run did not go back: your auth.json changed during the run`);
+				if (back === 'refused') console.error(`${planned.id}: the Grok login of the run did not go back: it is not the same account with new tokens`);
 			} catch (error) {
 				console.error(`${planned.id}: the Grok login of the run did not go back: ${(error as Error).message.slice(0, 200)}`);
 			}

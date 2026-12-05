@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, lstatSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, linkSync, lstatSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -156,37 +156,71 @@ test('grokLoginBack: a refreshed login goes back to the user, unless the user lo
 	const source = join(root, 'grok-back');
 	mkdirSync(source);
 	const auth = join(source, 'auth.json');
-	const login = (value: string) => {
+	const login = (key: string, extra: object = {}) => JSON.stringify({ 'https://auth.example::a': { key, refresh_token: `r-${key}`, expires_at: key, user_id: 'u1', ...extra } });
+	const start = (value: string) => {
 		writeFileSync(auth, value);
 		chmodSync(auth, 0o600);
 		return grokHome(source);
 	};
-	let home = login('old');
+	let home = start(login('old'));
 	assert.equal(grokLoginBack(home), 'same');
-	assert.equal(readFileSync(auth, 'utf8'), 'old');
+	assert.equal(readFileSync(auth, 'utf8'), login('old'));
 	rmSync(home, { recursive: true });
 
-	home = login('old');
-	writeFileSync(join(home, '.grok', 'auth.json'), 'refreshed');
+	home = start(login('old'));
+	writeFileSync(join(home, '.grok', 'auth.json'), login('new'));
 	assert.equal(grokLoginBack(home), 'back');
-	assert.equal(readFileSync(auth, 'utf8'), 'refreshed');
+	assert.equal(readFileSync(auth, 'utf8'), login('new'));
 	assert.equal(statSync(auth).mode & 0o777, 0o600);
 	assert.deepEqual(readdirSync(source), ['auth.json']);
 	// Once per home.
 	assert.equal(grokLoginBack(home), undefined);
 	rmSync(home, { recursive: true });
 
-	home = login('old');
-	writeFileSync(join(home, '.grok', 'auth.json'), 'refreshed');
-	writeFileSync(auth, 'new login');
+	home = start(login('old'));
+	writeFileSync(join(home, '.grok', 'auth.json'), login('new'));
+	writeFileSync(auth, login('other'));
 	assert.equal(grokLoginBack(home), 'changed');
-	assert.equal(readFileSync(auth, 'utf8'), 'new login');
+	assert.equal(readFileSync(auth, 'utf8'), login('other'));
 	rmSync(home, { recursive: true });
 
 	rmSync(auth);
 	home = grokHome(source);
 	assert.equal(grokLoginBack(home), undefined);
 	rmSync(home, { recursive: true });
+});
+
+test('grokLoginBack: a copy that the agent could have forged stays out', () => {
+	const source = join(root, 'grok-forged');
+	mkdirSync(source);
+	const auth = join(source, 'auth.json');
+	const login = (key: string, extra: object = {}) => JSON.stringify({ 'https://auth.example::a': { key, refresh_token: `r-${key}`, expires_at: key, user_id: 'u1', ...extra } });
+	const secret = join(root, 'grok-secret.txt');
+	writeFileSync(secret, 'not a login');
+	const forged: [string, (copy: string) => void][] = [
+		['another account', (copy) => writeFileSync(copy, login('new', { user_id: 'u2' }))],
+		['another account key', (copy) => writeFileSync(copy, JSON.stringify({ 'https://auth.example::b': JSON.parse(login('new'))['https://auth.example::a'] }))],
+		['a new field', (copy) => writeFileSync(copy, login('new', { extra: 1 }))],
+		['no JSON', (copy) => writeFileSync(copy, 'x')],
+		['too big', (copy) => writeFileSync(copy, ' '.repeat(65 * 1024) + login('new'))],
+		['a link', (copy) => {
+			rmSync(copy);
+			symlinkSync(secret, copy);
+		}],
+		['a hard link', (copy) => {
+			rmSync(copy);
+			linkSync(secret, copy);
+		}]
+	];
+	for (const [name, forge] of forged) {
+		writeFileSync(auth, login('old'));
+		const home = grokHome(source);
+		forge(join(home, '.grok', 'auth.json'));
+		assert.equal(grokLoginBack(home), 'refused', name);
+		assert.equal(readFileSync(auth, 'utf8'), login('old'), name);
+		rmSync(home, { recursive: true });
+	}
+	assert.equal(readFileSync(secret, 'utf8'), 'not a login');
 });
 
 test('the grok argv: prompt file, stream, clone, sandbox, session id, model, effort, and a home with no user config', () => {
