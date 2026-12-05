@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A fake `grok` for the tests. It writes the session that a real run writes in GROK_HOME and prints
 // `--output-format streaming-json` events. FAKE_AGENT_RECORD names a file where it writes its argv, its cwd, its
-// prompt, HOME and GROK_HOME, the files of the home and GROK_FOLDER_TRUST.
+// prompt, HOME and GROK_HOME, the files of the home and GROK_FOLDER_TRUST. FAKE_GROK_REFRESH: a refreshed login that it
+// writes in GROK_HOME.
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -19,6 +20,7 @@ const { HOME: home, GROK_HOME: grokHome } = process.env;
 if (process.env.FAKE_AGENT_RECORD) {
 	writeFileSync(process.env.FAKE_AGENT_RECORD, JSON.stringify({ args, prompt, cwd: process.cwd(), home, grokHome, homeFiles: readdirSync(home).sort(), grokFiles: readdirSync(grokHome).sort(), folderTrust: process.env.GROK_FOLDER_TRUST }));
 }
+if (process.env.FAKE_GROK_REFRESH) writeFileSync(join(grokHome, 'auth.json'), process.env.FAKE_GROK_REFRESH);
 const at = Date.now();
 const row = (ms, update) => ({ method: 'session/update', params: { sessionId, _meta: { agentTimestampMs: at + ms }, update }, timestamp: Math.floor((at + ms) / 1000) });
 const usage = { inputTokens: 1000, cachedReadTokens: 800, cacheCreationTokens: 0, outputTokens: 100, reasoningTokens: 50, totalTokens: 1100, modelCalls: 2, costUsdTicks: 50_000_000, modelUsage: { 'grok-x': {} } };

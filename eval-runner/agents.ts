@@ -1,7 +1,8 @@
 // Agent adapters: how to start each agent CLI, and how to read what it printed. Claude Code writes its own transcript.
 // Codex and opencode print JSON events: the adapter turns them into entries in the Claude Code transcript format, so the
 // session-explorer pipeline scores every agent the same way.
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -212,12 +213,36 @@ export function grokHome(source = process.env.GROK_HOME || join(homedir(), '.gro
 	const home = privateDir('eval-runner-grok-');
 	const grok = join(home, '.grok');
 	mkdirSync(grok, { mode: 0o700 });
-	if (existsSync(join(source, 'auth.json'))) copyFileSync(join(source, 'auth.json'), join(grok, 'auth.json'));
+	if (existsSync(join(source, 'auth.json'))) {
+		copyFileSync(join(source, 'auth.json'), join(grok, 'auth.json'));
+		grokLogins.set(home, { source: join(source, 'auth.json'), sha: sha256(join(grok, 'auth.json')) });
+	}
 	if (existsSync(join(source, 'bundled'))) cpSync(join(source, 'bundled'), join(grok, 'bundled'), { recursive: true, verbatimSymlinks: true });
 	// The runner trusts the clone (GROK_FOLDER_TRUST=0). Claude Code in print mode starts no MCP server of a project that
 	// nobody approved: this policy keeps the MCP servers of the clone (.mcp.json, .grok, .cursor) off for Grok too.
 	writeFileSync(join(grok, 'requirements.toml'), 'allow_managed_mcp_servers_only = true\n');
 	return home;
+}
+
+// Grok refreshes its login in the copy, and a refresh can replace the refresh token: the login of the user then stops
+// working. After the run, the copy goes back to the user, unless the user login changed during the run (a `grok
+// login`, or another run that copied its login back first). The runner hashes the files and never reads the login.
+const grokLogins = new Map<string, { source: string; sha: string }>();
+const sha256 = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+
+export function grokLoginBack(home: string): 'back' | 'same' | 'changed' | undefined {
+	const login = grokLogins.get(home);
+	grokLogins.delete(home);
+	const copy = join(home, '.grok', 'auth.json');
+	if (!login || !existsSync(copy)) return undefined;
+	if (sha256(copy) === login.sha) return 'same';
+	if (!existsSync(login.source) || sha256(login.source) !== login.sha) return 'changed';
+	// A rename in the same folder: Grok never reads a half-written login.
+	const next = `${login.source}.eval-runner-${process.pid}`;
+	copyFileSync(copy, next);
+	chmodSync(next, statSync(login.source).mode & 0o777);
+	renameSync(next, login.source);
+	return 'back';
 }
 
 // The clone is a folder that Grok does not trust: it would leave out the AGENTS.md, CLAUDE.md, skills and hooks of the

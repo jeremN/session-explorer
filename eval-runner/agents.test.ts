@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { lstatSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
-import { codexHome, codexInvocation, codexOutcome, grokHome, grokInvocation, grokOutcome, opencodeInvocation, opencodeMajor, opencodeOutcome } from './agents.ts';
+import { codexHome, codexInvocation, codexOutcome, grokHome, grokInvocation, grokLoginBack, grokOutcome, opencodeInvocation, opencodeMajor, opencodeOutcome } from './agents.ts';
 import { unwrapShell } from '../readers/codex.ts';
 import { scoreRun } from './score.ts';
 
@@ -149,6 +149,43 @@ test('grokHome is a new HOME with a Grok home that holds the login, the built-in
 	assert.equal(readFileSync(join(home, '.grok', 'requirements.toml'), 'utf8'), 'allow_managed_mcp_servers_only = true\n');
 	assert.equal(statSync(home).mode & 0o777, 0o700);
 	assert.equal(lstatSync(join(home, '.grok')).isSymbolicLink(), false);
+	rmSync(home, { recursive: true });
+});
+
+test('grokLoginBack: a refreshed login goes back to the user, unless the user login changed or nothing changed', () => {
+	const source = join(root, 'grok-back');
+	mkdirSync(source);
+	const auth = join(source, 'auth.json');
+	const login = (value: string) => {
+		writeFileSync(auth, value);
+		chmodSync(auth, 0o600);
+		return grokHome(source);
+	};
+	let home = login('old');
+	assert.equal(grokLoginBack(home), 'same');
+	assert.equal(readFileSync(auth, 'utf8'), 'old');
+	rmSync(home, { recursive: true });
+
+	home = login('old');
+	writeFileSync(join(home, '.grok', 'auth.json'), 'refreshed');
+	assert.equal(grokLoginBack(home), 'back');
+	assert.equal(readFileSync(auth, 'utf8'), 'refreshed');
+	assert.equal(statSync(auth).mode & 0o777, 0o600);
+	assert.deepEqual(readdirSync(source), ['auth.json']);
+	// Once per home.
+	assert.equal(grokLoginBack(home), undefined);
+	rmSync(home, { recursive: true });
+
+	home = login('old');
+	writeFileSync(join(home, '.grok', 'auth.json'), 'refreshed');
+	writeFileSync(auth, 'new login');
+	assert.equal(grokLoginBack(home), 'changed');
+	assert.equal(readFileSync(auth, 'utf8'), 'new login');
+	rmSync(home, { recursive: true });
+
+	rmSync(auth);
+	home = grokHome(source);
+	assert.equal(grokLoginBack(home), undefined);
 	rmSync(home, { recursive: true });
 });
 
