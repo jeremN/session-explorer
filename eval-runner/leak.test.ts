@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 import { claudeToken } from './container.ts';
-import { redactBytes, redactFiles, redactText } from './leak.ts';
+import { copyRegular, redactBytes, redactFiles, redactText } from './leak.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'eval-leak-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -34,4 +34,20 @@ test('claudeToken reads the variable once and removes it from the environment', 
 	assert.equal('CLAUDE_CODE_OAUTH_TOKEN' in env, false);
 	// The first value stays for the life of the process.
 	assert.equal(claudeToken({ CLAUDE_CODE_OAUTH_TOKEN: 'other-value-of-20-chars-x' }), SECRET);
+});
+
+test('copyRegular and redactFiles never follow a link', () => {
+	const outside = join(root, 'outside.txt');
+	writeFileSync(outside, `host ${SECRET}`);
+	const from = join(root, 'from');
+	mkdirSync(join(from, 'sub'), { recursive: true });
+	writeFileSync(join(from, 'sub', 'a.jsonl'), 'a');
+	symlinkSync(outside, join(from, 'sub', 'link.jsonl'));
+	symlinkSync(outside, join(from, 'top.jsonl'));
+	assert.equal(copyRegular(join(from, 'top.jsonl'), join(root, 'top-copy.jsonl')), false);
+	assert.equal(existsSync(join(root, 'top-copy.jsonl')), false);
+	assert.equal(copyRegular(from, join(root, 'to')), true);
+	assert.deepEqual(readdirSync(join(root, 'to', 'sub')), ['a.jsonl']);
+	assert.deepEqual(redactFiles(from, SECRET), []);
+	assert.equal(readFileSync(outside, 'utf8'), `host ${SECRET}`);
 });

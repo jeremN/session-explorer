@@ -493,16 +493,31 @@ test('a Claude container run that writes its token: an error, the token redacted
 	const out = join(root, 'out-claude-leak');
 	const spec = writeSpec('claude-leak', { runs: 1, configs: [{ name: 'box', container: true, containerEnv: ['FAKE_CLAUDE_LEAK'] }] });
 	const docker = join(import.meta.dirname, 'fixtures', 'fake-docker.mjs');
-	const result = await cli([spec, '--out', out, '--docker', docker], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, FAKE_CLAUDE_LEAK: '1' });
+	// The agent also names a host that carries the token: the proxy logs it.
+	const result = await cli([spec, '--out', out, '--docker', docker], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, FAKE_CLAUDE_LEAK: '1', FAKE_DOCKER_DENY: `${FAKE_TOKEN}.example.com:443` });
 	assert.equal(result.code, 1);
 	assert.equal(result.stdout.includes(FAKE_TOKEN) || result.stderr.includes(FAKE_TOKEN), false);
 	const saved = JSON.parse(readFileSync(join(evalDir(out), 'eval.json'), 'utf8'));
 	const [run] = saved.runs;
 	assert.equal(run.status, 'error');
-	assert.match(run.note, /the run wrote the login token \(stdout, transcript\.jsonl, diff\.patch\): the token is redacted and the check did not run/);
+	assert.match(run.note, /the run wrote the login token \(stdout, network\.log, transcript\.jsonl, diff\.patch\): the token is redacted and the check did not run/);
 	assert.equal(run.acceptance, undefined);
 	for (const file of allFiles(out)) assert.equal(readFileSync(file).includes(FAKE_TOKEN), false, file);
 	assert.match(readFileSync(join(evalDir(out), 'runs', 'box-1', 'diff.patch'), 'utf8'), /token=\[redacted\]/);
+});
+
+test('a Claude container transcript that is a link to a host file is not read', async () => {
+	const out = join(root, 'out-claude-link');
+	const secret = join(root, 'host-secret.jsonl');
+	writeFileSync(secret, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'host secret' } })}\n`);
+	const spec = writeSpec('claude-link', { runs: 1, configs: [{ name: 'box', container: true, containerEnv: ['FAKE_CLAUDE_LINK'] }] });
+	const docker = join(import.meta.dirname, 'fixtures', 'fake-docker.mjs');
+	const result = await cli([spec, '--out', out, '--docker', docker], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, FAKE_CLAUDE_LINK: secret });
+	assert.equal(result.code, 1);
+	const [run] = JSON.parse(readFileSync(join(evalDir(out), 'eval.json'), 'utf8')).runs;
+	assert.equal(run.status, 'error');
+	assert.match(run.note, /no transcript found/);
+	for (const file of allFiles(out)) assert.equal(readFileSync(file, 'utf8').includes('host secret'), false, file);
 });
 
 test('task.services: a database for the agent, on 127.0.0.1 for a host agent and on the run network for a container agent', async () => {

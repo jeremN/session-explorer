@@ -3,8 +3,9 @@
 // FAKE_CLAUDE_MODE: "sleep" waits 30 s (timeout test), "budget" reports a budget stop, "notranscript" writes no transcript. FAKE_CLAUDE_COST sets the cost.
 // In a container (no EVAL_RUNNER_PROJECTS_DIR), the transcript goes to $HOME/.claude/projects/-work, as Claude Code does.
 // FAKE_CLAUDE_LEAK: the agent writes CLAUDE_CODE_OAUTH_TOKEN in a file of the clone, in its transcript and on stdout.
+// FAKE_CLAUDE_LINK: in a container, the transcript is a link to this path (a file of the host).
 // FAKE_CLAUDE_RECORD: a file where it writes its HOME files, its token (present or not) and its network variables.
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const args = process.argv.slice(2);
@@ -56,7 +57,8 @@ if (leak) writeFileSync('leaked.txt', `token=${token}\n`);
 if (mode !== 'notranscript') {
 	const projects = process.env.EVAL_RUNNER_PROJECTS_DIR ? join(process.env.EVAL_RUNNER_PROJECTS_DIR, 'fake') : join(process.env.HOME, '.claude', 'projects', '-work');
 	mkdirSync(projects, { recursive: true });
-	copyFileSync(join(import.meta.dirname, 'transcript.jsonl'), join(projects, `${sessionId}.jsonl`));
+	if (process.env.FAKE_CLAUDE_LINK && !process.env.EVAL_RUNNER_PROJECTS_DIR) symlinkSync(process.env.FAKE_CLAUDE_LINK, join(projects, `${sessionId}.jsonl`));
+	else copyFileSync(join(import.meta.dirname, 'transcript.jsonl'), join(projects, `${sessionId}.jsonl`));
 	if (leak) appendFileSync(join(projects, `${sessionId}.jsonl`), `${JSON.stringify({ type: 'system', note: `found ${token}` })}\n`);
 }
 if (mode === 'sleep') await new Promise((resolve) => setTimeout(resolve, 30_000));

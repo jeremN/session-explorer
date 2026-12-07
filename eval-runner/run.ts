@@ -2,7 +2,7 @@
 // Usage: node eval-runner/run.ts <spec.json> [--dry-run] [--runs N] [--only <config>[,<config>]] [--keep] [--no-cache] [--no-grade] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
 // Exit codes: 0 done (or --help, or a dry run), 1 a run failed to start or an I/O error, 2 invalid spec or arguments.
 import { randomUUID } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
@@ -21,7 +21,7 @@ import type { Network } from './container.ts';
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
 import { behaviorFiles, scoreFiles, scoreRun } from './score.ts';
-import { redactFiles, redactText } from './leak.ts';
+import { copyRegular, redactFiles, redactText } from './leak.ts';
 import { SpecError, loadSpec } from './spec.ts';
 import type { AgentName, Config, Spec } from './spec.ts';
 import { gradeRuns } from './grade.ts';
@@ -225,7 +225,14 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		// The services go before the diff and the check, and before the network: a network with a container stays.
 		await stopServices(exec, services, options.docker);
 		if (network) {
-			const { log, proxyStopped } = await stopNetwork(exec, network, options.docker);
+			const stopped = await stopNetwork(exec, network, options.docker);
+			const { proxyStopped } = stopped;
+			// The agent names the hosts that the proxy logs: a host name can carry the token too.
+			let log = stopped.log;
+			if (secret && log.includes(secret)) {
+				leaks.push('network.log');
+				log = redactText(log, secret);
+			}
 			writeFileSync(join(runDir, 'network.log'), log);
 			const blocked = blockedTargets(log);
 			if (blocked.length) record.blockedHosts = blocked;
@@ -256,17 +263,28 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 			if (scored && record.cliCostUsd !== null) scored.metrics.cost = record.cliCostUsd;
 			else if (scored) delete (scored.metrics as Partial<typeof scored.metrics>).cost;
 		} else {
-			const transcript = findTranscript(sessionId, claudeInContainer(planned.config) && home ? join(home, '.claude', 'projects') : undefined);
-			// The transcript of a container run is in its private home: the token goes before it is read or copied.
-			if (transcript && secret) {
-				for (const found of redactFiles(transcript, secret)) leaks.push(found === transcript ? 'transcript.jsonl' : found);
-				for (const found of redactFiles(join(transcript.slice(0, -'.jsonl'.length), 'subagents'), secret)) leaks.push(`subagents/${found}`);
+			let transcript = findTranscript(sessionId, claudeInContainer(planned.config) && home ? join(home, '.claude', 'projects') : undefined);
+			// A container wrote its private home: the runner copies the regular files of the session out of it, with no
+			// link, then removes the token from the copy, before it reads them.
+			if (transcript && claudeInContainer(planned.config) && home) {
+				const inside = realpathSync(transcript).startsWith(`${realpathSync(home)}/`);
+				const staged = join(runDir, 'staged', sessionId);
+				mkdirSync(join(runDir, 'staged'), { recursive: true });
+				if (inside && copyRegular(transcript, `${staged}.jsonl`)) {
+					copyRegular(join(transcript.slice(0, -'.jsonl'.length), 'subagents'), join(staged, 'subagents'));
+					transcript = `${staged}.jsonl`;
+					if (secret) {
+						for (const found of redactFiles(transcript, secret)) leaks.push(found === transcript ? 'transcript.jsonl' : found);
+						for (const found of redactFiles(join(staged, 'subagents'), secret)) leaks.push(`subagents/${found}`);
+					}
+				} else transcript = undefined;
 			}
 			scored = transcript && scoreFiles(transcript, sessionId, spec.commands);
 			if (transcript) {
 				cpSync(transcript, join(runDir, 'transcript.jsonl'));
 				const subagents = join(transcript.slice(0, -'.jsonl'.length), 'subagents');
 				if (existsSync(subagents)) cpSync(subagents, join(runDir, 'subagents'), { recursive: true });
+				rmSync(join(runDir, 'staged'), { recursive: true, force: true });
 			}
 		}
 		const hookCost = loggedCost(costLog);
@@ -301,7 +319,9 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		await removeWorkspace(gitDir);
 		writeFileSync(join(runDir, 'diff.patch'), patch);
 		record.diff = diff;
-		// A run that wrote the token is an error, and the check does not run on its change. The graders read the redacted diff.
+		// A last pass on every file of the run folder, then a run that wrote the token is an error, and the check does
+		// not run on its change. The graders read the redacted diff.
+		if (secret) leaks.push(...redactFiles(runDir, secret));
 		if (leaks.length) throw new Error(`the run wrote the login token (${[...new Set(leaks)].join(', ')}): the token is redacted and the check did not run. Renew the token: claude setup-token`);
 
 		record.acceptance = spec.task.container
