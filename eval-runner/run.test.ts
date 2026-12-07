@@ -288,13 +288,11 @@ test('a grok config: a private HOME with the login only, the prompt in a file, t
 	const record = join(root, 'grok-record.json');
 	const grokAuth = join(root, 'grok-auth');
 	mkdirSync(join(grokAuth, 'bundled'), { recursive: true });
-	writeFileSync(join(grokAuth, 'auth.json'), '{"a":{"key":"old","user_id":"u"}}');
+	writeFileSync(join(grokAuth, 'auth.json'), '{}');
 	writeFileSync(join(grokAuth, 'config.toml'), 'model = "x"');
 	const spec = writeSpec('grok', { runs: 1, configs: [{ name: 'grok', agent: 'grok', model: 'grok-x', claudeMd: { text: 'Be terse.\n' } }] });
-	const result = await cli([spec, '--out', out, '--grok', join(import.meta.dirname, 'fixtures', 'fake-grok.mjs')], { FAKE_AGENT_RECORD: record, GROK_HOME: grokAuth, FAKE_GROK_REFRESH: '{"a":{"key":"new","user_id":"u"}}' });
+	const result = await cli([spec, '--out', out, '--grok', join(import.meta.dirname, 'fixtures', 'fake-grok.mjs')], { FAKE_AGENT_RECORD: record, GROK_HOME: grokAuth });
 	assert.equal(result.code, 0, result.stderr);
-	// The login that Grok refreshed in the run goes back to the user.
-	assert.equal(readFileSync(join(grokAuth, 'auth.json'), 'utf8'), '{"a":{"key":"new","user_id":"u"}}');
 	const seen = JSON.parse(readFileSync(record, 'utf8'));
 	assert.equal(seen.prompt, 'Make the change.');
 	assert.deepEqual([seen.homeFiles, seen.grokFiles], [['.grok', 'prompt.md'], ['auth.json', 'bundled', 'requirements.toml']]);

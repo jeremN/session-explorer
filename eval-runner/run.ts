@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { cacheKey, readCache, writeCache } from './cache.ts';
-import { claudeInvocation, claudeOutcome, codexHome, codexInvocation, codexOutcome, grokHome, grokInvocation, grokLoginBack, grokOutcome, grokSessionFile, opencodeConfigHome, opencodeInvocation, opencodeOutcome } from './agents.ts';
+import { claudeInvocation, claudeOutcome, codexHome, codexInvocation, codexOutcome, grokHome, grokInvocation, grokOutcome, grokSessionFile, opencodeConfigHome, opencodeInvocation, opencodeOutcome } from './agents.ts';
 import type { Invocation, Outcome } from './agents.ts';
 import { checkImage, stopOnSignal } from './check-container.ts';
 import { checkName, containerCheck, runCheck } from './check.ts';
@@ -284,15 +284,6 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		if (planned.config.container) await removeContainer(exec, name, options.docker);
 		await stopServices(exec, services, options.docker);
 		if (network) await stopNetwork(exec, network, options.docker);
-		if (home && planned.config.agent === 'grok' && !planned.config.container) {
-			try {
-				const back = grokLoginBack(home);
-				if (back === 'changed') console.error(`${planned.id}: the Grok login of the run did not go back: your auth.json changed during the run`);
-				if (back === 'refused') console.error(`${planned.id}: the Grok login of the run did not go back: it is not the same account with new tokens`);
-			} catch (error) {
-				console.error(`${planned.id}: the Grok login of the run did not go back: ${(error as Error).message.slice(0, 200)}`);
-			}
-		}
 		if (home) await removeWorkspace(home);
 		if (patches) await removeWorkspace(patches);
 		if (!options.keep) await removeWorkspace(clone);
