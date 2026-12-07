@@ -306,6 +306,20 @@ test('a grok config: a private HOME with the login only, the prompt in a file, t
 	for (const file of ['events.jsonl', 'grok-updates.jsonl', 'transcript.jsonl', 'session.json', 'diff.patch']) assert.ok(existsSync(join(evalDir(out), 'runs', 'grok-1', file)), file);
 });
 
+test('a grok login that does not work stops the eval before its first run, dry run included', async () => {
+	const out = join(root, 'out-grok-signed-out');
+	const record = join(root, 'grok-signed-out-record.json');
+	const spec = writeSpec('grok-signed-out', { runs: 1, configs: [{ name: 'grok', agent: 'grok' }] });
+	const fake = join(import.meta.dirname, 'fixtures', 'fake-grok.mjs');
+	for (const dry of [[], ['--dry-run']]) {
+		const result = await cli([spec, ...dry, '--out', out, '--grok', fake], { FAKE_AGENT_RECORD: record, FAKE_GROK_SIGNED_OUT: '1' });
+		assert.equal(result.code, 1, result.stderr);
+		assert.match(result.stderr, /grok: the login does not work \(`grok models` failed\): run `grok login`/);
+	}
+	// No run started.
+	assert.equal(existsSync(record), false);
+});
+
 test('a codex config and an opencode config: AGENTS.md, private config homes, events turned into a scored transcript', async () => {
 	const out = join(root, 'out-agents');
 	const record = join(root, 'agent-record.json');

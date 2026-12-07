@@ -410,6 +410,15 @@ export async function prepareEval(exec: Exec, spec: Spec, options: Options, { ev
 		Object.assign(record.metrics, behavior.metrics);
 		record.steps = behavior.steps;
 	}
+	// A Grok login that expired fails each run in a second, with "Not signed in". `grok models` checks the login and
+	// costs nothing, so the eval stops before its first run. The dry run checks it too.
+	if (spec.configs.some((config) => config.agent === 'grok' && !config.container && cached[config.name].length < spec.runs)) {
+		const login = await exec(options.bin.grok, ['models'], { timeoutMs: 60_000 });
+		if (login.code !== 0 || login.timedOut) {
+			console.error('grok: the login does not work (`grok models` failed): run `grok login`, then start again');
+			return { code: 1 };
+		}
+	}
 	const have = Object.fromEntries(spec.configs.map((config) => [config.name, cached[config.name].length]));
 	return { spec, options, baseSha, evalId, evalDir, image, versions, cliVersion, edited, editErrors, keys, cacheDir, mirror, imageId, reused, have, editsPatches: {} };
 }
