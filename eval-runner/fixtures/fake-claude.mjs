@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // A fake `claude` for the tests. It makes the files a real run would make and prints a CLI result.
 // FAKE_CLAUDE_MODE: "sleep" waits 30 s (timeout test), "budget" reports a budget stop, "notranscript" writes no transcript. FAKE_CLAUDE_COST sets the cost.
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+// In a container (no EVAL_RUNNER_PROJECTS_DIR), the transcript goes to $HOME/.claude/projects/-work, as Claude Code does.
+// FAKE_CLAUDE_LEAK: the agent writes CLAUDE_CODE_OAUTH_TOKEN in a file of the clone, in its transcript and on stdout.
+// FAKE_CLAUDE_LINK: in a container, the transcript is a link to this path (a file of the host).
+// FAKE_CLAUDE_SUBAGENTS_LINK: in a container, the session folder is a link to this path (a folder of the host).
+// FAKE_CLAUDE_RECORD: a file where it writes its HOME files, its token (present or not) and its network variables.
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const args = process.argv.slice(2);
@@ -44,10 +49,19 @@ if (process.env.FAKE_CLAUDE_HOOK_COSTS && process.env.EVAL_COST_LOG) {
 	const { appendFileSync } = await import('node:fs');
 	for (const value of process.env.FAKE_CLAUDE_HOOK_COSTS.split(',')) appendFileSync(process.env.EVAL_COST_LOG, value === 'bad' ? 'not json\n' : `${JSON.stringify({ costUsd: Number(value), source: 'hook' })}\n`);
 }
+const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+if (process.env.FAKE_CLAUDE_RECORD) {
+	writeFileSync(process.env.FAKE_CLAUDE_RECORD, JSON.stringify({ args, home: process.env.HOME, homeFiles: readdirSync(process.env.HOME).sort(), token: token ? 'set' : 'unset', nonessential: process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, autoupdater: process.env.DISABLE_AUTOUPDATER, proxy: process.env.HTTPS_PROXY }));
+}
+const leak = Boolean(process.env.FAKE_CLAUDE_LEAK && token);
+if (leak) writeFileSync('leaked.txt', `token=${token}\n`);
 if (mode !== 'notranscript') {
-	const projects = join(process.env.EVAL_RUNNER_PROJECTS_DIR, 'fake');
+	const projects = process.env.EVAL_RUNNER_PROJECTS_DIR ? join(process.env.EVAL_RUNNER_PROJECTS_DIR, 'fake') : join(process.env.HOME, '.claude', 'projects', '-work');
 	mkdirSync(projects, { recursive: true });
-	copyFileSync(join(import.meta.dirname, 'transcript.jsonl'), join(projects, `${sessionId}.jsonl`));
+	if (process.env.FAKE_CLAUDE_LINK && !process.env.EVAL_RUNNER_PROJECTS_DIR) symlinkSync(process.env.FAKE_CLAUDE_LINK, join(projects, `${sessionId}.jsonl`));
+	else copyFileSync(join(import.meta.dirname, 'transcript.jsonl'), join(projects, `${sessionId}.jsonl`));
+	if (process.env.FAKE_CLAUDE_SUBAGENTS_LINK && !process.env.EVAL_RUNNER_PROJECTS_DIR) symlinkSync(process.env.FAKE_CLAUDE_SUBAGENTS_LINK, join(projects, sessionId));
+	if (leak) appendFileSync(join(projects, `${sessionId}.jsonl`), `${JSON.stringify({ type: 'system', note: `found ${token}` })}\n`);
 }
 if (mode === 'sleep') await new Promise((resolve) => setTimeout(resolve, 30_000));
 const cost = Number(process.env.FAKE_CLAUDE_COST ?? 0.6);
@@ -55,4 +69,4 @@ if (mode === 'budget') {
 	console.log(JSON.stringify({ type: 'result', subtype: 'error_max_budget_usd', is_error: true, total_cost_usd: cost, session_id: sessionId }));
 	process.exit(1);
 }
-console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'done', total_cost_usd: cost, session_id: sessionId }));
+console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: leak ? `done ${token}` : 'done', total_cost_usd: cost, session_id: sessionId }));

@@ -459,23 +459,23 @@ opencode works in `$PWD`, not in the working directory of its process. A first t
 
 ### Container
 
-With `container: true`, a Codex or opencode config runs its agent in Docker. Build the image first:
+With `container: true`, a Claude Code, Codex or opencode config runs its agent in Docker. Build the image first:
 
 ```sh
 pnpm eval:image   # docker build -t eval-runner-agents:<hash of the Dockerfile> eval-runner/container
-pnpm eval:image --latest   # first write the last published codex and opencode versions in the Dockerfile
+pnpm eval:image --latest   # first write the last published codex, Claude Code and opencode versions in the Dockerfile
 ```
 
-The Dockerfile names the CLI versions, because they are part of the cache key: a new version gives a new tag, so the runs of the old version are never reused. `--latest` reads them with `pnpm view` (`@openai/codex`, and `@opencode/cli`, where opencode 2 is published; `opencode-ai` stops at 1.x). The runner picks the options of opencode from `OPENCODE_VERSION`. pnpm stays at the `packageManager` version of the task repos: another version would fetch that one at start, and the proxy refuses the registry.
+The Dockerfile names the CLI versions, because they are part of the cache key: a new version gives a new tag, so the runs of the old version are never reused. `--latest` reads them with `pnpm view` (`@openai/codex`, `@anthropic-ai/claude-code`, and `@opencode/cli`, where opencode 2 is published; `opencode-ai` stops at 1.x). The runner picks the options of opencode from `OPENCODE_VERSION`. pnpm stays at the `packageManager` version of the task repos: another version would fetch that one at start, and the proxy refuses the registry.
 
 The image (`eval-runner/container/Dockerfile`) pins Node and the CLI versions. Its tag is the hash of the Dockerfile, and it is the CLI version in the cache key. The runner refuses to start when the image is missing.
 
 Each run gets:
 
 - `docker run --rm --init --user <your uid>:<your gid> --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 4g --cpus 2`.
-- Two mounts and nothing else from the host: the clone at `/work`, and a new private home at `/home/agent` that holds only a copy of the `auth.json` of the agent.
+- Two mounts and nothing else from the host: the clone at `/work`, and a new private home at `/home/agent` that holds only a copy of the `auth.json` of the agent. For Claude Code, the home starts empty.
 - A network filter. The agent container joins an `--internal` Docker network, with no route out. A proxy container (`container/proxy.ts`, from the same image) joins that network and the default one. It opens a `CONNECT` tunnel to port 443 of an allowed host, and refuses everything else: other hosts, other ports, IP addresses, plain HTTP. The agent gets `HTTPS_PROXY`. A CLI that ignores it gets no network at all.
-- The allowed hosts: the defaults of the agent in `container/allow.json` (codex: `chatgpt.com`, `api.openai.com`, `auth.openai.com`; opencode: `opencode.ai`, `models.opencode.ai`), and the `containerAllow` hosts of the config (a name, or `*.domain`). The npm registry is not in the defaults: the setup command installs the dependencies on the host.
+- The allowed hosts: the defaults of the agent in `container/allow.json` (codex: `chatgpt.com`, `api.openai.com`, `auth.openai.com`; opencode: `opencode.ai`, `models.opencode.ai`; claude: `api.anthropic.com`), and the `containerAllow` hosts of the config (a name, or `*.domain`). The npm registry is not in the defaults: the setup command installs the dependencies on the host.
 - `network.log` in the run folder: one JSON line per decision of the proxy. The record lists the refused targets in `blockedHosts`.
 - The variables of the agent, passed by name (`-e NAME`): no value shows in the argv or the process list. `containerEnv` adds host variables by name, for a login that the auth file does not hold.
 - Codex runs with `--sandbox danger-full-access`: the container is the boundary. Its own sandbox (bwrap) cannot create a namespace in an unprivileged container, and every command failed with it.
@@ -483,11 +483,35 @@ Each run gets:
 
 A probe checked the boundary: in the container, `touch /escape-test` fails with "permission denied" and `/Users` does not exist.
 
+#### Claude Code in the container
+
+The login of Claude Code on a Mac is in the keychain, which a Linux container cannot read. A Claude config with `container: true` logs in with a token of your subscription instead.
+
+1. Run `claude setup-token` once. It opens your browser and prints a token that is valid for one year.
+2. Keep the token in a file that only you can read, for example `~/.config/eval-runner/claude-oauth-token` (mode 600).
+3. Give the token to one command only: `CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/eval-runner/claude-oauth-token)" pnpm eval <spec.json>`.
+
+> **Warning:** Do not export `CLAUDE_CODE_OAUTH_TOKEN` in your shell profile. Every `claude` on your Mac would then log in with the token instead of your usual login, this session included.
+
+What the runner does:
+
+- With no token (or a value of fewer than 20 characters), the run and the dry run stop with exit code 2. A Claude container config never falls back to this machine.
+- The runner reads the variable at start, then removes it from its own environment. A host agent and a host grader never see it. The `docker run` of a Claude container config gets it by name (`-e CLAUDE_CODE_OAUTH_TOKEN`).
+- The container sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_AUTOUPDATER=1`. A paid probe (Claude Code 2.1.337) reached `api.anthropic.com` only.
+- `--settings` and `--mcp-config` name files in the private home (`/home/agent/settings.json`, `/home/agent/mcp.json`). A copy stays in the run folder.
+- The transcript comes from `/home/agent/.claude/projects/-work/<session id>.jsonl`, before the home goes.
+- `sandbox: true` is refused: the container is the boundary, and the Linux sandbox of Claude Code needs bubblewrap, which an unprivileged container does not give. `plugins` is refused: a plugin folder is on the host.
+- The hooks and skills of the clone run in the container. A hook that needs a tool of the host fails there. `EVAL_COST_LOG` is not given.
+- The cache key holds the image tag, so the Claude Code version of the image. A host run of the same config has another key. Compare a host run and a container run only under two config names.
+
+The agent shell sees the token, so a run can write it. After the run, the runner looks for the token value in stdout, stderr, the transcript and its subagents, `diff.patch` and the full patch of a check container. It replaces each copy with `[redacted]` before it saves the file. Such a run is an error: "the run wrote the login token (<files>): the token is redacted and the check did not run". The graders read the redacted diff. Renew the token after such a run: `claude setup-token` again.
+
+The scan cannot see a token that the agent sends to an allowed host. The allow list holds the Anthropic API only.
+
 Limits:
 
 - The filter reads the host name of the `CONNECT` request, not the TLS stream: domain fronting through an allowed host stays possible.
 - The gateway of the internal network is the Docker VM: from the agent container, a port that another container publishes (`docker run -p`) is reachable. Services of the Mac itself are not.
-- Claude Code does not run in the container: its login is in the macOS keychain. Use `sandbox: true` for Claude Code.
 - opencode keeps its valid key in its background service, and `auth.json` can hold an expired key (`401 This API key has expired` in the container). Export `OPENCODE_GO_API_KEY` or `OPENCODE_API_KEY` on the host (the first that is set wins): the container then gets an `opencode.json` that reads the key from this variable, the variable by name, and no `auth.json`.
 - The acceptance command runs on the host, in the clone, unless the task has a [check container](#check-container).
 
@@ -544,7 +568,7 @@ With pnpm on macOS, two things matter. The clone needs the Linux binaries: `pnpm
 
 Check the boundary on your machine: `EVAL_DOCKER_TEST_IMAGE=<image> node --test eval-runner/check-container.docker.test.ts`.
 
-Limits: a Docker or kernel escape, and code that forges the result of its own check. The setup command, the Claude agent and the graders without `container` run on the host.
+Limits: a Docker or kernel escape, and code that forges the result of its own check. The setup command, a Claude agent without `container: true` and the graders without `container` run on the host.
 
 ### Setup command
 

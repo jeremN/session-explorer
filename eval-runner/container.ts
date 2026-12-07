@@ -43,7 +43,7 @@ export function withArgs(dockerfile: string, values: Record<string, string>) {
 
 // The hosts that the agent container may reach: the defaults of the agent (container/allow.json), and `extra` from
 // the spec.
-export function allowedHosts(agent: Exclude<AgentName, 'claude'>, extra: readonly string[] = []): string[] {
+export function allowedHosts(agent: AgentName, extra: readonly string[] = []): string[] {
 	const defaults = JSON.parse(readFileSync(join(DOCKERFILE_DIR, 'allow.json'), 'utf8')) as Record<string, string[]>;
 	return [...new Set([...(defaults[agent] ?? []), ...extra.map((host) => host.toLowerCase())])];
 }
@@ -124,10 +124,29 @@ export async function dockerProblem(exec: Exec, docker = 'docker'): Promise<stri
 // names are accepted; the first that is set wins.
 export const OPENCODE_KEY_ENVS = ['OPENCODE_GO_API_KEY', 'OPENCODE_API_KEY'];
 
+// The login of Claude Code in a container: a token of `claude setup-token`. The macOS login is in the keychain, which a
+// Linux container cannot read.
+export const CLAUDE_TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
+let claudeLogin: { token?: string } | undefined;
+// Read once, then removed from the environment of this process: a host agent or a host grader inherits that
+// environment, and it would log in with the token. Only the `docker run` of a Claude container config gets it back.
+// A value of fewer than 20 characters is no token: an empty one would match every file in the leak scan.
+export function claudeToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
+	if (!claudeLogin) {
+		const value = env[CLAUDE_TOKEN_ENV]?.trim();
+		claudeLogin = value && value.length >= 20 ? { token: value } : {};
+		delete env[CLAUDE_TOKEN_ENV];
+	}
+	return claudeLogin.token;
+}
+
+
 // The private home of one run: the login of the agent and nothing else. It is mounted at /home/agent.
-export function containerHome(agent: Exclude<AgentName, 'claude'>, source = { codex: process.env.CODEX_HOME ?? join(homedir(), '.codex'), opencode: join(homedir(), '.local', 'share', 'opencode') }, env: NodeJS.ProcessEnv = process.env) {
+export function containerHome(agent: AgentName, source = { codex: process.env.CODEX_HOME ?? join(homedir(), '.codex'), opencode: join(homedir(), '.local', 'share', 'opencode') }, env: NodeJS.ProcessEnv = process.env) {
 	const home = mkdtempSync(join(tmpdir(), 'eval-runner-home-'));
 	chmodSync(home, 0o700);
+	// Claude Code finds its login in CLAUDE_CODE_OAUTH_TOKEN: the home starts empty.
+	if (agent === 'claude') return home;
 	const login = agent === 'codex' ? { from: join(source.codex, 'auth.json'), to: join(home, '.codex') } : { from: join(source.opencode, 'auth.json'), to: join(home, '.local', 'share', 'opencode') };
 	mkdirSync(login.to, { recursive: true });
 	if (agent === 'opencode') {
@@ -177,7 +196,7 @@ export async function removeContainer(exec: Exec, name: string, docker = 'docker
 export const containerName = (evalId: string, runId: string) => `eval-runner-${evalId}-${runId}`.replace(/[^a-zA-Z0-9_.-]/g, '-');
 
 // pnpm eval:image [--latest]: builds the image under the tag the runner expects. --latest first writes the last
-// published versions of codex and opencode in the Dockerfile; the new versions give a new tag, so a new cache key.
+// published versions of codex, opencode and Claude Code in the Dockerfile; the new versions give a new tag, so a new cache key.
 if (import.meta.main) {
 	const { spawnSync } = await import('node:child_process');
 	if (process.argv.includes('--latest')) {
@@ -190,7 +209,7 @@ if (import.meta.main) {
 			if (found.status !== 0 || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`pnpm view ${pkg} version failed: ${(found.stderr || found.stdout).trim().slice(0, 200)}`);
 			return version;
 		};
-		const values = { CODEX_VERSION: latest('@openai/codex'), OPENCODE_VERSION: latest(args.OPENCODE_PACKAGE ?? 'opencode-ai') };
+		const values = { CODEX_VERSION: latest('@openai/codex'), CLAUDE_VERSION: latest('@anthropic-ai/claude-code'), OPENCODE_VERSION: latest(args.OPENCODE_PACKAGE ?? 'opencode-ai') };
 		for (const [name, value] of Object.entries(values)) console.log(`${name}: ${args[name]} -> ${value}`);
 		writeFileSync(file, withArgs(before, values));
 	}

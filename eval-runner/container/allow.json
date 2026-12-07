@@ -1,4 +1,5 @@
 {
 	"codex": ["chatgpt.com", "api.openai.com", "auth.openai.com"],
-	"opencode": ["opencode.ai", "models.opencode.ai"]
+	"opencode": ["opencode.ai", "models.opencode.ai"],
+	"claude": ["api.anthropic.com"]
 }

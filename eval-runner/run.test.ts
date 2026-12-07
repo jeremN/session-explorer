@@ -443,6 +443,94 @@ test('a container config runs the agent through docker: the clone and a private 
 	assert.match(saved.cliVersion, /^eval-runner-agents:[0-9a-f]{12}$/);
 });
 
+// Obviously not a real login: the leak scan only needs a value of 20 characters or more.
+const FAKE_TOKEN = 'fake-login-for-tests-0001';
+const allFiles = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? allFiles(join(dir, entry.name)) : [join(dir, entry.name)]));
+
+test('a Claude container config: the token by -e only, settings in the private home, the transcript read from that home, and no token for a host agent', async () => {
+	const out = join(root, 'out-claude-container');
+	const log = join(root, 'claude-docker.log');
+	const record = join(root, 'claude-container-record.json');
+	const argv = join(root, 'claude-host-argv.json');
+	const spec = writeSpec('claude-container', { runs: 1, configs: [{ name: 'host', model: 'sonnet' }, { name: 'box', model: 'haiku', container: true, containerEnv: ['FAKE_CLAUDE_RECORD'], settings: { env: { A: '1' } } }] });
+	const docker = join(import.meta.dirname, 'fixtures', 'fake-docker.mjs');
+	// No token: the run and the dry run refuse, and no run falls back to this machine.
+	for (const dry of [[], ['--dry-run']]) {
+		const refused = await cli([spec, ...dry, '--out', out, '--docker', docker], { CLAUDE_CODE_OAUTH_TOKEN: '' });
+		assert.equal(refused.code, 2, refused.stderr);
+		assert.match(refused.stderr, /a Claude config with container: true needs CLAUDE_CODE_OAUTH_TOKEN: run claude setup-token/);
+	}
+
+	const result = await cli([spec, '--out', out, '--docker', docker, '--claude', FAKE], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, FAKE_DOCKER_LOG: log, FAKE_CLAUDE_RECORD: record, FAKE_CLAUDE_ARGV: argv });
+	assert.equal(result.code, 0, result.stderr);
+	const calls = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+	const run = calls.find((call) => call.args[0] === 'run' && call.args[1] !== '-d');
+	const args: string[] = run.args;
+	const after = (flag: string) => args.flatMap((value, index) => (args[index - 1] === flag ? [value] : []));
+	const image = args.find((value) => value.startsWith('eval-runner-agents:'))!;
+	assert.equal(args[args.indexOf(image) + 1], 'claude');
+	assert.equal(args[args.indexOf('--settings') + 1], '/home/agent/settings.json');
+	assert.equal(args[args.indexOf('--mcp-config') + 1], '/home/agent/mcp.json');
+	assert.ok(after('-e').includes('CLAUDE_CODE_OAUTH_TOKEN'));
+	assert.equal(run.passed.CLAUDE_CODE_OAUTH_TOKEN, FAKE_TOKEN);
+	assert.equal(args.some((value) => value.includes(FAKE_TOKEN)), false);
+	assert.ok(calls.find((call) => call.args[1] === '-d').args.includes('EVAL_PROXY_ALLOW=api.anthropic.com'));
+	const seen = JSON.parse(readFileSync(record, 'utf8'));
+	assert.deepEqual(seen.homeFiles, ['mcp.json', 'settings.json']);
+	assert.deepEqual([seen.token, seen.nonessential, seen.autoupdater, seen.proxy], ['set', '1', '1', 'http://eval-proxy:3128']);
+	// The host agent never sees the token.
+	assert.equal(JSON.parse(readFileSync(argv, 'utf8')).fullEnv.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+	const saved = JSON.parse(readFileSync(join(evalDir(out), 'eval.json'), 'utf8'));
+	const box = saved.runs.find((entry: { config: string }) => entry.config === 'box');
+	assert.equal(box.status, 'ok', box.note);
+	assert.equal(box.acceptance.passed, true);
+	for (const file of ['transcript.jsonl', 'claude.json', 'settings.json', 'mcp.json', 'diff.patch']) assert.ok(existsSync(join(evalDir(out), 'runs', 'box-1', file)), file);
+	assert.equal(readFileSync(join(evalDir(out), 'runs', 'box-1', 'settings.json'), 'utf8'), JSON.stringify({ env: { A: '1' } }));
+	assert.match(saved.cliVersion, /eval-runner-agents:[0-9a-f]{12}/);
+});
+
+test('a Claude container run that writes its token: an error, the token redacted everywhere, and no check', async () => {
+	const out = join(root, 'out-claude-leak');
+	const spec = writeSpec('claude-leak', { runs: 1, configs: [{ name: 'box', container: true, containerEnv: ['FAKE_CLAUDE_LEAK'] }] });
+	const docker = join(import.meta.dirname, 'fixtures', 'fake-docker.mjs');
+	// The agent also names a host that carries the token: the proxy logs it.
+	const result = await cli([spec, '--out', out, '--docker', docker], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, FAKE_CLAUDE_LEAK: '1', FAKE_DOCKER_DENY: `${FAKE_TOKEN}.example.com:443` });
+	assert.equal(result.code, 1);
+	assert.equal(result.stdout.includes(FAKE_TOKEN) || result.stderr.includes(FAKE_TOKEN), false);
+	const saved = JSON.parse(readFileSync(join(evalDir(out), 'eval.json'), 'utf8'));
+	const [run] = saved.runs;
+	assert.equal(run.status, 'error');
+	assert.match(run.note, /the run wrote the login token \(stdout, network\.log, transcript\.jsonl, diff\.patch\): the token is redacted and the check did not run/);
+	assert.equal(run.acceptance, undefined);
+	for (const file of allFiles(out)) assert.equal(readFileSync(file).includes(FAKE_TOKEN), false, file);
+	assert.match(readFileSync(join(evalDir(out), 'runs', 'box-1', 'diff.patch'), 'utf8'), /token=\[redacted\]/);
+});
+
+test('a Claude container transcript that is a link to a host file is not read', async () => {
+	const out = join(root, 'out-claude-link');
+	const secret = join(root, 'host-secret.jsonl');
+	writeFileSync(secret, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'host secret' } })}\n`);
+	const spec = writeSpec('claude-link', { runs: 1, configs: [{ name: 'box', container: true, containerEnv: ['FAKE_CLAUDE_LINK'] }] });
+	const docker = join(import.meta.dirname, 'fixtures', 'fake-docker.mjs');
+	const result = await cli([spec, '--out', out, '--docker', docker], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, FAKE_CLAUDE_LINK: secret });
+	assert.equal(result.code, 1);
+	const [run] = JSON.parse(readFileSync(join(evalDir(out), 'eval.json'), 'utf8')).runs;
+	assert.equal(run.status, 'error');
+	assert.match(run.note, /no transcript found/);
+	for (const file of allFiles(out)) assert.equal(readFileSync(file, 'utf8').includes('host secret'), false, file);
+
+	// A session folder that is a link to a host folder: its subagents stay out, the transcript is read.
+	const hostFolder = join(root, 'host-folder');
+	mkdirSync(join(hostFolder, 'subagents'), { recursive: true });
+	writeFileSync(join(hostFolder, 'subagents', 'agent-x.jsonl'), readFileSync(secret));
+	const folderSpec = writeSpec('claude-folder-link', { runs: 1, configs: [{ name: 'box', container: true, containerEnv: ['FAKE_CLAUDE_SUBAGENTS_LINK'] }] });
+	const outFolder = join(root, 'out-claude-folder-link');
+	const linked = await cli([folderSpec, '--out', outFolder, '--docker', docker], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, FAKE_CLAUDE_SUBAGENTS_LINK: hostFolder });
+	assert.equal(linked.code, 0, linked.stderr);
+	assert.equal(existsSync(join(evalDir(outFolder), 'runs', 'box-1', 'subagents')), false);
+	for (const file of allFiles(outFolder)) assert.equal(readFileSync(file, 'utf8').includes('host secret'), false, file);
+});
+
 test('task.services: a database for the agent, on 127.0.0.1 for a host agent and on the run network for a container agent', async () => {
 	const docker = join(import.meta.dirname, 'fixtures', 'fake-docker.mjs');
 	const services = [{ name: 'db', image: 'postgres:17', port: 5432, ready: ['pg_isready'], agentEnv: { TEST_DATABASE_URL: 'postgres://u:p@${host}:${port}/t' } }];

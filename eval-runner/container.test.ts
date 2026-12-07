@@ -19,6 +19,7 @@ test('imageTag names the content of the Dockerfile', () => {
 
 test('allowedHosts: the defaults of the agent, then the hosts of the spec, once each', () => {
 	assert.deepEqual(allowedHosts('codex'), ['chatgpt.com', 'api.openai.com', 'auth.openai.com']);
+	assert.deepEqual(allowedHosts('claude'), ['api.anthropic.com']);
 	assert.deepEqual(allowedHosts('opencode', ['Registry.npmjs.org', 'opencode.ai']), ['opencode.ai', 'models.opencode.ai', 'registry.npmjs.org']);
 });
 
@@ -69,6 +70,11 @@ test('containerHome holds the login of the agent and nothing else, in a private 
 		writeFileSync(join(dir, 'auth.json'), '{}');
 		writeFileSync(join(dir, 'config.toml'), 'x');
 	}
+	// Claude Code logs in with CLAUDE_CODE_OAUTH_TOKEN: its home starts empty.
+	const claude = containerHome('claude', { codex, opencode });
+	after(() => rmSync(claude, { recursive: true, force: true }));
+	assert.equal(statSync(claude).mode & 0o777, 0o700);
+	assert.deepEqual(readdirSync(claude), []);
 	const home = containerHome('codex', { codex, opencode });
 	after(() => rmSync(home, { recursive: true, force: true }));
 	assert.equal(statSync(home).mode & 0o777, 0o700);
