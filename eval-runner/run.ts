@@ -267,11 +267,14 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 			// A container wrote its private home: the runner copies the regular files of the session out of it, with no
 			// link, then removes the token from the copy, before it reads them.
 			if (transcript && claudeInContainer(planned.config) && home) {
-				const inside = realpathSync(transcript).startsWith(`${realpathSync(home)}/`);
+				// A path in the home, once every link is resolved. A link in a parent folder could lead out of it.
+				const root = `${realpathSync(home)}/`;
+				const inside = (path: string) => existsSync(path) && realpathSync(path).startsWith(root);
+				const subagents = join(transcript.slice(0, -'.jsonl'.length), 'subagents');
 				const staged = join(runDir, 'staged', sessionId);
 				mkdirSync(join(runDir, 'staged'), { recursive: true });
-				if (inside && copyRegular(transcript, `${staged}.jsonl`)) {
-					copyRegular(join(transcript.slice(0, -'.jsonl'.length), 'subagents'), join(staged, 'subagents'));
+				if (inside(transcript) && copyRegular(transcript, `${staged}.jsonl`)) {
+					if (inside(subagents)) copyRegular(subagents, join(staged, 'subagents'));
 					transcript = `${staged}.jsonl`;
 					if (secret) {
 						for (const found of redactFiles(transcript, secret)) leaks.push(found === transcript ? 'transcript.jsonl' : found);

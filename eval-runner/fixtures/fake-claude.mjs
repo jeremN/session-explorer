@@ -4,6 +4,7 @@
 // In a container (no EVAL_RUNNER_PROJECTS_DIR), the transcript goes to $HOME/.claude/projects/-work, as Claude Code does.
 // FAKE_CLAUDE_LEAK: the agent writes CLAUDE_CODE_OAUTH_TOKEN in a file of the clone, in its transcript and on stdout.
 // FAKE_CLAUDE_LINK: in a container, the transcript is a link to this path (a file of the host).
+// FAKE_CLAUDE_SUBAGENTS_LINK: in a container, the session folder is a link to this path (a folder of the host).
 // FAKE_CLAUDE_RECORD: a file where it writes its HOME files, its token (present or not) and its network variables.
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -59,6 +60,7 @@ if (mode !== 'notranscript') {
 	mkdirSync(projects, { recursive: true });
 	if (process.env.FAKE_CLAUDE_LINK && !process.env.EVAL_RUNNER_PROJECTS_DIR) symlinkSync(process.env.FAKE_CLAUDE_LINK, join(projects, `${sessionId}.jsonl`));
 	else copyFileSync(join(import.meta.dirname, 'transcript.jsonl'), join(projects, `${sessionId}.jsonl`));
+	if (process.env.FAKE_CLAUDE_SUBAGENTS_LINK && !process.env.EVAL_RUNNER_PROJECTS_DIR) symlinkSync(process.env.FAKE_CLAUDE_SUBAGENTS_LINK, join(projects, sessionId));
 	if (leak) appendFileSync(join(projects, `${sessionId}.jsonl`), `${JSON.stringify({ type: 'system', note: `found ${token}` })}\n`);
 }
 if (mode === 'sleep') await new Promise((resolve) => setTimeout(resolve, 30_000));

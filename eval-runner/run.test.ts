@@ -518,6 +518,17 @@ test('a Claude container transcript that is a link to a host file is not read', 
 	assert.equal(run.status, 'error');
 	assert.match(run.note, /no transcript found/);
 	for (const file of allFiles(out)) assert.equal(readFileSync(file, 'utf8').includes('host secret'), false, file);
+
+	// A session folder that is a link to a host folder: its subagents stay out, the transcript is read.
+	const hostFolder = join(root, 'host-folder');
+	mkdirSync(join(hostFolder, 'subagents'), { recursive: true });
+	writeFileSync(join(hostFolder, 'subagents', 'agent-x.jsonl'), readFileSync(secret));
+	const folderSpec = writeSpec('claude-folder-link', { runs: 1, configs: [{ name: 'box', container: true, containerEnv: ['FAKE_CLAUDE_SUBAGENTS_LINK'] }] });
+	const outFolder = join(root, 'out-claude-folder-link');
+	const linked = await cli([folderSpec, '--out', outFolder, '--docker', docker], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, FAKE_CLAUDE_SUBAGENTS_LINK: hostFolder });
+	assert.equal(linked.code, 0, linked.stderr);
+	assert.equal(existsSync(join(evalDir(outFolder), 'runs', 'box-1', 'subagents')), false);
+	for (const file of allFiles(outFolder)) assert.equal(readFileSync(file, 'utf8').includes('host secret'), false, file);
 });
 
 test('task.services: a database for the agent, on 127.0.0.1 for a host agent and on the run network for a container agent', async () => {
