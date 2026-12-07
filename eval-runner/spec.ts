@@ -28,7 +28,7 @@ export type Config = {
 	agent?: AgentName;
 	// Dollars for one million tokens, for an agent that prints tokens but no cost (codex). cacheRead is a multiple of input.
 	price?: { input: number; output: number; cacheRead?: number };
-	// Run the agent in a Docker container (codex and opencode). See container.ts.
+	// Run the agent in a Docker container (Claude Code, codex and opencode). See container.ts.
 	container?: boolean;
 	// Names of host environment variables passed into the container, for a login the auth file does not hold.
 	containerEnv?: string[];
@@ -501,7 +501,12 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 			if (!levels.includes(config.effort as string)) fail(`${at}.effort`, `must be one of ${levels.join(', ')} for ${agent}`);
 			result.effort = config.effort as Effort;
 		}
-		if (result.container && !result.agent) fail(`${at}.container`, 'only codex and opencode run in a container. Claude Code has its own sandbox (sandbox: true)');
+		// Claude Code in a container: the container is the boundary. Its Linux sandbox needs bubblewrap, which a container
+		// with no privilege does not give. A plugin folder is on this machine, out of the container.
+		if (result.container && !result.agent) {
+			if (result.sandbox) fail(`${at}.sandbox`, 'a Claude config in a container has no sandbox: the container is the boundary');
+			if (result.plugins?.length) fail(`${at}.plugins`, 'a plugin folder is on this machine, and the container does not see it');
+		}
 		if (result.price && result.agent !== 'codex') fail(`${at}.price`, 'only codex needs a price: the other agents give their cost');
 		if (result.agent) {
 			for (const key of CLAUDE_ONLY) if (result[key] !== undefined) fail(`${at}.${key}`, `a Claude Code option: agent ${result.agent} has none`);

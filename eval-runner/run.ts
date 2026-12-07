@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { cacheKey, readCache, writeCache } from './cache.ts';
 import { claudeInvocation, claudeOutcome, codexHome, codexInvocation, codexOutcome, grokHome, grokInvocation, grokOutcome, grokSessionFile, opencodeConfigHome, opencodeInvocation, opencodeOutcome } from './agents.ts';
@@ -16,11 +16,12 @@ import type { Services } from './services.ts';
 import { setupFiles } from './command.ts';
 import { editsPatch, previewEdits } from './edits.ts';
 import type { EditedFile } from './edits.ts';
-import { HOME, OPENCODE_KEY_ENVS, WORK, allowedHosts, blockedTargets, containerHome, containerName, containerize, imageArgs, imageProblem, imageTag, networkOf, removeContainer, startNetwork, stopNetwork } from './container.ts';
+import { CLAUDE_TOKEN_ENV, HOME, OPENCODE_KEY_ENVS, WORK, allowedHosts, claudeToken, blockedTargets, containerHome, containerName, containerize, imageArgs, imageProblem, imageTag, networkOf, removeContainer, startNetwork, stopNetwork } from './container.ts';
 import type { Network } from './container.ts';
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
 import { behaviorFiles, scoreFiles, scoreRun } from './score.ts';
+import { redactFiles, redactText } from './leak.ts';
 import { SpecError, loadSpec } from './spec.ts';
 import type { AgentName, Config, Spec } from './spec.ts';
 import { gradeRuns } from './grade.ts';
@@ -94,10 +95,12 @@ const evalIdOf = (name: string, now = new Date()) => `${now.toISOString().slice(
 const dollars = (value: number) => Math.round(value * 100) / 100;
 const projectsDir = () => process.env.EVAL_RUNNER_PROJECTS_DIR ?? join(homedir(), '.claude', 'projects');
 
-// The runner sets the session id itself, so it finds the transcript by that name in any project folder.
-function findTranscript(sessionId: string) {
-	for (const folder of readdirSync(projectsDir(), { withFileTypes: true })) {
-		const file = join(projectsDir(), folder.name, `${sessionId}.jsonl`);
+// The runner sets the session id itself, so it finds the transcript by that name in any project folder. A Claude
+// container run writes it in its private home, at .claude/projects/-work.
+function findTranscript(sessionId: string, dir = projectsDir()) {
+	if (!existsSync(dir)) return undefined;
+	for (const folder of readdirSync(dir, { withFileTypes: true })) {
+		const file = join(dir, folder.name, `${sessionId}.jsonl`);
 		if (folder.isDirectory() && existsSync(file)) return file;
 	}
 	return undefined;
@@ -108,13 +111,26 @@ type Where = { home: string; clone: string; image: string; name: string };
 
 // The container runs as the user of the runner, so the files it writes in the clone stay yours.
 const USER = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`;
-const networkFor = (config: Config, name: string): Network => networkOf(name, allowedHosts(config.agent as 'codex' | 'opencode', config.containerAllow));
+const networkFor = (config: Config, name: string): Network => networkOf(name, allowedHosts(config.agent ?? 'claude', config.containerAllow));
+const claudeInContainer = (config: Config) => Boolean(config.container) && (config.agent ?? 'claude') === 'claude';
+// Claude Code in a container reaches only its API. The updater and the other traffic stay off.
+const CLAUDE_CONTAINER_ENV = { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' };
 
 // How to start the agent of a config. `home` is the private config folder of codex or opencode (on the host, or the
 // home mounted in the container). PWD names the clone too: a CLI that reads PWD instead of its cwd (opencode does)
 // must never see the folder of the runner.
 function invocationOf(config: Config, context: { sessionId: string; perRunUsd: number; runDir: string; opencodeVersion?: string; serviceEnv?: Record<string, string>; serviceNames?: string[] }, prompt: string, where: Where, options: Options): Started {
 	const serviceEnv = context.serviceEnv ?? {};
+	if (claudeInContainer(config)) {
+		// The settings and the MCP config go in the private home, named by their path in the container. A copy stays in
+		// the run folder, so the result keeps what the agent got. The token goes by `-e`, never in the argv.
+		const bare = claudeInvocation(config, { ...context, runDir: where.home }, prompt);
+		const inside = (arg: string) => (arg.startsWith(`${where.home}/`) ? `${HOME}/${arg.slice(where.home.length + 1)}` : arg);
+		const files = [...bare.files, ...bare.files.map((file) => ({ path: join(context.runDir, basename(file.path)), content: file.content }))];
+		const token = claudeToken();
+		const inner = { ...bare, args: bare.args.map(inside), files, env: { ...bare.env, ...serviceEnv, ...CLAUDE_CONTAINER_ENV, ...(token ? { [CLAUDE_TOKEN_ENV]: token } : {}) } };
+		return containerize(inner, 'claude', { noProxy: context.serviceNames, image: where.image, name: where.name, clone: where.clone, home: where.home, user: USER, network: networkFor(config, where.name), passEnv: config.containerEnv ?? [] }, options.docker);
+	}
 	if (config.container) {
 		const bare = config.agent === 'codex' ? codexInvocation(config, `${HOME}/.codex`, prompt, 'danger-full-access') : opencodeInvocation(config, undefined, prompt, WORK, imageArgs().OPENCODE_VERSION);
 		const inner = { ...bare, env: { ...bare.env, ...serviceEnv } };
@@ -174,7 +190,7 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		}
 		const agentName = planned.config.agent ?? 'claude';
 		const prompt = spec.task.prompt ?? '';
-		if (planned.config.container) home = containerHome(planned.config.agent!);
+		if (planned.config.container) home = containerHome(planned.config.agent ?? 'claude');
 		else home = agentName === 'codex' ? codexHome() : agentName === 'opencode' ? opencodeConfigHome() : agentName === 'grok' ? grokHome() : undefined;
 		if (planned.config.container) {
 			network = networkFor(planned.config, name);
@@ -191,7 +207,18 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		rmSync(costLog, { force: true });
 		const env = planned.config.container ? invocation.env : { ...invocation.env, EVAL_COST_LOG: costLog };
 		const started = Date.now();
-		const agent = await exec(invocation.command, invocation.args, { cwd: clone, input: invocation.input, env, timeoutMs: spec.task.timeoutSec * 1000, signal });
+		let agent = await exec(invocation.command, invocation.args, { cwd: clone, input: invocation.input, env, timeoutMs: spec.task.timeoutSec * 1000, signal });
+		// The agent shell of a Claude container run sees the login token. Where the run wrote it, the runner replaces it
+		// before anything is saved, and the run becomes an error before the check (see `leaks` below).
+		const secret = claudeInContainer(planned.config) ? claudeToken() : undefined;
+		const leaks: string[] = [];
+		if (secret) {
+			for (const stream of ['stdout', 'stderr'] as const) {
+				if (!agent[stream].includes(secret)) continue;
+				leaks.push(stream);
+				agent = { ...agent, [stream]: redactText(agent[stream], secret) };
+			}
+		}
 		record.wallSec = Math.round((Date.now() - started) / 100) / 10;
 		// After a timeout the container still runs: it must be gone before the diff and the acceptance command.
 		if (planned.config.container) await removeContainer(exec, name, options.docker);
@@ -229,7 +256,12 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 			if (scored && record.cliCostUsd !== null) scored.metrics.cost = record.cliCostUsd;
 			else if (scored) delete (scored.metrics as Partial<typeof scored.metrics>).cost;
 		} else {
-			const transcript = findTranscript(sessionId);
+			const transcript = findTranscript(sessionId, claudeInContainer(planned.config) && home ? join(home, '.claude', 'projects') : undefined);
+			// The transcript of a container run is in its private home: the token goes before it is read or copied.
+			if (transcript && secret) {
+				for (const found of redactFiles(transcript, secret)) leaks.push(found === transcript ? 'transcript.jsonl' : found);
+				for (const found of redactFiles(join(transcript.slice(0, -'.jsonl'.length), 'subagents'), secret)) leaks.push(`subagents/${found}`);
+			}
 			scored = transcript && scoreFiles(transcript, sessionId, spec.commands);
 			if (transcript) {
 				cpSync(transcript, join(runDir, 'transcript.jsonl'));
@@ -254,15 +286,23 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		}
 
 		// The diff is taken before the acceptance command, which can write files too.
-		const { patch, ...diff } = await collectDiff(exec, clone, setupSha, gitDir, fileMode);
+		const { patch: rawPatch, ...diff } = await collectDiff(exec, clone, setupSha, gitDir, fileMode);
+		let patch = rawPatch;
+		if (secret && patch.includes(secret)) {
+			leaks.push('diff.patch');
+			patch = redactText(patch, secret);
+		}
 		// diff.patch holds no binary content. The check in a container makes the clone again, so it needs the whole change.
 		if (spec.task.container) {
 			patches = mkdtempSync(join(tmpdir(), 'eval-check-patch-'));
 			await writeFullPatch(exec, clone, setupSha, gitDir, join(patches, 'full.patch'), fileMode);
+			if (secret && redactFiles(join(patches, 'full.patch'), secret).length) leaks.push('full.patch');
 		}
 		await removeWorkspace(gitDir);
 		writeFileSync(join(runDir, 'diff.patch'), patch);
 		record.diff = diff;
+		// A run that wrote the token is an error, and the check does not run on its change. The graders read the redacted diff.
+		if (leaks.length) throw new Error(`the run wrote the login token (${[...new Set(leaks)].join(', ')}): the token is redacted and the check did not run. Renew the token: claude setup-token`);
 
 		record.acceptance = spec.task.container
 			? await containerCheck(exec, { task: spec.task, baseSha, specDir: spec.dir, setup: setupFiles(planned.config), mirror, saved: diff, patch: join(patches!, 'full.patch'), runDir, where: { imageId: imageId ?? '', name: checkName(evalId, planned.id), docker: options.docker } })
@@ -410,6 +450,12 @@ export async function prepareEval(exec: Exec, spec: Spec, options: Options, { ev
 		Object.assign(record.metrics, behavior.metrics);
 		record.steps = behavior.steps;
 	}
+	// A Claude config in a container logs in with a token only: no run starts without it, and no run falls back to this
+	// machine. The dry run says it too.
+	if (spec.configs.some(claudeInContainer) && !claudeToken()) {
+		console.error(`a Claude config with container: true needs ${CLAUDE_TOKEN_ENV}: run claude setup-token, then set the variable`);
+		return { code: 2 };
+	}
 	// A Grok login that expired fails each run in a second, with "Not signed in". `grok models` checks the login and
 	// costs nothing, so the eval stops before its first run. The dry run checks it too.
 	if (spec.configs.some((config) => config.agent === 'grok' && !config.container && cached[config.name].length < spec.runs)) {
@@ -476,6 +522,8 @@ function loggedCost(path: string): number | undefined {
 
 // Same as main, and it names the eval directory, so a caller (eval diff) can read the result.
 export async function runEval(argv: string[], exec: Exec = realExec): Promise<{ code: number; evalDir?: string }> {
+	// The login token of a Claude container leaves the environment before any command starts.
+	claudeToken();
 	let options: Options | 'help';
 	let spec: Spec;
 	try {

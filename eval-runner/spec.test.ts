@@ -166,10 +166,14 @@ test('price: codex only, rates of zero or more, cacheRead a multiple from 0 to 1
 	failure(withConfig({ agent: 'codex', price: { input: 1, output: 2, cacheRead: 2 } }), 'spec.configs[0].price.cacheRead');
 });
 
-test('container: codex and opencode only, containerEnv names only with a container', () => {
+test('container: Claude Code, codex and opencode; containerEnv names only with a container', () => {
 	const withConfig = (config: Record<string, unknown>) => ({ ...base(), configs: [{ name: 'a', ...config }] });
 	assert.deepEqual(validateSpec(withConfig({ agent: 'codex', container: true, containerEnv: ['OPENAI_API_KEY'] }), '/s').configs[0].containerEnv, ['OPENAI_API_KEY']);
-	failure(withConfig({ container: true }), 'spec.configs[0].container');
+	// Claude Code in a container: no sandbox (the container is the boundary), and no plugin folder of this machine.
+	assert.equal(validateSpec(withConfig({ container: true, containerEnv: ['X'] }), '/s').configs[0].container, true);
+	assert.equal(validateSpec(withConfig({ agent: 'claude', container: true }), '/s').configs[0].container, true);
+	failure(withConfig({ container: true, sandbox: true }), 'spec.configs[0].sandbox');
+	failure(withConfig({ container: true, plugins: ['/p'] }), 'spec.configs[0].plugins');
 	failure(withConfig({ agent: 'codex', containerEnv: ['X'] }), 'spec.configs[0].containerEnv');
 	failure(withConfig({ agent: 'codex', container: true, containerEnv: ['A=b'] }), 'spec.configs[0].containerEnv');
 	failure(withConfig({ agent: 'codex', container: 'yes' }), 'spec.configs[0].container');

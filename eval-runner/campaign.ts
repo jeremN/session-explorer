@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { buildReport, renderReport } from './campaign-report.ts';
 import type { Report } from './campaign-report.ts';
 import { removeLiveContainers } from './check-container.ts';
+import { claudeToken } from './container.ts';
 import { killLiveGroups, realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
 import { gradeRuns } from './grade.ts';
@@ -251,6 +252,8 @@ export type Hooks = { signal?: AbortSignal; backoffMs?: number; startedAt?: numb
 type SpecState = { prepared: Prepared; runs: RunRecord[]; spent: number; costs: number[] };
 
 export async function runCampaign(argv: string[], exec: Exec = realExec, { signal: outer, backoffMs = 5000, startedAt = Date.now() }: Hooks = {}): Promise<number> {
+	// The login token of a Claude container leaves the environment before any command starts (see container.ts).
+	claudeToken();
 	let cli: CliOptions | 'help';
 	let campaign: Campaign;
 	let previous: Saved | undefined;
