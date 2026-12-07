@@ -10,6 +10,15 @@ if (args.includes('--version')) {
 	console.log('grok 0.0.0 (fake) [stable]');
 	process.exit(0);
 }
+// `grok models` checks the login. FAKE_GROK_SIGNED_OUT makes it fail.
+if (args[0] === 'models') {
+	if (process.env.FAKE_GROK_SIGNED_OUT) {
+		console.error('Not signed in');
+		process.exit(1);
+	}
+	console.log('grok-x');
+	process.exit(0);
+}
 const option = (name) => args[args.indexOf(name) + 1];
 const prompt = readFileSync(option('--prompt-file'), 'utf8');
 const cwd = option('--cwd');
