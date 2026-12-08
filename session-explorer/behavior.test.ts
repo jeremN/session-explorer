@@ -154,6 +154,12 @@ test('edited: the files of the edit tools, relative to the session directory, wi
 	assert.deepEqual(behaviorOf(session).edited, { files: ['src/a.ts', '/elsewhere/b.ts', 'n.ipynb'], complete: true });
 });
 
-test('edited: a shell edit makes the list a minimum', () => {
+test('edited: a shell edit or an install makes the list a minimum', () => {
 	assert.deepEqual(behaviorOf(rows([call('a', 'Edit', { file_path: 'a.ts' }), bash('b', "sed -i 's/a/b/' src/x.ts")])).edited, { files: ['a.ts'], complete: false });
+	assert.deepEqual(behaviorOf(rows([bash('a', 'pnpm add left-pad')])).edited, { files: [], complete: false });
+});
+
+test('edited: the paths are relative to the first directory, after a cd too', () => {
+	const session = rows([call('a', 'Edit', { file_path: '/r/web/a.ts' }), call('b', 'Edit', { file_path: '/r/web/b.ts' })]).map((row, index) => ({ ...row, cwd: index < 2 ? '/r' : '/r/web' }));
+	assert.deepEqual(behaviorOf(session).edited.files, ['web/a.ts', 'web/b.ts']);
 });

@@ -31,7 +31,7 @@ const EXPLORE_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LS']);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
-type Use = { id: string; name: string; input: Record<string, any>; cwd: string };
+type Use = { id: string; name: string; input: Record<string, any> };
 type Result = { error: boolean; output: string };
 
 function classesOf(use: Use, result: Result | undefined): StepClass[] {
@@ -43,8 +43,9 @@ function classesOf(use: Use, result: Result | undefined): StepClass[] {
 	return classes;
 }
 
-// The files that the edit tools changed, relative to the directory of the session when they are inside it. A failed
-// edit changed nothing. `complete`: false when a shell command edited, since the command names no file that this parser trusts.
+// The files that the edit tools changed, relative to the first directory of the session when they are inside it. A
+// failed edit changed nothing. `complete`: false when a shell command edited or installed, since the command names no
+// file that this parser trusts. A script that writes a file (python, node -e) is not seen.
 export type Edited = { files: string[]; complete: boolean };
 const pathIn = (path: string, cwd: string) => {
 	if (!cwd || !isAbsolute(path)) return path;
@@ -56,6 +57,7 @@ export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: Behavi
 	const rows = (entries as Array<Record<string, any>>)
 		.filter((entry) => typeof entry === 'object' && entry !== null && text(entry.timestamp))
 		.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+	const cwd = text(rows.find((row) => text(row.cwd))?.cwd);
 	const uses = new Map<string, Use>();
 	const results = new Map<string, Result>();
 	const usage = new Map<string, Record<string, number>>();
@@ -72,7 +74,7 @@ export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: Behavi
 			for (const block of Array.isArray(content) ? content : []) {
 				if (block?.type !== 'tool_use') continue;
 				const id = text(block.id) || `row-${uses.size}`;
-				if (!uses.has(id)) uses.set(id, { id, name: text(block.name), input: block.input ?? {}, cwd: text(row.cwd) });
+				if (!uses.has(id)) uses.set(id, { id, name: text(block.name), input: block.input ?? {} });
 			}
 		} else if (row.type === 'user' && Array.isArray(content)) {
 			for (const block of content) {
@@ -118,6 +120,7 @@ export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: Behavi
 			}
 		}
 		if (classes.includes('lint')) lints.push(index);
+		if (classes.includes('install')) complete = false;
 		if (classes.includes('edit')) {
 			lastEdit = index;
 			checked.clear();
@@ -126,7 +129,7 @@ export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: Behavi
 			if (EDIT_TOOLS.has(use.name)) read.delete(path);
 			else read.clear();
 			if (!EDIT_TOOLS.has(use.name)) complete = false;
-			else if (path && !result?.error) edited.add(pathIn(path, use.cwd));
+			else if (path && !result?.error) edited.add(pathIn(path, cwd));
 		}
 	}
 

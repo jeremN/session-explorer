@@ -147,6 +147,7 @@ test('expectations: each session gets the verdict of the rules of its project, p
 	const good = [prompt, ...step(2, 'e1', 'Edit', { file_path: '/work/src/a.ts' }), ...step(4, 'b1', 'Bash', { command: 'pnpm test' })];
 	const bad = [prompt, ...step(2, 'e2', 'Edit', { file_path: '/work/pnpm-lock.yaml' })];
 	const claude = reader('claude', { good: () => ({ rows: good, subagents: {} }), bad: () => ({ rows: bad, subagents: {} }) });
+	// A Codex session that hides commands, as an apply_patch in a shell command does: no verdict on its steps or its files.
 	const codex = reader('codex', { 'codex:c': () => ({ rows: good, subagents: {}, unknown: ['commands'] }) });
 	const { index, rows } = build([claude, codex], 'expect', undefined, rules);
 	const byId = (id: string) => index.sessions.find((row: { id: string }) => row.id === id).expectations;

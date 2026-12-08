@@ -420,7 +420,8 @@ function renderList(){
     b.innerHTML='<div class="t"></div><div class="m"></div><div class="tags"></div>';
     b.querySelector('.t').textContent=r.title;
     b.querySelector('.m').textContent=d+' · '+dur(r.activeSec/60)+' · '+r.events+' évts · '+costText(r,money);
-    b.querySelector('.tags').innerHTML=[r.agent?AGENT_NAMES[r.agent]:'',r.branch,r.subagents?r.subagents+' sous-agents':'',r.errors||(r.unknown||[]).includes('commands')?(r.errors?known(r,'commands',r.errors)+' erreurs':'erreurs inconnues'):'',r.tasks.before?r.tasks.before+' avant':'',r.tasks.after?r.tasks.after+' après':'',r.tasks.never?r.tasks.never+' jamais':'',r.interrupts?r.interrupts+' interruption'+(r.interrupts>1?'s':''):'',...failedRules(r).map(name=>'non tenue : '+name)].filter(Boolean).map(t=>'<span class="tag">'+esc(t)+'</span>').join('');
+    b.querySelector('.tags').innerHTML=[r.agent?AGENT_NAMES[r.agent]:'',r.branch,r.subagents?r.subagents+' sous-agents':'',r.errors||(r.unknown||[]).includes('commands')?(r.errors?known(r,'commands',r.errors)+' erreurs':'erreurs inconnues'):'',r.tasks.before?r.tasks.before+' avant':'',r.tasks.after?r.tasks.after+' après':'',r.tasks.never?r.tasks.never+' jamais':'',r.interrupts?r.interrupts+' interruption'+(r.interrupts>1?'s':''):''].filter(Boolean).map(t=>'<span class="tag">'+esc(t)+'</span>').join('')
+      +failedRules(r).map(name=>'<span class="tag" title="'+esc(r.expectations[name].reason)+'">non tenue : '+esc(name)+'</span>').join('');
     b.addEventListener('click',()=>{
       openPicker(false);
       // From the waste view, a new history entry keeps "back" on the waste view.
