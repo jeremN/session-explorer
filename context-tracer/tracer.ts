@@ -21,6 +21,8 @@ type Counts = { tasks: number; before: number; after: number; never: number; mem
 // The knowledge base ("brain") is set in the config file. Without it, only an unscoped qmd search counts as a brain search.
 export type Config = {
 	projects?: string;
+	// Trajectory expectations (session-explorer/expect.ts), checked by expect.ts where they are used.
+	expectations?: unknown;
 	brain?: { paths?: string[]; repositories?: string[]; collections?: string[]; wikiDirectories?: string[] };
 	memory?: { collections?: string[] };
 	commands?: CommandPatterns;

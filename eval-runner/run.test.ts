@@ -752,3 +752,33 @@ test('the acceptance command does not see a host variable unless passEnv names i
 		assert.equal(readFileSync(join(evalDir(out), 'runs', 'baseline-1', 'acceptance.log'), 'utf8').trim(), expected);
 	}
 });
+
+test('each run gets the verdicts of its rules: config file, spec, then config; passed stays the acceptance', async () => {
+	const out = join(root, 'out-expect');
+	const config = join(root, 'expect-config.json');
+	writeFileSync(config, JSON.stringify({ expectations: [{ name: 'few calls', count: 'toolCalls', max: 1 }] }));
+	const spec = writeSpec('expect', {
+		runs: 1,
+		expectations: [
+			{ name: 'ran tests', count: 'testRuns', min: 1 },
+			{ name: 'tested after last edit', after: 'test', last: 'edit' },
+			{ name: 'only the output', edits: { only: ['agent-output.txt'] } }
+		],
+		configs: [{ name: 'baseline', model: 'sonnet' }, { name: 'terse', claudeMd: { text: 'Be terse.\n' }, expectations: [{ name: 'ran tests', off: true }] }]
+	});
+	const result = await cli([spec, '--claude', FAKE, '--out', out], { SESSION_EXPLORER_CONFIG: config });
+	assert.equal(result.code, 0, result.stderr);
+	const ev = JSON.parse(readFileSync(join(evalDir(out), 'eval.json'), 'utf8'));
+	const [baseline, terse] = ev.runs;
+	assert.equal(baseline.acceptance.passed, true);
+	assert.deepEqual(baseline.expectations, {
+		'few calls': { pass: false, reason: 'fail, toolCalls 3 (max 1)', origin: 'file' },
+		'ran tests': { pass: true, reason: 'pass, testRuns 1 (min 1)', origin: 'spec' },
+		'tested after last edit': { pass: true, reason: 'pass, last edit at step 1 of 3, last test at step 3', origin: 'spec' },
+		'only the output': { pass: true, reason: 'pass, 1 edited files', origin: 'spec' }
+	});
+	assert.deepEqual(Object.keys(terse.expectations), ['few calls', 'tested after last edit', 'only the output']);
+	assert.deepEqual(ev.configs[0].expectations['few calls'], { passed: 0, n: 1, unknown: 0 });
+	// eval.json keeps the rules of the config file that the runs used.
+	assert.deepEqual(ev.spec.fileExpectations, [{ name: 'few calls', kind: 'count', metric: 'toolCalls', max: 1 }]);
+});

@@ -4,12 +4,14 @@ import { join } from 'node:path';
 import { configureKnowledge, loadConfig, mergeCommands, traceTasks } from '../context-tracer/tracer.ts';
 import { listJsonl, readAgentMeta, readLines } from '../readers/claude.ts';
 import type { AgentMeta } from '../readers/reader.ts';
-import type { CommandPatterns } from '../context-tracer/tracer.ts';
+import type { CommandPatterns, TaskSpan } from '../context-tracer/tracer.ts';
 import { behaviorOf } from '../session-explorer/behavior.ts';
+import type { Step } from '../session-explorer/behavior.ts';
 import { priceEvents, summarizeSession } from '../session-explorer/build.ts';
 import { createdMrs, mrMentions } from '../session-explorer/mr.ts';
 import { parseSession } from '../session-explorer/parse.ts';
 import { findWaste } from '../session-explorer/waste.ts';
+import type { Trajectory } from './expectations.ts';
 import type { RunMetrics } from './stats.ts';
 
 // Loads the user config, with the command patterns of the spec added to its own. The next call loads it again.
@@ -47,11 +49,16 @@ export function scoreRun(entries: unknown[], subagentMeta: Record<string, AgentM
 	return {
 		metrics,
 		steps: behavior.steps.map((step) => step.primary),
+		trajectory: trajectoryOf(behavior.steps, entries, tasks),
 		summary,
 		mrs,
 		session: { id: sessionId, title: parsed.title, agents: parsed.agents, events: parsed.events, tasks }
 	};
 }
+
+// What the expectations read besides the metrics: all the classes of each step, the skill loads, and the tracer verdict
+// of each task (a task of the tracer is a task that edited).
+const trajectoryOf = (steps: Step[], entries: unknown[], tasks: TaskSpan[]): Trajectory => ({ steps, skills: skillLoads(entries).skills, brain: tasks.map((task) => task.brain) });
 
 // A skill that never loads cannot help. The Skill tool calls of the session and of its subagents, per skill.
 export function skillLoads(entries: unknown[]) {
@@ -78,10 +85,11 @@ export function scoreFiles(transcript: string, sessionId: string, commands?: Com
 	return scoreRun(entries, readAgentMeta(subagentFiles), sessionId, commands);
 }
 
-// Only the behavior counts and the steps of a saved run, for a run of an older eval or a run from the cache.
+// Only the behavior counts, the steps and the trajectory of a saved run, for a run of an older eval or a run from the cache.
 // The other metrics keep their values: a new price table or a new check rule must not change an old result.
 export function behaviorFiles(transcript: string, commands?: CommandPatterns) {
 	configure(commands);
-	const { metrics, steps } = behaviorOf(readRun(transcript).entries);
-	return { metrics, steps: steps.map((step) => step.primary) };
+	const { entries } = readRun(transcript);
+	const { metrics, steps } = behaviorOf(entries);
+	return { metrics, steps: steps.map((step) => step.primary), trajectory: trajectoryOf(steps, entries, traceTasks(entries).tasks) };
 }

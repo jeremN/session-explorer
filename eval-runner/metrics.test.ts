@@ -68,3 +68,28 @@ test('eval:metrics without an eval dir exits 2', async () => {
 	assert.equal(await main([join(root, 'nothing')]), 2);
 	assert.equal(await main([oldEval('flag'), '--nope']), 2);
 });
+
+test('eval:metrics --expectations saves the rules and gives each run its verdicts', async () => {
+	const dir = oldEval('expect');
+	writeFileSync(join(dir, 'runs', 'a-1', 'diff.patch'), 'diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml\n');
+	const rules = join(root, 'rules.json');
+	writeFileSync(rules, JSON.stringify([{ name: 'ran tests', count: 'testRuns', min: 1 }, { name: 'no lock', edits: { never: ['pnpm-lock.yaml'] } }]));
+	assert.equal(await main([dir, '--expectations', rules]), 0);
+	const ev = JSON.parse(readFileSync(join(dir, 'eval.json'), 'utf8'));
+	assert.deepEqual(ev.spec.expectations.map((rule: { name: string }) => rule.name), ['ran tests', 'no lock']);
+	assert.deepEqual(ev.runs[0].expectations['no lock'], { pass: false, reason: 'fail, edited pnpm-lock.yaml', origin: 'spec' });
+	assert.equal(ev.runs[1].expectations['no lock'].pass, true);
+	assert.equal(ev.runs[0].expectations['ran tests'].pass, true);
+	assert.deepEqual(ev.configs[0].expectations['no lock'], { passed: 1, n: 2, unknown: 0 });
+	// A second recompute reads the saved rules.
+	assert.equal(await main([dir]), 0);
+	assert.equal(JSON.parse(readFileSync(join(dir, 'eval.json'), 'utf8')).runs[0].expectations['no lock'].pass, false);
+});
+
+test('eval:metrics --expectations names a bad rule file and exits 2', async () => {
+	const dir = oldEval('expect-bad');
+	const rules = join(root, 'bad-rules.json');
+	writeFileSync(rules, JSON.stringify([{ name: 'x' }]));
+	assert.equal(await main([dir, '--expectations', rules]), 2);
+	assert.equal(await main([dir, '--expectations']), 2);
+});

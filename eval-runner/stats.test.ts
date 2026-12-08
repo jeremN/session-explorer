@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { aggregate, median, passRate, spread } from './stats.ts';
+import { aggregate, expectationStats, median, passRate, spread } from './stats.ts';
 import type { RunRecord } from './stats.ts';
 
 const run = (config: string, status: RunRecord['status'], cost: number, passed: boolean): RunRecord => ({
@@ -112,4 +112,17 @@ test('an interrupted run is no sample of its configuration', () => {
 	const runs = [run('a', 'ok', 1, true), run('a', 'interrupted', 0, false), run('a', 'skipped', 0, false)];
 	assert.deepEqual(passRate(runs), { passed: 1, n: 1 });
 	assert.equal(aggregate(runs, ['a']).a.pass.n, 1);
+});
+
+test('expectation stats count pass out of the runs with a verdict, and unknown apart', () => {
+	const verdict = (pass: boolean | null) => ({ pass, reason: 'r', origin: 'spec' as const });
+	const runs = [
+		{ ...run('a', 'ok', 1, true), expectations: { tests: verdict(true), order: verdict(null) } },
+		{ ...run('a', 'ok', 1, false), expectations: { tests: verdict(false), order: verdict(true) } },
+		{ ...run('a', 'ok', 1, true) }
+	];
+	assert.deepEqual(expectationStats(runs), { tests: { passed: 1, n: 2, unknown: 0 }, order: { passed: 1, n: 1, unknown: 1 } });
+	assert.equal(expectationStats([run('a', 'ok', 1, true)]), undefined);
+	assert.deepEqual(aggregate(runs, ['a']).a.expectations, { tests: { passed: 1, n: 2, unknown: 0 }, order: { passed: 1, n: 1, unknown: 1 } });
+	assert.equal('expectations' in aggregate([run('a', 'ok', 1, true)], ['a']).a, false);
 });

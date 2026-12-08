@@ -49,7 +49,7 @@ Merge requests created: 40 in 15 sessions. These sessions cost 350 dollars (35 %
 | `node hook-heartbeat/heartbeat.ts [--json]` | Tell, for each configured hook, when it last fired and whether it looks dead |
 | `node eval-runner/run.ts <spec.json> [--dry-run]` | Run one task under several configurations (see [Eval runner](#eval-runner)) |
 | `node eval-runner/grade.ts <evalDir>` | Grade the diff of each run of an eval (see [Grade the diffs](#grade-the-diffs)) |
-| `node eval-runner/metrics.ts <evalDir>` | Compute the behavior metrics of an eval again (see [Behavior metrics](#behavior-metrics)) |
+| `node eval-runner/metrics.ts <evalDir>` | Compute the behavior metrics and the expectation verdicts of an eval again (see [Behavior metrics](#behavior-metrics) and [Trajectory expectations](#trajectory-expectations)) |
 | `node eval-runner/edits.ts <spec.json>` | Print the diff that the `edits` of each configuration give, with no agent (see [Edit an instruction file by pattern](#edit-an-instruction-file-by-pattern)) |
 | `node --test` | Run the test suite |
 
@@ -232,6 +232,31 @@ To add a pattern, set `commands` in the spec or in the configuration file. Each 
 | `firstContextTokens` | The input tokens of the first request of the main agent: fresh input, cache read and cache creation. |
 
 An eval of an older runner has no behavior metrics. `node eval-runner/metrics.ts <evalDir>` (or `pnpm eval:metrics <evalDir>`) computes them from the saved transcripts, with the `commands` of the saved spec. It also adds the `steps` of each run and computes the spreads per configuration again. The other metrics keep their values. A cached run reads the transcript in the eval that ran it. Run the command again after you change the `commands` of a spec. A run that the runner takes from the cache gets its behavior metrics from its saved transcript, with the `commands` of the new spec.
+
+### Trajectory expectations
+
+A behavior count says what a run did. An expectation is a rule on it, with a verdict: `pass`, `fail` or `unknown`, and a reason of one line. An expectation never changes `passed`: the acceptance check decides it. Design: `docs/superpowers/specs/2026-12-08-trajectory-expectations-design.md`.
+
+Set `expectations` at the top of the spec, in a config of the spec, or in the configuration file. Each rule has a `name` and one kind:
+
+| Kind | Pass when | Example |
+|---|---|---|
+| `count` | The metric is in the range of `min` and `max`. The metric is a behavior count or a run metric. | `{ "name": "ran tests", "count": "testRuns", "min": 1 }` |
+| `after` | A step with this class comes after the last step with the class `last`, or is that step. It passes when no step has the class `last`. | `{ "name": "tested after last edit", "after": "test", "last": "edit" }` |
+| `before` | A step with this class comes before the first step with the class `first`. | `{ "name": "explored before edit", "before": "explore", "first": "edit" }` |
+| `skill` | The `Skill` tool loaded the skill at least `min` times (default 1). | `{ "name": "loaded pnpm", "skill": "pnpm" }` |
+| `edits` | Each edited file matches a glob of `only`, and none matches a glob of `never`. In a run, the edited files are the files of `diff.patch`. | `{ "name": "no lock file edit", "edits": { "never": ["**/pnpm-lock.yaml"] } }` |
+| `brain` | Each task that edited has this [tracer verdict](#what-the-signals-mean). | `{ "name": "docs before edit", "brain": "before" }` |
+
+A rule reads all the classes of a step. A `sed -i … && pnpm test` step is an edit and a test. A failed test is a test too, so `tested after last edit` passes when that test failed. To ask for a green test last, add `{ "name": "green last", "after": "test", "last": "test-failed" }`.
+
+The verdict is `unknown` when the session cannot say. Examples: a metric that the run does not have, or a Grok session that does not say all its commands.
+
+**Order.** The rules of a run come from the configuration file, then from the spec, then from the config. A later rule replaces an earlier rule with the same name. `{ "name": "ran tests", "off": true }` removes the rule. A rule of the configuration file can have `projects`, a regular expression on the project of the repository of the task (its path with each character other than a letter or a digit replaced by `-`). A rule of a spec cannot.
+
+**Output.** Each run has `expectations`: the verdict of each rule, with the `origin` of the rule (`file`, `spec` or `config`). Each config has `expectations`: per rule, the runs that pass, out of the runs with a pass or fail verdict (`n`), and the `unknown` runs. The expectations are not part of the cache key. A reused run gets its verdicts from its saved files, with the rules of the new spec.
+
+**Recompute.** `eval.json` keeps the rules of the configuration file in `spec.fileExpectations`. `pnpm eval:metrics <evalDir>` computes the verdicts again with the saved rules, never with the configuration file of the day. `pnpm eval:metrics <evalDir> --expectations rules.json` replaces the rules of the saved spec with the array of the file, saves them, and computes the verdicts. Use it on an eval of an older runner.
 
 ### Grade the diffs
 

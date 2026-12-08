@@ -472,3 +472,31 @@ test('task.container: the spec folder cannot be the home folder or a parent of i
 	const other = homedir().toUpperCase();
 	if (existsSync(other)) assert.throws(() => validateSpec(spec, other), /home folder/);
 });
+
+test('expectations of the spec and of a config are parsed; projects belongs to the config file', () => {
+	const spec = validateSpec({ ...base(), expectations: [{ name: 'ran tests', count: 'testRuns', min: 1 }], configs: [{ name: 'a', expectations: [{ name: 'ran tests', off: true }] }] }, '/s');
+	assert.deepEqual(spec.expectations, [{ name: 'ran tests', kind: 'count', metric: 'testRuns', min: 1 }]);
+	assert.deepEqual(spec.configs[0].expectations, [{ name: 'ran tests', off: true }]);
+	failure({ ...base(), expectations: [{ name: 'x', count: 'testRun', min: 1 }] }, 'spec.expectations[0].count');
+	failure({ ...base(), configs: [{ name: 'a', expectations: {} }] }, 'spec.configs[0].expectations: must be an array');
+	failure({ ...base(), expectations: [{ name: 'x', skill: 'pnpm', projects: 'web' }] }, 'spec.expectations[0].projects: only the config file filters rules by project');
+});
+
+test('loadSpec copies the expectations of the config file into the spec, and names a bad rule', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'eval-spec-expect-'));
+	const previous = process.env.SESSION_EXPLORER_CONFIG;
+	try {
+		process.env.SESSION_EXPLORER_CONFIG = join(dir, 'config.json');
+		writeFileSync(join(dir, 'spec.json'), JSON.stringify(base()));
+		writeFileSync(join(dir, 'config.json'), JSON.stringify({ expectations: [{ name: 'no lock', edits: { never: ['**/pnpm-lock.yaml'] }, projects: 'web' }] }));
+		assert.deepEqual(loadSpec(join(dir, 'spec.json')).fileExpectations, [{ name: 'no lock', projects: 'web', kind: 'edits', never: ['**/pnpm-lock.yaml'] }]);
+		writeFileSync(join(dir, 'config.json'), JSON.stringify({ expectations: [{ name: 'x' }] }));
+		assert.throws(() => loadSpec(join(dir, 'spec.json')), (error: unknown) => error instanceof SpecError && error.message.startsWith('config file expectations[0]: must have one kind'));
+		writeFileSync(join(dir, 'config.json'), JSON.stringify({}));
+		assert.equal(loadSpec(join(dir, 'spec.json')).fileExpectations, undefined);
+	} finally {
+		if (previous === undefined) delete process.env.SESSION_EXPLORER_CONFIG;
+		else process.env.SESSION_EXPLORER_CONFIG = previous;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

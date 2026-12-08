@@ -1,5 +1,7 @@
 // Aggregates over the runs of one configuration. Pure functions, no file access.
 import type { BehaviorMetrics, StepClass } from '../session-explorer/behavior.ts';
+import type { Unknown } from '../readers/reader.ts';
+import type { RunVerdict } from './expectations.ts';
 import type { TestCount } from './testcount.ts';
 
 // `interrupted`: a campaign stopped the run (Ctrl-C). It is no sample, like `skipped`.
@@ -50,6 +52,10 @@ export type RunRecord = {
 	grades?: Record<string, Grade>;
 	// The first class of each tool call, in order (session-explorer/behavior.ts). Class names only, no command text.
 	steps?: StepClass[];
+	// What the session of the agent does not say (readers/reader.ts), when it hides something.
+	unknown?: Unknown[];
+	// The verdict of each trajectory expectation, by rule name (session-explorer/expect.ts). Not part of `passed`.
+	expectations?: Record<string, RunVerdict>;
 };
 // `sample`: the index of the sample of the command grader that gave the finding, when the grader has more than one sample.
 export type Finding = { severity: string; summary: string; file?: string; line?: number; rule?: string; sample?: number };
@@ -64,7 +70,9 @@ export type Grade = { status: 'ok' | 'error' | 'timeout' | 'budget' | 'skipped';
 // has no flagged: one finding or more flags it.
 export type GradeStats = { graded: number; withFindings: number; findings: number; bySeverity: Record<string, number> };
 export type Spread = { n: number; median: number; min: number; max: number; values: number[] };
-export type ConfigStats = { pass: { passed: number; n: number }; metrics: Record<string, Spread>; grades?: Record<string, GradeStats> };
+// Per expectation: the runs that pass it, out of the runs with a pass or fail verdict. `unknown`: the runs that cannot say.
+export type ExpectationStats = { passed: number; n: number; unknown: number };
+export type ConfigStats = { pass: { passed: number; n: number }; metrics: Record<string, Spread>; grades?: Record<string, GradeStats>; expectations?: Record<string, ExpectationStats> };
 
 const round = (value: number) => Math.round(value * 10_000) / 10_000;
 
@@ -115,9 +123,26 @@ export function aggregate(runs: RunRecord[], configs: string[]): Record<string, 
 			if (found) metrics[key] = found;
 		}
 		const grades = gradeStats(own);
-		result[name] = { pass: passRate(own), metrics, ...(grades ? { grades } : {}) };
+		const expectations = expectationStats(own);
+		result[name] = { pass: passRate(own), metrics, ...(grades ? { grades } : {}), ...(expectations ? { expectations } : {}) };
 	}
 	return result;
+}
+
+// Undefined when no run has a verdict, so an eval without expectations keeps its shape.
+export function expectationStats(runs: RunRecord[]): Record<string, ExpectationStats> | undefined {
+	const result: Record<string, ExpectationStats> = {};
+	for (const run of runs) {
+		for (const [name, verdict] of Object.entries(run.expectations ?? {})) {
+			const stats = (result[name] ??= { passed: 0, n: 0, unknown: 0 });
+			if (verdict.pass === null) stats.unknown++;
+			else {
+				stats.n++;
+				if (verdict.pass) stats.passed++;
+			}
+		}
+	}
+	return Object.keys(result).length ? result : undefined;
 }
 
 // Only an ok grade is a sample. Undefined when no run has a grade, so an eval without graders keeps its shape.

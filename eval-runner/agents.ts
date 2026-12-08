@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { unwrapShell } from '../readers/codex.ts';
 import { readGrok } from '../readers/grok.ts';
 import { OPENCODE_TOOLS } from '../readers/opencode.ts';
+import type { Unknown } from '../readers/reader.ts';
 import { costOf, modelKey } from '../session-explorer/price.ts';
 import type { Rate } from '../session-explorer/price.ts';
 import { AGENT_ENV, buildCommand } from './command.ts';
@@ -16,7 +17,8 @@ import type { AgentName, Config } from './spec.ts';
 
 export type Invocation = { args: string[]; files: GeneratedFile[]; env: Record<string, string>; input: string };
 // What a finished agent process says about the run. `entries` is undefined when the agent writes its own transcript.
-export type Outcome = { costUsd: number | null; isError: boolean; budget: boolean; entries?: unknown[]; note?: string };
+// `unknown`: what the session of the agent does not say (readers/reader.ts).
+export type Outcome = { costUsd: number | null; isError: boolean; budget: boolean; entries?: unknown[]; note?: string; unknown?: Unknown[] };
 
 // The file the agent reads its project instructions from. The `claudeMd` of a config is written under this name.
 export const INSTRUCTION_FILE: Record<AgentName, string> = { claude: 'CLAUDE.md', codex: 'AGENTS.md', opencode: 'AGENTS.md', grok: 'AGENTS.md' };
@@ -255,11 +257,13 @@ export function grokOutcome(stdout: string, { model, prompt, start, home, sessio
 	const id = sessionId ?? (typeof end?.sessionId === 'string' ? end.sessionId : undefined);
 	let rows: unknown[] | undefined;
 	let note: string | undefined;
+	let unknown: Unknown[] = [];
 	const path = grokSessionFile(home, id);
 	if (path) {
 		try {
 			const read = readGrok(path, id!, typeof end?.cwd === 'string' ? end.cwd : '');
 			rows = read.rows;
+			unknown = read.unknown;
 			if (read.unknown.length) note = `the session does not say all its ${read.unknown.join(' and ')}`;
 		} catch (cause) {
 			note = (cause as Error).message;
@@ -278,5 +282,5 @@ export function grokOutcome(stdout: string, { model, prompt, start, home, sessio
 	const stop = typeof end?.stopReason === 'string' ? end.stopReason : undefined;
 	const failure = error ? String(error.message ?? 'error') : !end ? 'grok printed no end event' : end.error ? String(end.error) : stop !== 'end_turn' ? `grok stopped with ${stop ?? 'no stop reason'}` : undefined;
 	const unpriced = !failure && costUsd === null ? 'grok reported no complete cost: the cost is unknown' : undefined;
-	return { costUsd, isError: Boolean(failure), budget: false, entries: rows, note: [failure, note, unpriced].filter(Boolean).join('; ') || undefined };
+	return { costUsd, isError: Boolean(failure), budget: false, entries: rows, note: [failure, note, unpriced].filter(Boolean).join('; ') || undefined, ...(unknown.length ? { unknown } : {}) };
 }
