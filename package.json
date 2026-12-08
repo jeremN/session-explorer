@@ -5,7 +5,9 @@
   "license": "MIT",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=23.6" },
+  "engines": {
+    "node": ">=23.6"
+  },
   "packageManager": "pnpm@11.8.0",
   "scripts": {
     "test": "node --test '*/*.test.ts' 'eval-runner/container/*.test.ts'",
@@ -25,5 +27,13 @@
     "eval:edits": "node eval-runner/edits.ts",
     "eval:campaign": "node eval-runner/campaign.ts",
     "eval:campaign-report": "node eval-runner/campaign-report.ts"
+  },
+  "dependencies": {
+    "effect": "4.1.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.10",
+    "typescript": "6.0.3"
   }
 }

@@ -19,4 +19,5 @@ jobs:
       - run: git config --global user.email ci@localhost && git config --global user.name ci
       # pnpm comes from the packageManager field of package.json.
       - run: corepack enable
+      - run: pnpm install --frozen-lockfile
       - run: pnpm test

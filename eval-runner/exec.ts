@@ -1,6 +1,8 @@
 // One way to run a process. Modules take an `Exec`, so a test can check the argv without a process.
 import { spawn } from 'node:child_process';
 
+import { Effect, Option } from 'effect';
+
 // `cleanEnv`: the process gets HOST_ENV and the variables that `passEnv` names, and not the whole environment of the host.
 export type ExecOptions = { cwd?: string; input?: string; env?: Record<string, string | undefined>; timeoutMs?: number; killGraceMs?: number; signal?: AbortSignal; cleanEnv?: boolean; passEnv?: string[] };
 // `aborted`: the signal of the options stopped the process, or was already aborted so that no process started.
@@ -38,8 +40,6 @@ export function killLiveGroups() {
 	}
 }
 
-const sleep = (ms: number) => new Promise((wake) => setTimeout(wake, ms));
-
 // True while a process of the group exists, a zombie included.
 function groupAlive(pid: number) {
 	try {
@@ -50,88 +50,102 @@ function groupAlive(pid: number) {
 	}
 }
 
-// No shell: the command and its arguments stay separate. The child leads its own process group,
-// so a timeout reaches the processes that it started too.
-export const realExec: Exec = (command, args, { cwd, input, env, timeoutMs, killGraceMs = KILL_GRACE_MS, signal: abortSignal, cleanEnv, passEnv } = {}) =>
-	new Promise((resolve) => {
-		if (abortSignal?.aborted) return resolve({ code: null, stdout: '', stderr: 'eval-runner: aborted before the start', timedOut: false, aborted: true });
+// Effect spike. The stop is one sequence: SIGTERM to the group, a grace, SIGKILL, a bounded wait. A timeout, an abort
+// and a normal exit with a live descendant use it. The abort stays an AbortSignal, as in the rest of the runner.
+const send = (pid: number, name: NodeJS.Signals) =>
+	Effect.sync(() => {
+		try {
+			process.kill(-pid, name);
+		} catch {
+			// The group is gone.
+		}
+	});
+// Waits until the group is gone, or until `deadline` (a Date.now() value).
+const groupGone = (pid: number, deadline: number) =>
+	Effect.gen(function* () {
+		while (groupAlive(pid) && Date.now() < deadline) yield* Effect.sleep(POLL_MS);
+	});
+const aborted = (signal: AbortSignal | undefined) =>
+	signal
+		? Effect.callback<void>((resume) => {
+				if (signal.aborted) return resume(Effect.void);
+				const wake = () => resume(Effect.void);
+				signal.addEventListener('abort', wake, { once: true });
+				return Effect.sync(() => signal.removeEventListener('abort', wake));
+			})
+		: Effect.never;
+
+export const execEffect = (command: string, args: string[], { cwd, input, env, timeoutMs, killGraceMs = KILL_GRACE_MS, signal, cleanEnv, passEnv }: ExecOptions = {}): Effect.Effect<ExecResult> =>
+	Effect.gen(function* () {
+		if (signal?.aborted) return { code: null, stdout: '', stderr: 'eval-runner: aborted before the start', timedOut: false, aborted: true };
+		// No shell: the command and its arguments stay separate. The child leads its own process group, so a stop
+		// reaches the processes that it started too.
 		const child = spawn(command, args, { cwd, env: { ...(cleanEnv ? cleanEnvOf(passEnv) : process.env), ...env }, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
-		if (child.pid !== undefined) liveGroups.add(child.pid);
-		let stdout = '';
-		let stderr = '';
-		let timedOut = false;
-		let aborted = false;
-		let done = false;
-		let killedAt: number | undefined;
-		let killTimer: NodeJS.Timeout | undefined;
-		let forceTimer: NodeJS.Timeout | undefined;
-		const signal = (name: NodeJS.Signals) => {
-			try {
-				process.kill(-child.pid!, name);
-			} catch {
-				child.kill(name);
-			}
-		};
-		// SIGTERM to the group, then SIGKILL after the grace period. A timeout and an abort use the same stop.
-		const stop = () => {
-			if (killTimer || done) return;
-			signal('SIGTERM');
-			// This SIGKILL stays scheduled after the parent closes: a descendant can ignore SIGTERM and outlive it.
-			killTimer = setTimeout(() => {
-				killedAt = Date.now();
-				signal('SIGKILL');
-				// A descendant in another session can keep the pipes open, so close never comes. The result stops waiting.
-				forceTimer = setTimeout(() => {
-					child.stdout.destroy();
-					child.stderr.destroy();
-					finish(child.exitCode, '\neval-runner: a descendant kept the output open after the kill');
-				}, GROUP_WAIT_MS);
-			}, killGraceMs);
-		};
-		const timer =
-			timeoutMs === undefined
-				? undefined
-				: setTimeout(() => {
-						timedOut = true;
-						stop();
-					}, timeoutMs);
-		const onAbort = () => {
-			aborted = true;
-			stop();
-		};
-		abortSignal?.addEventListener('abort', onAbort, { once: true });
-		child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk));
-		child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk));
+		const output = { stdout: '', stderr: '' };
+		child.stdout.setEncoding('utf8').on('data', (chunk) => (output.stdout += chunk));
+		child.stderr.setEncoding('utf8').on('data', (chunk) => (output.stderr += chunk));
 		child.stdin.on('error', () => {});
 		child.stdin.end(input ?? '');
-		const finish = async (code: number | null, extra = '') => {
-			if (done) return;
-			done = true;
-			clearTimeout(timer);
-			abortSignal?.removeEventListener('abort', onAbort);
-			// On a timeout or an abort, the result waits until the whole group is gone: the SIGKILL comes after the grace period at most.
-			if ((timedOut || aborted) && child.pid !== undefined) {
-				const pid = child.pid;
-				while (groupAlive(pid) && (killedAt === undefined || Date.now() < killedAt + GROUP_WAIT_MS)) await sleep(POLL_MS);
-			}
-			// After a normal exit, a descendant of the group must not change the clone after the diff.
-			// A descendant in another session (setsid) stays out of reach.
-			if (!timedOut && !aborted && child.pid !== undefined && groupAlive(child.pid)) {
-				const pid = child.pid;
-				signal('SIGTERM');
-				const termAt = Date.now();
-				while (groupAlive(pid) && Date.now() < termAt + EXIT_GRACE_MS) await sleep(POLL_MS);
+		const closedPromise = new Promise<{ code: number | null; error?: string }>((done) => {
+			child.on('error', (error) => done({ code: null, error: error.message }));
+			child.on('close', (code) => done({ code }));
+		});
+		const closed = Effect.promise(() => closedPromise);
+		const pid = child.pid;
+		if (pid === undefined) {
+			const end = yield* closed;
+			return { code: end.code, stdout: output.stdout, stderr: output.stderr + (end.error ?? ''), timedOut: false };
+		}
+
+		const run = Effect.gen(function* () {
+			const first = yield* Effect.race(
+				closed.pipe(Effect.map((end) => ({ kind: 'closed' as const, end }))),
+				Effect.race(
+					timeoutMs === undefined ? Effect.never : Effect.sleep(timeoutMs).pipe(Effect.as({ kind: 'timeout' as const })),
+					aborted(signal).pipe(Effect.as({ kind: 'aborted' as const }))
+				)
+			);
+			if (first.kind === 'closed') {
+				// After a normal exit, a descendant of the group must not change the clone after the diff. A
+				// descendant in another session (setsid) stays out of reach.
 				if (groupAlive(pid)) {
-					signal('SIGKILL');
-					const killAt = Date.now();
-					while (groupAlive(pid) && Date.now() < killAt + GROUP_WAIT_MS) await sleep(POLL_MS);
+					yield* send(pid, 'SIGTERM');
+					yield* groupGone(pid, Date.now() + EXIT_GRACE_MS);
+					if (groupAlive(pid)) {
+						yield* send(pid, 'SIGKILL');
+						yield* groupGone(pid, Date.now() + GROUP_WAIT_MS);
+					}
 				}
+				return { code: first.end.code, stdout: output.stdout, stderr: output.stderr + (first.end.error ?? ''), timedOut: false };
 			}
-			clearTimeout(killTimer);
-			clearTimeout(forceTimer);
-			if (child.pid !== undefined) liveGroups.delete(child.pid);
-			resolve({ code, stdout, stderr: stderr + extra, timedOut, ...(aborted ? { aborted } : {}) });
-		};
-		child.on('error', (error) => finish(null, error.message));
-		child.on('close', (code) => finish(code));
+			// A timeout or an abort: SIGTERM, the grace, SIGKILL, then the result waits for the whole group.
+			yield* send(pid, 'SIGTERM');
+			const graceEnd = Date.now() + killGraceMs;
+			let end = Option.getOrUndefined(yield* Effect.timeoutOption(closed, killGraceMs));
+			yield* groupGone(pid, graceEnd);
+			let extra = '';
+			const killedAt = Date.now();
+			if (groupAlive(pid) || end === undefined) {
+				// This SIGKILL also reaches a descendant that ignores SIGTERM.
+				yield* send(pid, 'SIGKILL');
+				end ??= Option.getOrUndefined(yield* Effect.timeoutOption(closed, GROUP_WAIT_MS));
+				if (end === undefined) {
+					// A descendant in another session can keep the pipes open, so close never comes. The result stops waiting.
+					child.stdout.destroy();
+					child.stderr.destroy();
+					end = { code: child.exitCode };
+					extra = '\neval-runner: a descendant kept the output open after the kill';
+				}
+				yield* groupGone(pid, killedAt + GROUP_WAIT_MS);
+			}
+			return { code: end.code, stdout: output.stdout, stderr: output.stderr + (end.error ?? '') + extra, timedOut: first.kind === 'timeout', ...(first.kind === 'aborted' ? { aborted: true } : {}) };
+		});
+		// The group is registered for the whole run, so a second Ctrl-C can kill it.
+		return yield* Effect.acquireUseRelease(
+			Effect.sync(() => liveGroups.add(pid)),
+			() => run,
+			() => Effect.sync(() => liveGroups.delete(pid))
+		);
 	});
+
+export const realExec: Exec = (command, args, options) => Effect.runPromise(execEffect(command, args, options));

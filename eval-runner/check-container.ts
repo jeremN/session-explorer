@@ -3,6 +3,8 @@
 // own paths. It has no network, no capability and no variable of the host. There is no fallback to the host.
 import { spawnSync } from 'node:child_process';
 
+import { Effect } from 'effect';
+
 import { HOME, SAFETY_FLAGS, WORK, dockerProblem, mountOf } from './container.ts';
 import { killLiveGroups } from './exec.ts';
 import type { Exec, ExecResult } from './exec.ts';
@@ -88,25 +90,31 @@ async function started(exec: Exec, docker: string, name: string) {
 	return state.code === 0 && state.stdout.trim() !== '' && !state.stdout.startsWith('0001-01-01');
 }
 
+// Effect spike: the container is a resource. The acquire registers it for a signal, the release removes it, whatever
+// the result of the run.
 export async function runUntrusted(exec: Exec, { command, clone, env, timeoutMs, passEnv, container }: { command: string; clone: string; env: Record<string, string>; timeoutMs: number; passEnv?: string[]; container?: ContainerCall }): Promise<UntrustedResult> {
 	if (!container) return await exec('sh', ['-c', command], { cwd: clone, env, cleanEnv: true, passEnv, timeoutMs });
 	const { spec, imageId, name, mounts, docker = 'docker' } = container;
 	const call = checkArgs({ container: spec, imageId, name, clone, user: USER, command, mounts, env });
-	const entry = { name, docker };
-	live.add(entry);
-	try {
-		const result = await exec(docker, call.args, { env: call.env, timeoutMs });
-		if (result.timedOut || result.aborted) return result;
-		// Docker ends with 125, or with 126 or 127 for an image without sh, but the command can exit with them too. Only a
-		// container that never started is infra.
-		if (result.code === null || ([125, 126, 127].includes(result.code) && !(await started(exec, docker, name)))) return { ...result, infra: `docker run failed: ${result.stderr.trim().slice(-200)}` };
-		if (result.code === 137) return { ...result, note: `killed, probably out of memory (limit ${spec.memory})` };
-		return result;
-	} finally {
-		// A killed client leaves its container running.
-		const removed = await exec(docker, ['rm', '--force', name]);
-		// The exec of an aborted campaign starts nothing more.
-		if (removed.aborted) removeNow(entry);
-		live.delete(entry);
-	}
+	const run = (): Effect.Effect<UntrustedResult> =>
+		Effect.gen(function* () {
+			const result = yield* Effect.promise(() => exec(docker, call.args, { env: call.env, timeoutMs }));
+			if (result.timedOut || result.aborted) return result;
+			// Docker ends with 125, or with 126 or 127 for an image without sh, but the command can exit with them too. Only
+			// a container that never started is infra.
+			if (result.code === null || ([125, 126, 127].includes(result.code) && !(yield* Effect.promise(() => started(exec, docker, name))))) return { ...result, infra: `docker run failed: ${result.stderr.trim().slice(-200)}` };
+			if (result.code === 137) return { ...result, note: `killed, probably out of memory (limit ${spec.memory})` };
+			return result;
+		});
+	// A killed client leaves its container running. The exec of an aborted campaign starts nothing more.
+	const remove = (entry: { name: string; docker: string }) =>
+		Effect.promise(() => exec(docker, ['rm', '--force', name])).pipe(
+			Effect.tap((removed) => Effect.sync(() => removed.aborted && removeNow(entry))),
+			Effect.ensuring(Effect.sync(() => live.delete(entry)))
+		);
+	return Effect.runPromise(Effect.acquireUseRelease(Effect.sync(() => {
+		const entry = { name, docker };
+		live.add(entry);
+		return entry;
+	}), run, remove));
 }
