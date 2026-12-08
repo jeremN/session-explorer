@@ -23,7 +23,10 @@ export type MetricStat = { config: number; reference: number; n: Pair; diff: num
 // spec is always yes or always no. `diff`: the stratified difference of the means.
 export type CountStat = { config: number; reference: number; diff: number; p: number; ci: [number, number] };
 export type FlagStat = { config: { flagged: number; n: number }; reference: { flagged: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; findings?: CountStat };
-export type Cell = { n: Pair; pass: PassStat; metrics: Record<string, MetricStat>; graders: Record<string, FlagStat> };
+// A trajectory expectation (session-explorer/expect.ts): the runs that pass it, out of the runs with a pass or fail verdict.
+export type ExpectStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number };
+// `expectations`: absent when no run of the cell has a verdict.
+export type Cell = { n: Pair; pass: PassStat; metrics: Record<string, MetricStat>; graders: Record<string, FlagStat>; expectations?: Record<string, ExpectStat> };
 export type ConfigReport = { name: string; perSpec: Record<string, Cell>; pooled: Cell };
 export type Report = { reference: string; resamples: number; seed: number; specs: string[]; configs: ConfigReport[] };
 
@@ -49,6 +52,12 @@ const findingsOf = (run: RunRecord, grader: string) => {
 	if (grade?.status !== 'ok') return undefined;
 	const ok = grade.samples ? grade.samples.filter((sample) => sample.status === 'ok').length : 1;
 	return ok === 0 ? undefined : grade.findings.length / ok;
+};
+
+// A run with the status error is no sample of an expectation: its steps stop at an arbitrary point. Unknown is none either.
+const expectationOf = (run: RunRecord, name: string) => {
+	const verdict = run.status === 'error' ? undefined : run.expectations?.[name];
+	return verdict === undefined || verdict.pass === null ? undefined : verdict.pass ? 1 : 0;
 };
 
 // FNV-1a: the seed of a statistic follows its label, not the order of the computation.
@@ -129,7 +138,24 @@ function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resample
 			findings: { config: mean(all(found, 'a')), reference: mean(all(found, 'b')), diff: countTest.diff, p: countTest.p, ci: [countInterval.low, countInterval.high] }
 		};
 	}
-	return { n, pass, metrics, graders };
+	const expectations: Record<string, ExpectStat> = {};
+	const rules = [...new Set(pairs.flatMap((pair) => [...pair.config, ...pair.reference]).flatMap((run) => Object.keys(run.expectations ?? {})))];
+	for (const name of rules) {
+		const verdicts = strataOf(pairs, (run) => expectationOf(run, name));
+		const counts = nOf(verdicts);
+		if (counts.config === 0 || counts.reference === 0) continue;
+		const hits = { config: total(all(verdicts, 'a')), reference: total(all(verdicts, 'b')) };
+		const interval = bootstrapCI(verdicts, draws(`expectation ${name}`, 'mean'));
+		expectations[name] = {
+			config: { passed: hits.config, n: counts.config },
+			reference: { passed: hits.reference, n: counts.reference },
+			diff: interval.diff,
+			p: fisherExact(hits.config, counts.config - hits.config, hits.reference, counts.reference - hits.reference),
+			ci: [interval.low, interval.high],
+			power: powerRuns(hits.config / counts.config, hits.reference / counts.reference, { seed: seedOf(seed, `${label}|expectation ${name}|power`), simulations: 1000 })
+		};
+	}
+	return { n, pass, metrics, graders, ...(Object.keys(expectations).length ? { expectations } : {}) };
 }
 
 export function buildReport(evals: ReportEval[], { reference, resamples = RESAMPLES, seed = SEED }: ReportOptions): Report {
@@ -198,6 +224,15 @@ export function renderReport(report: Report): string {
 				const count = cell.graders[name]?.findings;
 				if (!count) continue;
 				lines.push(`    ${label.padEnd(width)}${count.config.toFixed(2).padStart(7)} vs ${count.reference.toFixed(2).padStart(7)}   ${signed(count.diff)} [${signed(count.ci[0])}, ${signed(count.ci[1])}]  permutation ${pText(count.p)}`);
+			}
+		}
+		const rules = [...new Set(rows.flatMap(([, cell]) => Object.keys(cell.expectations ?? {})))];
+		for (const name of rules) {
+			lines.push(`  expectation ${name}: runs that pass`);
+			for (const [label, cell] of rows) {
+				const rule = cell.expectations?.[name];
+				if (!rule) continue;
+				lines.push(`    ${label.padEnd(width)}${`${rule.config.passed}/${rule.config.n}`.padStart(6)} ${percent(rate(rule.config, rule.config.passed)).padStart(6)} vs ${`${rule.reference.passed}/${rule.reference.n}`.padStart(5)} ${percent(rate(rule.reference, rule.reference.passed)).padStart(6)}   ${points(rule.diff)} [${points(rule.ci[0])}, ${points(rule.ci[1])}]  Fisher ${pText(rule.p)}  ${powerText(rule.power, rule.diff)}`);
 			}
 		}
 	}

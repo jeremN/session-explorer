@@ -256,6 +256,8 @@ The verdict is `unknown` when the session cannot say. Examples: a metric that th
 
 **Output.** Each run has `expectations`: the verdict of each rule, with the `origin` of the rule (`file`, `spec` or `config`). Each config has `expectations`: per rule, the runs that pass, out of the runs with a pass or fail verdict (`n`), and the `unknown` runs. A run with the status `error` is no sample. The expectations are not part of the cache key. A reused run gets its verdicts from its saved files, with the rules of the new spec.
 
+**Report and view.** The campaign report has one line per rule: the runs that pass, config against reference, with a Fisher p, as a grader line. The "Comparaison" panel of the viewer has one row per rule, and the "Runs" panel lists the rules that a run fails, with their reasons. A campaign cell has one line per rule, in points.
+
 **Recompute.** `eval.json` keeps the rules of the configuration file in `spec.fileExpectations`. `pnpm eval:metrics <evalDir>` computes the verdicts again with the saved rules, never with the configuration file of the day. `pnpm eval:metrics <evalDir> --expectations rules.json` replaces the rules of the saved spec with the array of the file, saves them, and computes the verdicts. Use it on an eval of an older runner.
 
 ### Grade the diffs

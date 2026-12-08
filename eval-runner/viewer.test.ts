@@ -389,3 +389,21 @@ test('each help button of the campaign view has its definition in the glossary',
 	const ids = [...definitions.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
 	assert.equal(new Set(ids).size, ids.length);
 });
+
+test('each expectation has a row in the comparison, a failed rule shows under its run, and a campaign cell has a line per rule', () => {
+	const data = sample();
+	assert.doesNotMatch(renderEval(data), /Règle/);
+	Object.assign(data.configs[0], { expectations: { '<tests>': { passed: 1, n: 2, unknown: 1 } } });
+	const html = renderEval(data);
+	const row = html.split('<th scope="row">Règle &lt;tests&gt;</th>')[1].split('</tr>')[0].split('<td');
+	assert.match(row[1], /data-tone="warning"[^>]*>1\/2<.*1 inconnu</);
+	assert.match(row[2], /—/);
+	const runs = renderRuns({ ...data, runs: [run('a-1', 'baseline', { steps: ['edit'], expectations: { '<tests>': { pass: false, reason: 'fail, testRuns 0 (min 1)', origin: 'spec' }, ok: { pass: true, reason: 'pass', origin: 'spec' } } })] }, 'x');
+	assert.match(runs, /1 règle non tenue<\/summary><ul class="la-list"><li>&lt;tests&gt; : fail, testRuns 0 \(min 1\)<\/li><\/ul>/);
+	assert.doesNotMatch(renderRuns({ ...data, runs: [run('a-1', 'baseline', { steps: ['edit'] })] }, 'x'), /non tenue/);
+	const camp = campaign();
+	const pooled = camp.report.configs[0].pooled as Record<string, unknown>;
+	pooled.expectations = { tested: { config: { passed: 8, n: 10 }, reference: { passed: 2, n: 10 }, diff: 0.6, p: 0.02, ci: [0.3, 0.9] } };
+	const cumul = renderCampaign(camp).split('<tbody>')[1].split('<td').at(-1)!.split('</td>')[0];
+	assert.match(cumul, /règle tested<\/span> <span class="pill" data-tone="[a-z]+">\+60 pts<\/span>/);
+});

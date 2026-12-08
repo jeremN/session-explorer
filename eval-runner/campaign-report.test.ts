@@ -182,3 +182,27 @@ test('the text report gives the pass rate with the infra failures as failures to
 	const broken: ReportEval = { name: 'one', runs: [run('tested', 1, true), run('tested', 2, false, infra), run('base', 1, true)] };
 	assert.match(renderReport(buildReport([broken], options)), /infra failures left out: 1 and 0 \(as failures: 1\/2 vs 1\/1\)/);
 });
+
+test('expectations: the share of runs that pass a rule, a Fisher p, and error or unknown runs left out', () => {
+	const verdict = (pass: boolean | null) => ({ pass, reason: 'r', origin: 'spec' as const });
+	const ruled = (config: string, index: number, pass: boolean | null, status: RunRecord['status'] = 'ok') => run(config, index, true, { cost: 1, status, expectations: { tested: verdict(pass) } });
+	const data: ReportEval[] = [
+		{
+			name: 'one',
+			runs: [
+				...Array.from({ length: 10 }, (_, index) => ruled('tested', index + 1, index < 8)),
+				ruled('tested', 11, null),
+				ruled('tested', 12, false, 'error'),
+				...Array.from({ length: 10 }, (_, index) => ruled('base', index + 1, index < 2))
+			]
+		}
+	];
+	const cell = buildReport(data, options).configs[0].pooled;
+	assert.deepEqual(cell.expectations!.tested.config, { passed: 8, n: 10 });
+	assert.deepEqual(cell.expectations!.tested.reference, { passed: 2, n: 10 });
+	near(cell.expectations!.tested.p, 0.0230, 0.002);
+	near(cell.expectations!.tested.diff, 0.6, 1e-9);
+	assert.match(renderReport(buildReport(data, options)), /expectation tested: runs that pass\n {4}one +8\/10 +80 % vs +2\/10 +20 % +\+60 pts/);
+	// No verdict: the cell keeps its shape.
+	assert.equal('expectations' in buildReport(evals, options).configs[0].pooled, false);
+});
