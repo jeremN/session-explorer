@@ -673,6 +673,30 @@ test('a Codex grader in the agent image gets a copy of the Codex login and no Cl
 	assert.equal(JSON.stringify(calls).includes(FAKE_TOKEN), false);
 });
 
+test('a Codex grader that prints the Codex login gets an error grade, and the login is redacted', async () => {
+	const codexHome = join(root, 'agent-codex-leak-home');
+	mkdirSync(codexHome, { recursive: true });
+	const access = 'codex-access-for-tests-0001';
+	writeFileSync(join(codexHome, 'auth.json'), JSON.stringify({ tokens: { access_token: access, account_id: 'short' } }));
+	const command = `cat "$HOME/.codex/auth.json" >&2; printf '{"findings":[]}'`;
+	const { result, grades, evalDir } = await inAgent('agent-codex-leak', [{ name: 'codex', kind: 'command', command, timeoutSec: 60, blind: true, agentContainer: 'codex' }], { CODEX_HOME: codexHome });
+	assert.equal(result.code, 1);
+	assert.equal(grades.codex.status, 'error');
+	assert.match(grades.codex.note, /printed the Codex login/);
+	const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]));
+	for (const file of files(join(evalDir, '..'))) assert.equal(readFileSync(file).includes(access), false, file);
+	assert.equal(result.stdout.includes(access) || result.stderr.includes(access), false);
+});
+
+test('a grader in the agent image that runs past its timeout gets a timeout grade, and its container goes', async () => {
+	const { result, grades, calls } = await inAgent('agent-slow', [{ name: 'review', kind: 'command', command: 'sleep 5', timeoutSec: 1, blind: true, agentContainer: 'codex' }]);
+	assert.equal(result.code, 0, result.stdout + result.stderr);
+	assert.equal(grades.review.status, 'timeout');
+	const names = calls.filter((call) => call.args[0] === 'run' && call.args[1] !== '-d').map((call) => call.args[call.args.indexOf('--name') + 1]);
+	for (const name of names) assert.ok(calls.some((call) => call.args[0] === 'rm' && call.args.includes(name)), name);
+	assert.equal(calls.filter((call) => call.args[0] === 'network' && call.args[1] === 'rm').length, names.length);
+});
+
 test('the agent image is in the grade key of a grader with agentContainer, and of no other', () => {
 	const target = (agentImage?: string) => ({ baseSha: 'abc', agentImage, spec: { dir: '/specs', task: {} } }) as unknown as Parameters<typeof gradeKey>[0];
 	const host = { name: 'review', kind: 'command' as const, command: 'true', timeoutSec: 60, blind: true };

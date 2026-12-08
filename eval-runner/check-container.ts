@@ -52,6 +52,13 @@ export function trackContainer(name: string, docker: string): () => void {
 	live.add(entry);
 	return () => live.delete(entry);
 }
+// What a signal undoes besides the containers: a network, a private home with a login. Each step runs once, synchronously.
+const cleanups = new Set<() => void>();
+export function trackCleanup(step: () => void): () => void {
+	cleanups.add(step);
+	return () => cleanups.delete(step);
+}
+
 export function removeLiveContainers() {
 	for (const entry of live) removeNow(entry);
 }
@@ -61,6 +68,11 @@ export function stopOnSignal() {
 	const stop = () => {
 		killLiveGroups();
 		removeLiveContainers();
+		for (const step of cleanups) {
+			try {
+				step();
+			} catch {}
+		}
 		process.exit(130);
 	};
 	process.on('SIGINT', stop);

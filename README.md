@@ -330,7 +330,8 @@ A review grader reads a diff that an agent wrote, with a model and your login. O
 - Each grade gets its own network and proxy. The proxy lets the API of the agent through only (`container/allow.json`). Each grade gets a new private home at `/home/agent`, removed after the grade.
 - `"claude"`: the container gets `CLAUDE_CODE_OAUTH_TOKEN` by name, as a [Claude container config](#claude-code-in-the-container). Without the token, `grade.ts` and the run stop with exit code 2 before the first run. `--no-grade` skips the check.
 - `"codex"`: the home gets a copy of your Codex `auth.json`, and no Claude token. The sandbox of Codex cannot start in the container: it needs a user namespace. `review-codex.mjs` then runs Codex with `danger-full-access`. The container is the boundary: the clone is read-only, and the network goes to the Codex API only.
-- A grader that prints the Claude token gets an error grade: "the grader printed the login token". The runner replaces the token with `[redacted]` in the grade log and the findings, and does not cache the grade. Renew the token after it.
+- A grader that prints the Claude token, or a value of the Codex `auth.json` copy, gets an error grade: "the grader printed the login token" or "the grader printed the Codex login". The runner replaces the value with `[redacted]` in the grade log and the findings, and does not cache the grade. Renew the login after it (`claude setup-token`, `codex login`).
+- The scan cannot see a login that the grader sends to an allowed host. With `"codex"`, the shell of Codex can read the `auth.json` copy.
 - The grade key holds the image tag. A grade on the host and a grade in the container have different keys.
 - `agentContainer` cannot go with `container` or `passEnv`.
 

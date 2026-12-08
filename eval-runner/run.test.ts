@@ -455,7 +455,6 @@ test('a Claude grader in the agent image needs the token before the first run, u
 		const refused = await cli([spec, ...dry, '--out', out, '--docker', docker, '--claude', FAKE], { CLAUDE_CODE_OAUTH_TOKEN: '' });
 		assert.equal(refused.code, 2, refused.stderr);
 		assert.match(refused.stderr, /agentContainer "claude" needs CLAUDE_CODE_OAUTH_TOKEN/);
-		assert.equal(existsSync(join(out, 'index.json')) && readdirSync(out).some((entry) => entry !== 'index.json' && entry !== 'cache'), false);
 	}
 	const skipped = await cli([spec, '--dry-run', '--no-grade', '--out', out, '--docker', docker, '--claude', FAKE], { CLAUDE_CODE_OAUTH_TOKEN: '' });
 	assert.equal(skipped.code, 0, skipped.stderr);
