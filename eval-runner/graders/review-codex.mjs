@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Review grader for eval-runner, judged by Codex (another model family) in a read-only sandbox. Same prompt as
 // review.mjs. Codex prints tokens and no cost, so costUsd is 0.
+// In the agent image (agentContainer "codex"), the sandbox of Codex cannot start: it needs a user namespace, which a
+// container with no capability does not give. There the container is the boundary: the clone is mounted read-only and
+// the proxy lets the API of Codex through only.
 // Env: EVAL_DIFF (set by eval-runner), CODEX_MODEL (optional), REVIEW_RULES, REVIEW_SECTIONS (as review.mjs).
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
@@ -20,7 +23,8 @@ const home = join(dir, 'home');
 mkdirSync(home);
 const auth = resolve(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json');
 if (existsSync(auth)) symlinkSync(auth, join(home, 'auth.json'));
-const args = ['exec', '--sandbox', 'read-only', '--ephemeral', '--ignore-rules', '--skip-git-repo-check', '-c', 'web_search="disabled"', '-c', 'project_doc_max_bytes=0', '--output-last-message', last];
+const sandbox = process.env.EVAL_GRADER_CONTAINER === 'codex' ? 'danger-full-access' : 'read-only';
+const args = ['exec', '--sandbox', sandbox, '--ephemeral', '--ignore-rules', '--skip-git-repo-check', '-c', 'web_search="disabled"', '-c', 'project_doc_max_bytes=0', '--output-last-message', last];
 if (process.env.CODEX_MODEL) args.push('-m', process.env.CODEX_MODEL);
 args.push('-');
 const result = spawnSync('codex', args, { env: { ...process.env, CODEX_HOME: home }, input: prompt, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });

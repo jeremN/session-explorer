@@ -438,6 +438,19 @@ test('task.container: defaults, its own setup, and a grader that runs in it', ()
 	failure(spec({ image: 'app' }, { graders: [{ name: 'p', kind: 'pattern', container: true, rules: [{ name: 'r', pattern: 'x', severity: 'minor' }] }] }), 'spec.graders[0].container');
 });
 
+test('graders: agentContainer runs a grader in the agent image, without task.container', () => {
+	const grader = { name: 'review', kind: 'command', command: 'true' };
+	const raw = base() as any;
+	const spec = validateSpec({ ...raw, graders: [{ ...grader, agentContainer: 'claude' }, { ...grader, name: 'codex', agentContainer: 'codex' }, { ...grader, name: 'host' }] }, '/specs/demo');
+	assert.deepEqual(spec.graders!.map((entry: any) => entry.agentContainer), ['claude', 'codex', undefined]);
+	assert.equal('container' in spec.graders![0], false);
+	for (const agent of ['grok', 'opencode', true]) failure({ ...raw, graders: [{ ...grader, agentContainer: agent }] }, 'spec.graders[0].agentContainer');
+	failure({ ...raw, graders: [{ ...grader, agentContainer: 'claude', passEnv: ['A'] }] }, 'spec.graders[0].passEnv');
+	const withCheck = { ...raw, task: { ...raw.task, container: { image: 'app' } } };
+	failure({ ...withCheck, graders: [{ ...grader, agentContainer: 'claude', container: true }] }, 'spec.graders[0].agentContainer');
+	failure({ ...raw, graders: [{ name: 'p', kind: 'pattern', agentContainer: 'claude', rules: [{ name: 'r', pattern: 'x', severity: 'minor' }] }] }, 'spec.graders[0].agentContainer');
+});
+
 test('task.container: the spec folder cannot be the home folder or a parent of it', () => {
 	const raw = base() as any;
 	const spec = { ...raw, task: { ...raw.task, container: { image: 'app' } } };

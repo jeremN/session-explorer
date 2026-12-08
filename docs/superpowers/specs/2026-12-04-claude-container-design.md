@@ -84,6 +84,7 @@ The agent shell sees the variable. A bad or confused agent can write it into a f
 - `review.mjs` in a container runs with `CLAUDE_CODE_OAUTH_TOKEN` and the `claude` allow list. `review-codex.mjs` runs with a copy of the Codex `auth.json` in the private home and the `codex` allow list.
 - The prompt of the grader holds the diff. Section 3 removes a leaked token from the diff before any grader runs.
 - A grader on the host stays possible. The spec chooses per grader.
+- Built as `agentContainer: "claude" | "codex"` on a command grader: `container: true` already names the check container. A free probe showed that the Codex sandbox cannot start in the container (bubblewrap needs a user namespace), so `review-codex.mjs` uses `danger-full-access` there, with the clone read-only.
 
 ### 8. The spec
 

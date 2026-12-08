@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A fake `docker` for the tests. `run` starts the fake agent of the same name in the folder mounted at /work, with only
+// A fake `docker` for the tests. `run` starts the fake agent of the same name (or `sh -c` for a grader in the agent image) in the folder mounted at /work, with only
 // the variables named by `-e`, and HOME set to the folder mounted at /home/agent. `image inspect` succeeds unless
 // FAKE_DOCKER_NO_IMAGE is set. With FAKE_DOCKER_DOWN, the daemon does not answer: `image` and `version` fail. FAKE_DOCKER_LOG names a file where every call appends its argv as one JSON line.
 // The network calls succeed: `network`, a detached `run -d` (the proxy), `inspect` (the proxy runs), and `logs` (the
@@ -64,7 +64,7 @@ if (args.includes('--entrypoint')) {
 	process.exit(await new Promise((resolve) => run.on('exit', (code) => resolve(code ?? 1))));
 }
 
-const WITH_VALUE = new Set(['--name', '--user', '--cap-drop', '--security-opt', '--pids-limit', '--memory', '--cpus', '--network', '--dns', '-v', '-w', '-e']);
+const WITH_VALUE = new Set(['--name', '--user', '--cap-drop', '--security-opt', '--pids-limit', '--memory', '--cpus', '--network', '--dns', '-v', '--mount', '-w', '-e']);
 const mounts = {};
 const names = [];
 let index = 1;
@@ -73,11 +73,13 @@ for (; index < args.length && args[index].startsWith('-'); index++) {
 	if (!WITH_VALUE.has(flag)) continue;
 	const value = args[++index];
 	if (flag === '-v') mounts[value.slice(value.lastIndexOf(':') + 1)] = value.slice(0, value.lastIndexOf(':'));
+	if (flag === '--mount') mounts[/target=([^,]+)/.exec(value)[1]] = /source=([^,]+)/.exec(value)[1];
 	if (flag === '-e') names.push(value);
 }
 const [, command, ...rest] = args.slice(index);
 // A value that names a path in the container gets the host path of its mount, as the process would see it.
 const host = (value) => Object.entries(mounts).reduce((path, [inside, outside]) => (path === inside || path?.startsWith(`${inside}/`) ? outside + path.slice(inside.length) : path), value);
 const env = { PATH: process.env.PATH, HOME: mounts['/home/agent'], ...Object.fromEntries(names.map((name) => [name, host(process.env[name])])) };
-const child = spawn(process.execPath, [join(import.meta.dirname, `fake-${command}.mjs`), ...rest], { cwd: mounts['/work'], env, stdio: 'inherit' });
+// `sh -c <command>`: a grader in the agent image.
+const child = command === 'sh' ? spawn('sh', rest, { cwd: mounts['/work'], env, stdio: 'inherit' }) : spawn(process.execPath, [join(import.meta.dirname, `fake-${command}.mjs`), ...rest], { cwd: mounts['/work'], env, stdio: 'inherit' });
 child.on('exit', (code) => process.exit(code ?? 1));

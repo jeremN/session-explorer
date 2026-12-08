@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 import type { Invocation } from './agents.ts';
 import type { Exec } from './exec.ts';
@@ -127,6 +127,8 @@ export const OPENCODE_KEY_ENVS = ['OPENCODE_GO_API_KEY', 'OPENCODE_API_KEY'];
 // The login of Claude Code in a container: a token of `claude setup-token`. The macOS login is in the keychain, which a
 // Linux container cannot read.
 export const CLAUDE_TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
+// Claude Code in a container: no traffic but the API, and no update.
+export const CLAUDE_CONTAINER_ENV = { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' };
 let claudeLogin: { token?: string } | undefined;
 // Read once, then removed from the environment of this process: a host agent or a host grader inherits that
 // environment, and it would log in with the token. Only the `docker run` of a Claude container config gets it back.
@@ -163,7 +165,17 @@ export function containerHome(agent: AgentName, source = { codex: process.env.CO
 	return home;
 }
 
-export type ContainerRun = { image: string; name: string; clone: string; home: string; user: string; passEnv?: string[]; network?: Network; noProxy?: string[] };
+// `--mount` splits on commas, so a comma in a path would add options to the mount.
+export function mountOf(path: string, target: string, readonly: boolean) {
+	if (!isAbsolute(path)) throw new Error(`${path}: a mount needs an absolute path`);
+	if (path.includes(',')) throw new Error(`${path}: a path with a comma cannot be mounted`);
+	if (readonly && (path === '/' || [WORK, HOME].some((own) => path === own || path.startsWith(`${own}/`)))) throw new Error(`${path} cannot be mounted: the container uses it`);
+	return ['--mount', `type=bind,source=${path},target=${target}${readonly ? ',readonly' : ''}`];
+}
+
+// `readOnlyClone` mounts the clone read-only (a grader reads the change, it never writes it). `mounts` are host folders or
+// files mounted read-only at their own path.
+export type ContainerRun = { image: string; name: string; clone: string; home: string; user: string; passEnv?: string[]; network?: Network; noProxy?: string[]; readOnlyClone?: boolean; mounts?: string[] };
 
 // The `docker run` argv around the invocation of the agent. Every variable goes as `-e NAME`: docker reads the value
 // from its own environment, so no value shows in the argv or the process list.
@@ -181,7 +193,11 @@ export function containerize(invocation: Invocation, command: string, run: Conta
 	// The embedded DNS of Docker still resolves the proxy alias. --dns sets where it forwards the other names: to an
 	// address with no server, so a DNS query cannot carry data out (older Docker versions forward from internal networks).
 	if (run.network) args.push('--network', run.network.network, '--dns', '127.0.0.1');
-	args.push('-v', `${run.clone}:${WORK}`, '-v', `${run.home}:${HOME}`, '-w', WORK);
+	if (run.readOnlyClone) args.push(...mountOf(run.clone, WORK, true));
+	else args.push('-v', `${run.clone}:${WORK}`);
+	args.push('-v', `${run.home}:${HOME}`);
+	for (const path of new Set(run.mounts ?? [])) args.push(...mountOf(path, path, true));
+	args.push('-w', WORK);
 	for (const name of Object.keys(env).sort()) args.push('-e', name);
 	args.push(run.image, command, ...invocation.args);
 	return { command: docker, args, env, input: invocation.input, files: invocation.files };

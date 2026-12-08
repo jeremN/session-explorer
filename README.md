@@ -264,6 +264,7 @@ The acceptance check tells pass from fail. When every config passes, it does not
 | `merge` | A command grader: `majority` or `union`, how the samples give one verdict. Default `majority`. See below. |
 | `passEnv` | A command grader: names of host variables it gets. See [Environment of the checks](#environment-of-the-checks). |
 | `container` | A command grader: `true` runs it in the container of `task.container`. See [Check container](#check-container). |
+| `agentContainer` | A command grader: `"claude"` or `"codex"` runs it in the agent image, behind the proxy of that agent. For `review.mjs` and `review-codex.mjs`. See [Review graders in the container](#review-graders-in-the-container). |
 | `rules` | A pattern grader: `{ name, pattern, paths?, severity }`. `pattern` and `paths` are regular expressions. |
 | `require` | A pattern grader: `{ name, paths, severity }`. |
 
@@ -316,6 +317,23 @@ Each grade has `status` (`ok`, `error`, `timeout`, `budget` or `skipped`), `find
 | `mutation.mjs` | Stryker mutates the lines the agent added and runs only the tests the agent added or changed. Each mutant that survives, or that no test covers, is a finding. Added source with no agent test gives one `no agent test` finding per file. No model call. It needs a package that runs its tests with vitest and has a Stryker config. It runs the code and the tests of the agent. Set `container: true` to keep that code away from your files: see [Check container](#check-container). | `MUTATION_PACKAGE` (default `.`), `MUTATION_SOURCE` (regex on the path in the package, default `^src/.*\.(ts|js|svelte)$`), `MUTATION_EXCLUDE`, `MUTATION_TEST` (default `\.(test|spec)\.[cm]?[jt]s$`), `MUTATION_STRYKER_CONFIG` (default `stryker.config.json`), `MUTATION_VITE_CONFIG` (default `vite.config.ts`), `MUTATION_TIMEOUT_SEC` (default 900). |
 
 A grader can have a `description`: one sentence for a reader. It is not part of the grade cache key.
+
+#### Review graders in the container
+
+A review grader reads a diff that an agent wrote, with a model and your login. On the host, it reads the files of your machine with its read tools. With `agentContainer`, it runs in the agent image instead (`pnpm eval:image`):
+
+```json
+{ "name": "review", "kind": "command", "command": "node \"${EVAL_RUNNER}/graders/review.mjs\"", "timeoutSec": 900, "agentContainer": "claude" }
+```
+
+- The clone is mounted read-only at `/work`. The spec folder, the `graders/` folder and the copy of the diff are mounted read-only at their host path, so `${EVAL_RUNNER}` and `EVAL_DIFF` stay valid.
+- Each grade gets its own network and proxy. The proxy lets the API of the agent through only (`container/allow.json`). Each grade gets a new private home at `/home/agent`, removed after the grade.
+- `"claude"`: the container gets `CLAUDE_CODE_OAUTH_TOKEN` by name, as a [Claude container config](#claude-code-in-the-container). Without the token, `grade.ts` and the run stop with exit code 2 before the first run. `--no-grade` skips the check.
+- `"codex"`: the home gets a copy of your Codex `auth.json`, and no Claude token. The sandbox of Codex cannot start in the container: it needs a user namespace. `review-codex.mjs` then runs Codex with `danger-full-access`. The container is the boundary: the clone is read-only, and the network goes to the Codex API only.
+- A grader that prints the Claude token, or a value of the Codex `auth.json` copy, gets an error grade: "the grader printed the login token" or "the grader printed the Codex login". The runner replaces the value with `[redacted]` in the grade log and the findings, and does not cache the grade. Renew the login after it (`claude setup-token`, `codex login`).
+- The scan cannot see a login that the grader sends to an allowed host. With `"codex"`, the shell of Codex can read the `auth.json` copy.
+- The grade key holds the image tag. A grade on the host and a grade in the container have different keys.
+- `agentContainer` cannot go with `container` or `passEnv`.
 
 ### Measure a change to a CLAUDE.md, an AGENTS.md or a skill
 
@@ -568,7 +586,7 @@ With pnpm on macOS, two things matter. The clone needs the Linux binaries: `pnpm
 
 Check the boundary on your machine: `EVAL_DOCKER_TEST_IMAGE=<image> node --test eval-runner/check-container.docker.test.ts`.
 
-Limits: a Docker or kernel escape, and code that forges the result of its own check. The setup command, a Claude agent without `container: true` and the graders without `container` run on the host.
+Limits: a Docker or kernel escape, and code that forges the result of its own check. The setup command, a Claude agent without `container: true` and the graders without `container` or `agentContainer` run on the host.
 
 ### Setup command
 

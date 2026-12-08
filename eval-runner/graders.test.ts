@@ -75,6 +75,12 @@ test('review-codex.mjs reads the last message file', () => {
 	assert.deepEqual(JSON.parse(result.stdout), { findings: [], costUsd: 0 });
 	const argv = readFileSync(join(bin, 'argv'), 'utf8').split('\n');
 	assert.equal(argv[argv.indexOf('--sandbox') + 1], 'read-only');
+	// In the agent image only, the sandbox of Codex cannot start: the container is the boundary.
+	for (const [value, sandbox] of [['codex', 'danger-full-access'], ['claude', 'read-only'], ['', 'read-only']]) {
+		assert.equal(runGrader('review-codex.mjs', bin, { EVAL_GRADER_CONTAINER: value }).status, 0);
+		const again = readFileSync(join(bin, 'argv'), 'utf8').split('\n');
+		assert.equal(again[again.indexOf('--sandbox') + 1], sandbox, value);
+	}
 });
 
 test('review-codex.mjs gives Codex a home with only the login, and no web search or project doc', () => {

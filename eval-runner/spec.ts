@@ -91,7 +91,10 @@ export type Spec = {
 // as JSON. Blind, it never sees the config name or the run id. A pattern grader reads the added lines of diff.patch.
 // `samples`: how many times the command runs per diff, default 1. `merge`: how the samples give one verdict, default majority.
 // Both are absent when the spec does not set them, so an older eval.json has the same graders.
-export type CommandGrader = { name: string; description?: string; kind: 'command'; command: string; timeoutSec: number; blind: boolean; samples?: number; merge?: GraderMerge; passEnv?: string[]; container?: true };
+export type CommandGrader = { name: string; description?: string; kind: 'command'; command: string; timeoutSec: number; blind: boolean; samples?: number; merge?: GraderMerge; passEnv?: string[]; container?: true; agentContainer?: GraderAgent };
+// The agent image of a grader with `agentContainer`: a model review (graders/review.mjs, graders/review-codex.mjs) behind the
+// proxy of that agent, with the clone read-only.
+export type GraderAgent = 'claude' | 'codex';
 export type GraderMerge = 'majority' | 'union';
 export type PatternRule = { name: string; pattern: string; paths?: string; severity: string };
 export type RequiredPath = { name: string; paths: string; severity: string };
@@ -263,7 +266,7 @@ function gradersOf(value: unknown, hasContainer: boolean): Grader[] {
 		const kind = isObject(raw) ? raw.kind : undefined;
 		if (kind !== 'command' && kind !== 'pattern') return fail(`${at}.kind`, 'must be one of command, pattern');
 		if (kind === 'command') {
-			const grader = object(raw, at, ['name', 'description', 'kind', 'command', 'timeoutSec', 'blind', 'samples', 'merge', 'passEnv', 'container']);
+			const grader = object(raw, at, ['name', 'description', 'kind', 'command', 'timeoutSec', 'blind', 'samples', 'merge', 'passEnv', 'container', 'agentContainer']);
 			const name = slugOf(grader.name, `${at}.name`, names);
 			if (grader.blind !== undefined && grader.blind !== null && typeof grader.blind !== 'boolean') fail(`${at}.blind`, 'required boolean');
 			const timeoutSec = optional(grader.timeoutSec, `${at}.timeoutSec`, (entry, field) => number(entry, field, 1)) ?? 1800;
@@ -272,7 +275,10 @@ function gradersOf(value: unknown, hasContainer: boolean): Grader[] {
 			if (grader.container !== undefined && grader.container !== null && typeof grader.container !== 'boolean') fail(`${at}.container`, 'required boolean');
 			if (grader.container && !hasContainer) fail(`${at}.container`, 'needs spec.task.container');
 			if (grader.container && grader.passEnv) fail(`${at}.passEnv`, 'no host variable enters a container: use spec.task.container.env');
-			return { name, ...descriptionOf(grader.description, `${at}.description`), kind, command: string(grader.command, `${at}.command`), timeoutSec, blind: grader.blind !== false, ...(samples === undefined ? {} : { samples }), ...(merge === undefined ? {} : { merge }), ...passEnvOf(grader.passEnv, `${at}.passEnv`), ...(grader.container ? { container: true as const } : {}) };
+			const agentContainer = optional(grader.agentContainer, `${at}.agentContainer`, (entry, field) => (entry === 'claude' || entry === 'codex' ? entry : fail(field, 'must be one of claude, codex')));
+			if (agentContainer && grader.container) fail(`${at}.agentContainer`, 'a grader runs in one container: remove container or agentContainer');
+			if (agentContainer && grader.passEnv) fail(`${at}.passEnv`, 'no host variable enters a container: the runner gives the login of the agent');
+			return { name, ...descriptionOf(grader.description, `${at}.description`), kind, command: string(grader.command, `${at}.command`), timeoutSec, blind: grader.blind !== false, ...(samples === undefined ? {} : { samples }), ...(merge === undefined ? {} : { merge }), ...passEnvOf(grader.passEnv, `${at}.passEnv`), ...(grader.container ? { container: true as const } : {}), ...(agentContainer ? { agentContainer } : {}) };
 		}
 		const grader = object(raw, at, ['name', 'description', 'kind', 'rules', 'require']);
 		const name = slugOf(grader.name, `${at}.name`, names);

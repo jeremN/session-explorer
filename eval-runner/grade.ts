@@ -10,19 +10,23 @@
 //   --force runs every grader again, even when the grade cache holds its result.
 // Exit codes: 0 done, 1 a grade has the status error, 2 invalid arguments.
 import { createHash, randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { checkImage, runUntrusted, stopOnSignal } from './check-container.ts';
-import type { ContainerCall } from './check-container.ts';
+import { checkImage, runUntrusted, stopOnSignal, trackCleanup, trackContainer } from './check-container.ts';
+import type { ContainerCall, UntrustedResult } from './check-container.ts';
 import { refuseHardLinks } from './check.ts';
 import { setupFiles } from './command.ts';
+import { CLAUDE_CONTAINER_ENV, CLAUDE_TOKEN_ENV, allowedHosts, claudeToken, containerHome, containerize, imageProblem, imageTag, networkOf, removeContainer, startNetwork, stopNetwork } from './container.ts';
+import type { Network } from './container.ts';
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
+import { redactText } from './leak.ts';
 import { prepareMirror } from './mirror.ts';
 import { loadSpec } from './spec.ts';
-import type { CommandGrader, Config, Grader, GraderMerge, PatternGrader, Spec } from './spec.ts';
+import type { CommandGrader, Config, Grader, GraderAgent, GraderMerge, PatternGrader, Spec } from './spec.ts';
 import { gradeStats, median } from './stats.ts';
 import type { Finding, Grade, GradeSample, RunRecord } from './stats.ts';
 import { rebuildRun, removeWorkspace } from './workspace.ts';
@@ -138,20 +142,37 @@ export function graderOutput(stdout: string): { findings: Finding[]; costUsd?: n
 }
 
 // What a grade pass needs. `runs` are the records it changes: each gets `grades[<grader>]`.
-export type GradeTarget = { evalId: string; evalDir: string; baseSha: string; spec: { dir: string; task: Spec['task']; configs: Config[]; budget?: Partial<Spec['budget']>; graders?: Grader[] }; runs: RunRecord[]; mirror?: string; imageId?: string };
+// `agentImage`: the tag of the agent image, for the graders with `agentContainer`.
+export type GradeTarget = { evalId: string; evalDir: string; baseSha: string; spec: { dir: string; task: Spec['task']; configs: Config[]; budget?: Partial<Spec['budget']>; graders?: Grader[] }; runs: RunRecord[]; mirror?: string; imageId?: string; agentImage?: string };
 export type GradeOptions = { exec?: Exec; graders?: string[]; runs?: string[]; force?: boolean; docker?: string };
 
 const GRADERS_DIR = join(import.meta.dirname, 'graders');
 
-// The image of the graders that run in a container. There is no fallback to the host.
-async function imageOf(exec: Exec, target: GradeTarget, graders: Grader[], docker?: string): Promise<{ imageId?: string } | { problem: string }> {
+const USER = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`;
+
+// What the graders with `agentContainer` need before the first grade: the agent image, and the login token for Claude.
+// Returns the tag of the image, or the problem. There is no fallback to the host.
+// The dry run of run.ts checks the token only: it needs no Docker.
+export async function agentGraderProblem(exec: Exec, graders: Grader[], docker?: string, { image = true } = {}): Promise<{ agentImage?: string } | { problem: string }> {
+	const agents = new Set(graders.flatMap((grader) => (grader.kind === 'command' && grader.agentContainer ? [grader.agentContainer] : [])));
+	if (agents.size === 0) return {};
+	if (agents.has('claude') && !claudeToken()) return { problem: `A grader with agentContainer "claude" needs ${CLAUDE_TOKEN_ENV}: run claude setup-token, then set the variable.` };
+	const agentImage = imageTag();
+	const problem = image ? await imageProblem(exec, agentImage, docker) : undefined;
+	return problem ? { problem } : { agentImage };
+}
+
+// The images of the graders that run in a container. There is no fallback to the host.
+async function imageOf(exec: Exec, target: GradeTarget, graders: Grader[], docker?: string): Promise<{ imageId?: string; agentImage?: string } | { problem: string }> {
+	const agent = target.agentImage ? { agentImage: target.agentImage } : await agentGraderProblem(exec, graders, docker);
+	if ('problem' in agent) return agent;
 	const inside = graders.find((grader) => grader.kind === 'command' && grader.container);
-	if (!inside) return { imageId: target.imageId };
+	if (!inside) return { imageId: target.imageId, ...agent };
 	const container = target.spec.task.container;
 	if (!container) return { problem: `The grader ${inside.name} needs task.container, and the task has none. Pass --spec with a spec that has it.` };
-	if (target.imageId) return { imageId: target.imageId };
+	if (target.imageId) return { imageId: target.imageId, ...agent };
 	const found = await checkImage(exec, container.image, docker);
-	return 'problem' in found ? found : { imageId: found.id };
+	return 'problem' in found ? found : { imageId: found.id, ...agent };
 }
 
 // The diff of the run, or of the run it reuses from the run cache.
@@ -186,10 +207,11 @@ function shuffle<T>(items: T[], seedText: string): T[] {
 // A description is a label: it stays out of the key, for the grader and for the config.
 export function gradeKey(target: GradeTarget, grader: CommandGrader, diff: string, config: Config | undefined) {
 	if (grader.container && (!target.spec.task.container || !target.imageId)) throw new Error(`the grader ${grader.name} needs task.container and the id of its image`);
+	if (grader.agentContainer && !target.agentImage) throw new Error(`the grader ${grader.name} needs the agent image`);
 	const { samples = 1, merge = 'majority', description: _description, ...rest } = grader;
 	const { description: _label, ...configRest } = config ?? { name: '' };
 	const definition = samples > 1 ? { ...rest, samples, merge } : rest;
-	return sha(JSON.stringify({ schema: SCHEMA, baseSha: target.baseSha, diff: sha(diff), grader: definition, specDir: target.spec.dir, ...(grader.blind ? {} : { config: config ? configRest : null }), ...(grader.container ? { container: { ...target.spec.task.container, imageId: target.imageId } } : {}) }));
+	return sha(JSON.stringify({ schema: SCHEMA, baseSha: target.baseSha, diff: sha(diff), grader: definition, specDir: target.spec.dir, ...(grader.blind ? {} : { config: config ? configRest : null }), ...(grader.container ? { container: { ...target.spec.task.container, imageId: target.imageId } } : {}), ...(grader.agentContainer ? { agentImage: target.agentImage } : {}) }));
 }
 
 // The cost of the command grades in one pass of grade.ts, and its cap. The samples of a grade add to it one by one.
@@ -204,12 +226,64 @@ function fits({ spent, cap, costs }: Budget): boolean {
 // What one sample of the command gave. `log` is its stdout and its stderr.
 type SampleResult = { status: 'ok' | 'error' | 'timeout'; findings: Finding[]; costUsd?: number; durationMs: number; note?: string; log: string };
 
-async function runSample(exec: Exec, grader: CommandGrader, cwd: string, env: Record<string, string>, container?: ContainerCall): Promise<SampleResult> {
+// A grader in the agent image: the network and the home of its grade, and the container of this sample.
+type AgentCall = { agent: GraderAgent; image: string; name: string; home: string; network: Network; mounts: string[]; docker: string };
+
+// The model review of a grader with `agentContainer`. The clone is read-only, the proxy lets the API of the agent through
+// only, and the home holds the login of the agent only. The token of Claude goes as a variable, never in the argv.
+async function runInAgent(exec: Exec, grader: CommandGrader, clone: string, env: Record<string, string>, call: AgentCall): Promise<UntrustedResult> {
+	const token = call.agent === 'claude' ? claudeToken() : undefined;
+	const login = call.agent === 'claude' ? { ...CLAUDE_CONTAINER_ENV, ...(token ? { [CLAUDE_TOKEN_ENV]: token } : {}) } : {};
+	const inner = { args: ['-c', grader.command], files: [], input: '', env: { ...env, ...login, EVAL_GRADER_CONTAINER: call.agent } };
+	const docker = containerize(inner, 'sh', { image: call.image, name: call.name, clone, home: call.home, user: USER, network: call.network, readOnlyClone: true, mounts: call.mounts }, call.docker);
+	const untrack = trackContainer(call.name, call.docker);
+	try {
+		const result = await exec(docker.command, docker.args, { env: docker.env, timeoutMs: grader.timeoutSec * 1000 });
+		if (result.timedOut || result.aborted) return result;
+		// Docker ends with 125 when the container never started.
+		return result.code === 125 || result.code === null ? { ...result, infra: `docker run failed: ${result.stderr.trim().slice(-200)}` } : result;
+	} finally {
+		// The container holds the login. The exec of an aborted campaign starts nothing more, so the removal does not use it.
+		await removeContainer(realExec, call.name, call.docker);
+		untrack();
+	}
+}
+
+// The values of the Codex login (auth.json of the private home) that a grader must not print: every string of 20
+// characters or more. Codex can refresh the login during the grade, so the runner reads the file before and after.
+function codexSecrets(home: string): string[] {
+	try {
+		const found: string[] = [];
+		const walk = (value: unknown) => {
+			if (typeof value === 'string' && value.length >= 20) found.push(value);
+			else if (value && typeof value === 'object') for (const entry of Object.values(value)) walk(entry);
+		};
+		walk(JSON.parse(readFileSync(join(home, '.codex', 'auth.json'), 'utf8')));
+		return found;
+	} catch {
+		return [];
+	}
+}
+
+async function runSample(exec: Exec, grader: CommandGrader, cwd: string, env: Record<string, string>, container?: ContainerCall, agent?: AgentCall): Promise<SampleResult> {
 	const started = Date.now();
 	if (grader.container && !container) throw new Error(`the grader ${grader.name} does not run on the host`);
-	const done = await runUntrusted(exec, { command: grader.command, clone: cwd, env, timeoutMs: grader.timeoutSec * 1000, passEnv: grader.passEnv, container });
+	if (grader.agentContainer && !agent) throw new Error(`the grader ${grader.name} does not run on the host`);
+	const before = agent?.agent === 'codex' ? codexSecrets(agent.home) : [];
+	let done = agent ? await runInAgent(exec, grader, cwd, env, agent) : await runUntrusted(exec, { command: grader.command, clone: cwd, env, timeoutMs: grader.timeoutSec * 1000, passEnv: grader.passEnv, container });
+	// The review reads files in the container, and the login is in its environment (Claude) or its home (Codex). Where the
+	// grader printed it, the login is replaced before anything is saved, and the sample is an error.
+	const token = agent?.agent === 'claude' ? claudeToken() : undefined;
+	const secrets = [...new Set([...(token ? [token] : []), ...before, ...(agent?.agent === 'codex' ? codexSecrets(agent.home) : [])])];
+	let leaked = false;
+	for (const secret of secrets) {
+		if (!done.stdout.includes(secret) && !done.stderr.includes(secret)) continue;
+		leaked = true;
+		done = { ...done, stdout: redactText(done.stdout, secret), stderr: redactText(done.stderr, secret) };
+	}
 	const durationMs = Date.now() - started;
 	const log = done.stdout + (done.stderr ? `\n[stderr]\n${done.stderr}` : '');
+	if (leaked) return { status: 'error', findings: [], durationMs, note: agent?.agent === 'codex' ? 'the grader printed the Codex login: it is redacted. Renew it: codex login' : 'the grader printed the login token: the token is redacted. Renew it: claude setup-token', log };
 	if (done.infra) return { status: 'error', findings: [], durationMs, note: done.infra, log };
 	if (done.timedOut) return { status: 'timeout', findings: [], durationMs, note: `no result after ${grader.timeoutSec} s`, log };
 	if (done.code !== 0) return { status: 'error', findings: [], durationMs, note: `exit code ${done.code}: ${done.note ?? errorLine(done.stderr)}`, log };
@@ -267,6 +341,12 @@ async function runCommand(exec: Exec, target: GradeTarget, grader: CommandGrader
 	const clone = mkdtempSync(join(tmpdir(), 'eval-grade-'));
 	const gitDir = mkdtempSync(join(tmpdir(), 'eval-grade-git-'));
 	const copies = mkdtempSync(join(tmpdir(), 'eval-grade-diff-'));
+	// A grader in the agent image: one network, one proxy and one home per grade, named by the grade id.
+	let network: Network | undefined;
+	let home: string | undefined;
+	let untrackProxy: (() => void) | undefined;
+	let untrackCleanup: (() => void) | undefined;
+	const dockerBin = docker ?? 'docker';
 	try {
 		const diff = join(copies, `${id}.patch`);
 		copyFileSync(patch, diff);
@@ -275,10 +355,24 @@ async function runCommand(exec: Exec, target: GradeTarget, grader: CommandGrader
 		await rebuildRun(exec, { task: target.spec.task, baseSha: target.baseSha, specDir: target.spec.dir, setup: setupFiles(grader.blind ? { name: 'base' } : config), patch: diff, dir: clone, gitDir, mirror: target.mirror, setupCommand: grader.container ? target.spec.task.container!.setup : undefined });
 		if (grader.container) await refuseHardLinks(exec, clone);
 		const env = { EVAL_GRADE_ID: id, EVAL_BASE: target.baseSha, EVAL_DIFF: diff, EVAL_SPEC_DIR: target.spec.dir, ...(grader.blind ? {} : { EVAL_CONFIG: run.config, EVAL_RUN_ID: run.id }) };
+		let agent: Omit<AgentCall, 'name'> | undefined;
+		if (grader.agentContainer) {
+			if (!target.agentImage) throw new Error(`the grader ${grader.name} needs the agent image`);
+			const own = { home: containerHome(grader.agentContainer), network: networkOf(`eval-grade-${id}`, allowedHosts(grader.agentContainer)) };
+			({ home, network } = own);
+			untrackProxy = trackContainer(network.proxy, dockerBin);
+			// A signal ends grade.ts before this finally: the home holds a login, and the network stays without its removal.
+			untrackCleanup = trackCleanup(() => {
+				rmSync(own.home, { recursive: true, force: true });
+				spawnSync(dockerBin, ['network', 'rm', own.network.network], { stdio: 'ignore', timeout: 10_000 });
+			});
+			await startNetwork(exec, network, target.agentImage, USER, dockerBin);
+			agent = { agent: grader.agentContainer, image: target.agentImage, home, network, mounts: [target.spec.dir, GRADERS_DIR, diff], docker: dockerBin };
+		}
 		const results: SampleResult[] = [];
 		for (let sample = 0; sample < samples; sample++) {
 			if (sample > 0 && !fits(budget)) break;
-			const result = await runSample(exec, grader, clone, { ...env, EVAL_SAMPLE: String(sample) }, grader.container ? { spec: target.spec.task.container!, imageId: target.imageId!, name: `eval-grade-${id}-${sample}`, mounts: [target.spec.dir, GRADERS_DIR, diff], docker } : undefined);
+			const result = await runSample(exec, grader, clone, { ...env, EVAL_SAMPLE: String(sample) }, grader.container ? { spec: target.spec.task.container!, imageId: target.imageId!, name: `eval-grade-${id}-${sample}`, mounts: [target.spec.dir, GRADERS_DIR, diff], docker } : undefined, agent ? { ...agent, name: `eval-grade-${id}-${sample}` } : undefined);
 			// A grader that prints no cost costs nothing toward the budget.
 			budget.spent += result.costUsd ?? 0;
 			budget.costs.push(result.costUsd ?? 0);
@@ -291,6 +385,11 @@ async function runCommand(exec: Exec, target: GradeTarget, grader: CommandGrader
 	} catch (error) {
 		return { status: 'error', id, findings: [], note: (error as Error).message.slice(0, 300) };
 	} finally {
+		// The exec of an aborted campaign starts nothing more: the cleanup does not use it.
+		if (network) await stopNetwork(realExec, network, dockerBin);
+		untrackProxy?.();
+		untrackCleanup?.();
+		if (home) await removeWorkspace(home);
 		await removeWorkspace(clone);
 		await removeWorkspace(gitDir);
 		await removeWorkspace(copies);
@@ -312,7 +411,7 @@ export async function gradeRuns(given: GradeTarget, { exec = realExec, graders: 
 	const graders = (given.spec.graders ?? []).filter((grader) => !only || only.includes(grader.name));
 	const image = await imageOf(exec, given, graders, docker);
 	if ('problem' in image) throw new Error(image.problem);
-	const target: GradeTarget = { ...given, imageId: image.imageId };
+	const target: GradeTarget = { ...given, imageId: image.imageId, agentImage: image.agentImage };
 	const cacheDir = join(dirname(target.evalDir), 'cache', 'grades');
 	const budget: Budget = { spent: 0, cap: target.spec.budget?.gradersUsd, costs: [] };
 	// The clone of a command grader comes from the mirror of the repo. A grade without a mirror (grade.ts alone) makes it at the first clone.
@@ -447,7 +546,7 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 		console.error(image.problem);
 		return 2;
 	}
-	const { errors } = await gradeRuns({ ...target, imageId: image.imageId }, { exec, graders: only, runs: onlyRuns, force, docker });
+	const { errors } = await gradeRuns({ ...target, imageId: image.imageId, agentImage: image.agentImage }, { exec, graders: only, runs: onlyRuns, force, docker });
 	// Another grade process may have saved its grades while this one ran: read eval.json again, and change only the
 	// grades this process gave and the graders of its spec.
 	const latest = JSON.parse(readFileSync(join(evalDir, 'eval.json'), 'utf8')) as SavedEval;
@@ -479,5 +578,7 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 
 if (import.meta.main) {
 	stopOnSignal();
+	// The token of a Claude grader leaves the environment before any child process starts.
+	claudeToken();
 	process.exitCode = await main(process.argv.slice(2));
 }
