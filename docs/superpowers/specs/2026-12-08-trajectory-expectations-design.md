@@ -18,7 +18,7 @@ What is missing is a rule with a verdict. Today a person reads `testRuns: 0` in 
 
 - An expectation is a rule on the trajectory of one session: its steps, its behavior counts, its waste, its tracer verdicts and the files it edited.
 - One pure function checks a list of expectations and gives one verdict per expectation: `pass`, `fail` or `unknown`, with a reason of one line.
-- eval-runner: a spec sets `expect`. Each run gets its verdicts. The comparison counts the runs that pass each expectation, per config, and the campaign report tests the difference with Fisher, as it does for a grader.
+- eval-runner: a spec sets `expectations`, and the rules of the config file apply too. Each run gets its verdicts. The comparison counts the runs that pass each expectation, per config, and the campaign report tests the difference with Fisher, as it does for a grader.
 - session-explorer: the config file sets `expectations`. Each session of the index gets its verdicts. A `--expect` table gives the share of sessions that pass each expectation, per agent.
 - A verdict on an old eval comes from its saved transcripts, with no new run: `pnpm eval:metrics` adds it.
 
@@ -92,7 +92,10 @@ export function parseExpectations(raw: unknown, at: string): Expectation[]; // t
 
 ## eval-runner
 
-- Spec: a top-level `expect` array. A config can set `expect` too: it adds rules, and a name that is already in the spec list replaces that rule.
+- One field name everywhere: `expectations`, as `commands` today. It is in the spec (top level), in a config of the spec, and in the config file.
+- The rules of a run: the rules of the config file, then the rules of the spec, then the rules of the config of the spec. A later rule replaces an earlier rule with the same name. A rule with `"off": true` removes the rule of that name. Example: a spec turns off a config file rule about pnpm on a task in Python.
+- The runner writes the resolved rules into `eval.json`, with the origin of each rule (`file`, `spec`, `config`). `pnpm eval:metrics` reads these saved rules, never the config file of the day. An edit of the config file therefore never changes the verdicts of an old eval. A verdict keeps the origin of its rule.
+- `commands` already merges the config file and the spec in this way (`score.ts`). Unlike the `commands`, the expectations are saved, so a recompute gives the same verdicts.
 - Run record: `expectations: Record<name, Verdict>`, next to `metrics`. `steps` stays as it is.
 - The expectations are not part of the cache key. A cached run gets its verdicts from its saved transcript with the rules of the new spec, as the behavior counts do today.
 - `stats.ts`: `ConfigStats.expectations: Record<name, { passed, n, unknown }>`. An `unknown` verdict is no sample.
@@ -102,7 +105,7 @@ export function parseExpectations(raw: unknown, at: string): Expectation[]; // t
 
 ## session-explorer
 
-- Config file: `expectations`, the same array. Optional `projects` per rule (a regular expression, as `--projects`): a rule about pnpm has no meaning in a Python repository.
+- Config file: `expectations`, the same array. It applies to the real sessions and to the eval runs (see eval-runner). Optional `projects` per rule (a regular expression, as `--projects`): a rule about pnpm has no meaning in a Python repository.
 - Index row: `expectations` per session, as `behavior` today.
 - `node session-explorer/build.ts --days 30 --expect`: one line per expectation, per agent: sessions that pass, fail, unknown. The same shape as `--waste`.
 - Viewer: one column per expectation in the session list, and a filter "fails <name>".
@@ -129,7 +132,7 @@ The input comes from the rows of `readers/`, so each agent gets verdicts. Two li
 - The classes come from command patterns. A test command that the patterns do not know is not a `test` step, and `ran tests` fails. The spec `commands` field fixes it, as today for the behavior counts.
 - More numbers make more chance results. The campaign report already prints the power of each test. With ten independent rules at a 5 % level, the chance of at least one false difference is 1 − 0.95^10, about 40 %. Fisher at 5 runs against 5 is more conservative than that level, so the true rate is lower. The report prints no correction today: a person reads one rule at a time.
 
-## Open questions for the owner
+## Decisions of the owner (2026-12-08)
 
-- The field name: `expect` in a spec and `expectations` in the config file, or one name in both places.
-- Whether the config file rules also run on eval runs, or only on real sessions. Proposed: only on real sessions, so that a spec stays self-contained.
+- One field name, `expectations`, in the spec, in a config of the spec and in the config file.
+- The rules of the config file also apply to the eval runs, with a copy of the resolved rules in `eval.json`. The other choice was to keep a spec self-contained. It gives verdicts that never depend on the local config, but each general rule must then be copied into each spec.
