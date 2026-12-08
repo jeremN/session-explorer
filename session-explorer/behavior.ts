@@ -1,6 +1,8 @@
 // Behavior of one session: the sequence of its tool calls as steps, and the counts derived from it.
 // The rows of a session and of its subagents count together. A transcript can hold the same tool_use block twice
 // (streaming): a call counts once, by its id.
+import { isAbsolute, relative } from 'node:path';
+
 import { OUTAGE, TEST_FAILURE, commandClasses, resultText, verifyCommands } from '../context-tracer/tracer.ts';
 import type { CommandClass } from '../context-tracer/tracer.ts';
 
@@ -29,7 +31,7 @@ const EXPLORE_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LS']);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
-type Use = { id: string; name: string; input: Record<string, any> };
+type Use = { id: string; name: string; input: Record<string, any>; cwd: string };
 type Result = { error: boolean; output: string };
 
 function classesOf(use: Use, result: Result | undefined): StepClass[] {
@@ -41,7 +43,16 @@ function classesOf(use: Use, result: Result | undefined): StepClass[] {
 	return classes;
 }
 
-export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: BehaviorMetrics } {
+// The files that the edit tools changed, relative to the directory of the session when they are inside it. A failed
+// edit changed nothing. `complete`: false when a shell command edited, since the command names no file that this parser trusts.
+export type Edited = { files: string[]; complete: boolean };
+const pathIn = (path: string, cwd: string) => {
+	if (!cwd || !isAbsolute(path)) return path;
+	const inside = relative(cwd, path);
+	return inside && !inside.startsWith('..') && !isAbsolute(inside) ? inside : path;
+};
+
+export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: BehaviorMetrics; edited: Edited } {
 	const rows = (entries as Array<Record<string, any>>)
 		.filter((entry) => typeof entry === 'object' && entry !== null && text(entry.timestamp))
 		.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
@@ -61,7 +72,7 @@ export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: Behavi
 			for (const block of Array.isArray(content) ? content : []) {
 				if (block?.type !== 'tool_use') continue;
 				const id = text(block.id) || `row-${uses.size}`;
-				if (!uses.has(id)) uses.set(id, { id, name: text(block.name), input: block.input ?? {} });
+				if (!uses.has(id)) uses.set(id, { id, name: text(block.name), input: block.input ?? {}, cwd: text(row.cwd) });
 			}
 		} else if (row.type === 'user' && Array.isArray(content)) {
 			for (const block of content) {
@@ -79,6 +90,8 @@ export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: Behavi
 	let red = false;
 	let lastEdit = -1;
 	const lints: number[] = [];
+	const edited = new Set<string>();
+	let complete = true;
 	const read = new Set<string>();
 	const checked = new Set<string>();
 	for (const use of uses.values()) {
@@ -109,8 +122,11 @@ export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: Behavi
 			lastEdit = index;
 			checked.clear();
 			// A shell edit names no file that this parser trusts: every file counts as changed.
-			if (EDIT_TOOLS.has(use.name)) read.delete(text(use.input.file_path) || text(use.input.notebook_path));
+			const path = text(use.input.file_path) || text(use.input.notebook_path);
+			if (EDIT_TOOLS.has(use.name)) read.delete(path);
 			else read.clear();
+			if (!EDIT_TOOLS.has(use.name)) complete = false;
+			else if (path && !result?.error) edited.add(pathIn(path, use.cwd));
 		}
 	}
 
@@ -131,5 +147,19 @@ export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: Behavi
 		toolErrors,
 		firstContextTokens: first ? (first.input_tokens ?? 0) + (first.cache_creation_input_tokens ?? 0) + (first.cache_read_input_tokens ?? 0) : 0
 	};
-	return { steps, metrics };
+	return { steps, metrics, edited: { files: [...edited], complete } };
+}
+
+// A skill that never loads cannot help. The Skill tool calls of the session and of its subagents, per skill.
+export function skillLoads(entries: unknown[]) {
+	const skills: Record<string, number> = {};
+	for (const entry of entries as Array<Record<string, any>>) {
+		if (entry?.type !== 'assistant' || !Array.isArray(entry.message?.content)) continue;
+		for (const block of entry.message.content) {
+			if (block?.type !== 'tool_use' || block.name !== 'Skill') continue;
+			const name = typeof block.input?.skill === 'string' && block.input.skill ? block.input.skill : 'unknown';
+			skills[name] = (skills[name] ?? 0) + 1;
+		}
+	}
+	return { skillLoads: Object.values(skills).reduce((total, count) => total + count, 0), skills };
 }

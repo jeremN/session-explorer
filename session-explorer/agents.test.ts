@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 import type { Reader } from '../readers/reader.ts';
-import { agentsOf, buildSessions, ratesOf } from './build.ts';
-import { AGENT_NAMES, adapt, costText, known, wasteText } from './viewer/adapt.mjs';
+import { agentsOf, buildSessions, configExpectations, expectationCounts, ratesOf } from './build.ts';
+import { AGENT_NAMES, adapt, costText, failedRules, known, ruleNames, rulesText, wasteText } from './viewer/adapt.mjs';
 
 const temp = mkdtempSync(join(tmpdir(), 'agents-'));
 after(() => rmSync(temp, { recursive: true, force: true }));
@@ -23,9 +23,9 @@ const reader = (agent: Reader['agent'], sessions: Record<string, () => ReturnTyp
 	list: () => Object.keys(sessions).map((id) => ({ id, project: '-work', path: id, ...(agent === 'codex' ? { origin: 'Claude Code' } : {}) })),
 	read: ({ id }) => sessions[id]()
 });
-const build = (readers: Reader[], name: string, rates?: Parameters<typeof buildSessions>[0]['rates']) => {
+const build = (readers: Reader[], name: string, rates?: Parameters<typeof buildSessions>[0]['rates'], expectations?: Parameters<typeof buildSessions>[0]['expectations']) => {
 	const outDir = join(temp, name);
-	const result = buildSessions({ readers, outDir, days: 30, projects: /./, now: Date.parse('2026-03-01T00:00:00Z'), ...(rates ? { rates } : {}) });
+	const result = buildSessions({ readers, outDir, days: 30, projects: /./, now: Date.parse('2026-03-01T00:00:00Z'), ...(rates ? { rates } : {}), ...(expectations ? { expectations } : {}) });
 	return { ...result, index: JSON.parse(readFileSync(join(outDir, 'index.json'), 'utf8')), outDir };
 };
 
@@ -131,4 +131,48 @@ test('the viewer: a minimum, an unknown, and the cost of another agent', () => {
 	assert.deepEqual([known({}, 'commands', 0), known({ unknown: ['commands'] }, 'commands', 0), known({ unknown: ['commands'] }, 'commands', 2)], ['0', 'inconnu', '≥ 2']);
 	const S = adapt({ ...base, agent: 'codex', origin: 'Claude Code', project: '-work', start: t(0), branch: 'main' }, { title: 'x', agents: [], events: [{ t: t(0), ta: 0, kind: 'prompt', agent: 0, msg: 'x' }], tasks: [] });
 	assert.deepEqual(S.cfg.tags, [AGENT_NAMES.codex, 'lancée par Claude Code', 'main']);
+});
+
+const step = (second: number, id: string, name: string, input: Record<string, unknown>) => [
+	{ type: 'assistant', cwd: '/work', timestamp: t(second), message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } },
+	{ type: 'user', cwd: '/work', timestamp: t(second + 1), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } }
+];
+
+test('expectations: each session gets the verdict of the rules of its project, per agent', () => {
+	const rules = configExpectations([
+		{ name: 'tested after last edit', after: 'test', last: 'edit' },
+		{ name: 'no lock', edits: { never: ['**/pnpm-lock.yaml'] } },
+		{ name: 'elsewhere', count: 'testRuns', min: 1, projects: '^-other' }
+	]);
+	const good = [prompt, ...step(2, 'e1', 'Edit', { file_path: '/work/src/a.ts' }), ...step(4, 'b1', 'Bash', { command: 'pnpm test' })];
+	const bad = [prompt, ...step(2, 'e2', 'Edit', { file_path: '/work/pnpm-lock.yaml' })];
+	const claude = reader('claude', { good: () => ({ rows: good, subagents: {} }), bad: () => ({ rows: bad, subagents: {} }) });
+	const codex = reader('codex', { 'codex:c': () => ({ rows: good, subagents: {}, unknown: ['commands'] }) });
+	const { index, rows } = build([claude, codex], 'expect', undefined, rules);
+	const byId = (id: string) => index.sessions.find((row: { id: string }) => row.id === id).expectations;
+	assert.deepEqual(Object.keys(byId('good')), ['tested after last edit', 'no lock']);
+	assert.deepEqual([byId('good')['tested after last edit'].pass, byId('good')['no lock'].pass], [true, true]);
+	assert.deepEqual([byId('bad')['tested after last edit'].pass, byId('bad')['no lock']], [false, { pass: false, reason: 'fail, edited pnpm-lock.yaml' }]);
+	assert.deepEqual([byId('codex:c')['tested after last edit'].pass, byId('codex:c')['no lock'].pass], [null, null]);
+	assert.deepEqual(expectationCounts(rows), {
+		claude: { 'tested after last edit': { pass: 1, fail: 1, unknown: 0 }, 'no lock': { pass: 1, fail: 1, unknown: 0 } },
+		codex: { 'tested after last edit': { pass: 0, fail: 0, unknown: 1 }, 'no lock': { pass: 0, fail: 0, unknown: 1 } }
+	});
+	assert.equal(build([claude], 'no-rules').index.sessions[0].expectations, undefined);
+});
+
+test('expectations of the config file: a bad rule is refused with its field', () => {
+	assert.throws(() => configExpectations([{ name: 'x', count: 'nothing' }]), /^Error: expectations\[0\]/);
+	assert.deepEqual(configExpectations(undefined), []);
+});
+
+test('the viewer: the rules of the index, the rules a session does not hold, and its count', () => {
+	const rows = [
+		{ expectations: { b: { pass: false, reason: 'r' }, a: { pass: true, reason: 'r' }, c: { pass: null, reason: 'r' } } },
+		{ expectations: { d: { pass: true, reason: 'r' } } },
+		{}
+	];
+	assert.deepEqual(ruleNames(rows), ['a', 'b', 'c', 'd']);
+	assert.deepEqual([failedRules(rows[0]), failedRules(rows[2])], [['b'], []]);
+	assert.deepEqual(rows.map(rulesText), ['1 / 3 (1 inconnue)', '1 / 1', undefined]);
 });

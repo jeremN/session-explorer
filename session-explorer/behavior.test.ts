@@ -138,6 +138,22 @@ test('a call that a classifier outage blocked never ran: no step', () => {
 test('a session without a tool call gives zero counts', () => {
 	assert.deepEqual(behaviorOf([]), {
 		steps: [],
-		metrics: { toolCalls: 0, explore: 0, edits: 0, testRuns: 0, testFailures: 0, redGreenCycles: 0, typeChecks: 0, lintRuns: 0, rereads: 0, reruns: 0, toolErrors: 0, firstContextTokens: 0 }
+		metrics: { toolCalls: 0, explore: 0, edits: 0, testRuns: 0, testFailures: 0, redGreenCycles: 0, typeChecks: 0, lintRuns: 0, rereads: 0, reruns: 0, toolErrors: 0, firstContextTokens: 0 },
+		edited: { files: [], complete: true }
 	});
+});
+
+test('edited: the files of the edit tools, relative to the session directory, without a failed edit', () => {
+	const session = rows([
+		call('a', 'Edit', { file_path: '/r/src/a.ts' }),
+		call('b', 'Write', { file_path: '/r/src/a.ts' }),
+		call('c', 'Edit', { file_path: '/elsewhere/b.ts' }),
+		call('d', 'Edit', { file_path: '/r/c.ts' }, 'no match', true),
+		call('e', 'NotebookEdit', { notebook_path: '/r/n.ipynb' })
+	]).map((row) => ({ ...row, cwd: '/r' }));
+	assert.deepEqual(behaviorOf(session).edited, { files: ['src/a.ts', '/elsewhere/b.ts', 'n.ipynb'], complete: true });
+});
+
+test('edited: a shell edit makes the list a minimum', () => {
+	assert.deepEqual(behaviorOf(rows([call('a', 'Edit', { file_path: 'a.ts' }), bash('b', "sed -i 's/a/b/' src/x.ts")])).edited, { files: ['a.ts'], complete: false });
 });

@@ -235,6 +235,7 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
       <div class="find">
         <input id="q" type="search" placeholder="Choisir une session : titre, id, branche, date" aria-label="Chercher une session par titre, identifiant, branche ou date" aria-controls="sessions" aria-expanded="false" autocomplete="off">
         <select id="agent" aria-label="Filtrer par agent" hidden><option value="">Tous les agents</option></select>
+        <select id="rule" aria-label="Filtrer par règle non tenue" hidden><option value="">Toutes les règles</option></select>
         <select id="sort" aria-label="Trier les sessions">
           <option value="start">Date</option>
           <option value="cost">Coût</option>
@@ -349,7 +350,7 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 </div>
 <script src="d3.min.js"></script>
 <script type="module">
-import { AGENT_NAMES, adapt, agentOf, costText, esc, known, wasteText } from './adapt.mjs';
+import { AGENT_NAMES, adapt, agentOf, costText, esc, failedRules, known, ruleNames, rulesText, wasteText } from './adapt.mjs';
 import { pill, stat, wireSeg } from './ui.mjs';
 import { mountLaunch } from './launch.mjs';
 import { renderGlossary } from './glossary.mjs';
@@ -403,8 +404,8 @@ function openPicker(open){
 function applyFilter(){
   const q=$('#q').value.trim().toLowerCase(),key=$('#sort').value,current=ROWS[sessIdx]&&ROWS[sessIdx].id;
   const rank=r=>key==='never'?r.tasks.never:r[key];
-  const agent=$('#agent').value;
-  ROWS=INDEX.sessions.filter(r=>(!agent||agentOf(r)===agent)&&haystack(r).includes(q))
+  const agent=$('#agent').value,rule=$('#rule').value;
+  ROWS=INDEX.sessions.filter(r=>(!agent||agentOf(r)===agent)&&(!rule||failedRules(r).includes(rule))&&haystack(r).includes(q))
     .sort((a,b)=>key==='start'?b.start.localeCompare(a.start):rank(b)-rank(a)||b.start.localeCompare(a.start));
   sessIdx=ROWS.findIndex(r=>r.id===current);
   renderList();
@@ -419,7 +420,7 @@ function renderList(){
     b.innerHTML='<div class="t"></div><div class="m"></div><div class="tags"></div>';
     b.querySelector('.t').textContent=r.title;
     b.querySelector('.m').textContent=d+' · '+dur(r.activeSec/60)+' · '+r.events+' évts · '+costText(r,money);
-    b.querySelector('.tags').innerHTML=[r.agent?AGENT_NAMES[r.agent]:'',r.branch,r.subagents?r.subagents+' sous-agents':'',r.errors||(r.unknown||[]).includes('commands')?(r.errors?known(r,'commands',r.errors)+' erreurs':'erreurs inconnues'):'',r.tasks.before?r.tasks.before+' avant':'',r.tasks.after?r.tasks.after+' après':'',r.tasks.never?r.tasks.never+' jamais':'',r.interrupts?r.interrupts+' interruption'+(r.interrupts>1?'s':''):''].filter(Boolean).map(t=>'<span class="tag">'+esc(t)+'</span>').join('');
+    b.querySelector('.tags').innerHTML=[r.agent?AGENT_NAMES[r.agent]:'',r.branch,r.subagents?r.subagents+' sous-agents':'',r.errors||(r.unknown||[]).includes('commands')?(r.errors?known(r,'commands',r.errors)+' erreurs':'erreurs inconnues'):'',r.tasks.before?r.tasks.before+' avant':'',r.tasks.after?r.tasks.after+' après':'',r.tasks.never?r.tasks.never+' jamais':'',r.interrupts?r.interrupts+' interruption'+(r.interrupts>1?'s':''):'',...failedRules(r).map(name=>'non tenue : '+name)].filter(Boolean).map(t=>'<span class="tag">'+esc(t)+'</span>').join('');
     b.addEventListener('click',()=>{
       openPicker(false);
       // From the waste view, a new history entry keeps "back" on the waste view.
@@ -443,7 +444,8 @@ function renderHead(){
 ,['Tâches av. / ap. / jamais',known(row,'commands',S.tasks.length,['before','after','never'].map(v=>S.tasks.filter(task=>task.brain===v).length).join(' / '))]
 ,['Vérif. réussies / échouées',known(row,'commands',S.tasks.length,['passed','failed'].map(c=>S.tasks.filter(task=>task.verified&&task.check===c).length).join(' / ')+' sur '+S.tasks.length)]
 ,['Interruptions',S.ev.filter(e=>e.kind==='interrupt').length]
-,['Refus vous / auto',['user','system'].map(r=>S.ev.filter(e=>e.refusal===r).length).join(' / ')]];
+,['Refus vous / auto',['user','system'].map(r=>S.ev.filter(e=>e.refusal===r).length).join(' / ')]
+,...(rulesText(row)?[['Règles tenues',rulesText(row)]]:[])];
   $('#stats').innerHTML=items.map(([a,b])=>stat(a,b)).join('');
 }
 function renderErrors(){
@@ -1117,12 +1119,13 @@ $('#q').addEventListener('focus',()=>openPicker(true));
 $('#q').addEventListener('click',()=>openPicker(true));
 $('#sort').addEventListener('change',()=>{applyFilter();openPicker(true)});
 $('#agent').addEventListener('change',()=>{applyFilter();openPicker(true)});
+$('#rule').addEventListener('change',()=>{applyFilter();openPicker(true)});
 document.addEventListener('pointerdown',ev=>{if(!$('#picker').contains(ev.target))openPicker(false)});
 $('#picker').addEventListener('keydown',ev=>{
   if(ev.key==='Escape'){openPicker(false);$('#q').blur();return}
   if(ev.key!=='ArrowDown'&&ev.key!=='ArrowUp')return;
   const rows=[...document.querySelectorAll('#sessions .sess')];
-  if(!rows.length||ev.target===$('#sort')||ev.target===$('#agent'))return;
+  if(!rows.length||ev.target===$('#sort')||ev.target===$('#agent')||ev.target===$('#rule'))return;
   openPicker(true);
   const at=rows.indexOf(document.activeElement),next=ev.key==='ArrowDown'?at+1:at-1;
   if(next<0)$('#q').focus();else rows[Math.min(next,rows.length-1)].focus();
@@ -1144,6 +1147,9 @@ const EVAL_HASH=/^#(evals|launch$|running$)/;
   const agents=[...new Set(INDEX.sessions.map(agentOf))].sort();
   $('#agent').hidden=agents.length<2;
   agents.forEach(name=>{$('#agent').add(new Option(AGENT_NAMES[name]||name,name))});
+  const rules=ruleNames(INDEX.sessions);
+  $('#rule').hidden=!rules.length;
+  rules.forEach(name=>{$('#rule').add(new Option('Ne tient pas : '+name,name))});
   $('#badge').title=(INDEX.problems||[]).join('\n');
   $('#badge').textContent=(INDEX.problems?'Lecture incomplète · ':'')+INDEX.days+' j · généré le '+new Date(INDEX.generatedAt).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
   applyFilter();
@@ -1163,7 +1169,7 @@ function openFromHash(first){
   showView('session');
   const index=Math.trunc(+at)||0;
   let k=ROWS.findIndex(row=>row.id===id);
-  if(k<0&&INDEX.sessions.some(row=>row.id===id)){$('#q').value='';$('#agent').value='';applyFilter();k=ROWS.findIndex(row=>row.id===id)}
+  if(k<0&&INDEX.sessions.some(row=>row.id===id)){$('#q').value='';$('#agent').value='';$('#rule').value='';applyFilter();k=ROWS.findIndex(row=>row.id===id)}
   if(k>=0){
     if(S&&ROWS[sessIdx]&&ROWS[sessIdx].id===id)setI(index,true);
     else selectSession(k,index);

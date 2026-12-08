@@ -5,7 +5,7 @@ import { configureKnowledge, loadConfig, mergeCommands, traceTasks } from '../co
 import { listJsonl, readAgentMeta, readLines } from '../readers/claude.ts';
 import type { AgentMeta } from '../readers/reader.ts';
 import type { CommandPatterns, TaskSpan } from '../context-tracer/tracer.ts';
-import { behaviorOf } from '../session-explorer/behavior.ts';
+import { behaviorOf, skillLoads } from '../session-explorer/behavior.ts';
 import type { Step } from '../session-explorer/behavior.ts';
 import { priceEvents, summarizeSession } from '../session-explorer/build.ts';
 import { createdMrs, mrMentions } from '../session-explorer/mr.ts';
@@ -60,19 +60,7 @@ export function scoreRun(entries: unknown[], subagentMeta: Record<string, AgentM
 // of each task (a task of the tracer is a task that edited).
 const trajectoryOf = (steps: Step[], entries: unknown[], tasks: TaskSpan[]): Trajectory => ({ steps, skills: skillLoads(entries).skills, brain: tasks.map((task) => task.brain) });
 
-// A skill that never loads cannot help. The Skill tool calls of the session and of its subagents, per skill.
-export function skillLoads(entries: unknown[]) {
-	const skills: Record<string, number> = {};
-	for (const entry of entries as Array<Record<string, any>>) {
-		if (entry?.type !== 'assistant' || !Array.isArray(entry.message?.content)) continue;
-		for (const block of entry.message.content) {
-			if (block?.type !== 'tool_use' || block.name !== 'Skill') continue;
-			const name = typeof block.input?.skill === 'string' && block.input.skill ? block.input.skill : 'unknown';
-			skills[name] = (skills[name] ?? 0) + 1;
-		}
-	}
-	return { skillLoads: Object.values(skills).reduce((total, count) => total + count, 0), skills };
-}
+export { skillLoads };
 
 const readRun = (transcript: string) => {
 	const subagentFiles = listJsonl(join(transcript.slice(0, -'.jsonl'.length), 'subagents'));
