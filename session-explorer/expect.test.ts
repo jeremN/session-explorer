@@ -83,7 +83,10 @@ test('count: range, absent metric, and a minimum count that can prove only a min
 	assert.deepEqual(check({ name: 'x', count: 'lintOnlyAtEnd', min: 1 }, { metrics: {} }), { pass: null, reason: 'unknown, the session has no lintOnlyAtEnd' });
 	assert.equal(check({ name: 'x', count: 'testRuns', min: 1 }, { metrics: { testRuns: 2 }, unknown: ['commands'] }).pass, true);
 	assert.deepEqual(check({ name: 'x', count: 'toolErrors', max: 2 }, { metrics: { toolErrors: 1 }, unknown: ['commands'] }), { pass: null, reason: 'unknown, toolErrors 1 is a minimum (max 2)' });
-	assert.equal(check({ name: 'x', count: 'testRuns', min: 3 }, { metrics: { testRuns: 2 }, unknown: ['requests'] }).pass, null);
+	// Hidden requests make the cost a minimum, not the steps.
+	assert.equal(check({ name: 'x', count: 'testRuns', min: 3 }, { metrics: { testRuns: 2 }, unknown: ['requests'] }).pass, false);
+	assert.equal(check({ name: 'x', count: 'cost', max: 1 }, { metrics: { cost: 0.5 }, unknown: ['requests'] }).pass, null);
+	assert.equal(check({ name: 'x', count: 'cost', max: 1 }, { metrics: { cost: 0.5 }, unknown: ['commands'] }).pass, true);
 	// The first context does not depend on the commands.
 	assert.equal(check({ name: 'x', count: 'firstContextTokens', max: 100 }, { metrics: { firstContextTokens: 50 }, unknown: ['commands'] }).pass, true);
 });
@@ -114,6 +117,8 @@ test('before: the step must come before the first step of the other class', () =
 test('skill: counts the loads', () => {
 	assert.deepEqual(check({ name: 'x', skill: 'pnpm' }, { skills: { pnpm: 2 } }), { pass: true, reason: 'pass, pnpm loaded 2 times (min 1)' });
 	assert.deepEqual(check({ name: 'x', skill: 'pnpm', min: 3 }, { skills: {} }), { pass: false, reason: 'fail, pnpm loaded 0 times (min 3)' });
+	assert.equal(check({ name: 'x', skill: 'pnpm' }, { skills: {}, unknown: ['commands'] }).pass, null);
+	assert.equal(check({ name: 'x', skill: 'pnpm' }, { skills: { pnpm: 1 }, unknown: ['commands'] }).pass, true);
 });
 
 test('edits: never and only fail on a known path, and a shell edit makes a pass unknown', () => {

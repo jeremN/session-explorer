@@ -20,6 +20,7 @@ import { CLAUDE_CONTAINER_ENV, CLAUDE_TOKEN_ENV, HOME, OPENCODE_KEY_ENVS, WORK, 
 import type { Network } from './container.ts';
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
+import { rulesOf, verdictsOf } from './expectations.ts';
 import { behaviorFiles, scoreFiles, scoreRun } from './score.ts';
 import { copyRegular, redactFiles, redactText } from './leak.ts';
 import { SpecError, loadSpec } from './spec.ts';
@@ -296,6 +297,7 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 			if (hookCost !== undefined && typeof scored.metrics.cost === 'number') scored.metrics.cost = Math.round((scored.metrics.cost + hookCost) * 10_000) / 10_000;
 			record.metrics = scored.metrics;
 			record.steps = scored.steps;
+			if (outcome.unknown?.length) record.unknown = outcome.unknown;
 			record.mrs = scored.mrs;
 			if (scored.mrs.length > 0) console.error(`${planned.id}: the agent created ${scored.mrs.length} merge request(s). The clone has no remote, so check the run.`);
 		} else {
@@ -320,6 +322,11 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		await removeWorkspace(gitDir);
 		writeFileSync(join(runDir, 'diff.patch'), patch);
 		record.diff = diff;
+		// The expectations read the trajectory and the diff. They never change `passed`.
+		if (scored && record.metrics) {
+			const verdicts = verdictsOf(rulesOf(spec, planned.config), { trajectory: scored.trajectory, metrics: record.metrics, patch, unknown: record.unknown });
+			if (verdicts) record.expectations = verdicts;
+		}
 		// A last pass on every file of the run folder, then a run that wrote the token is an error, and the check does
 		// not run on its change. The graders read the redacted diff.
 		if (secret) leaks.push(...redactFiles(runDir, secret));
@@ -466,10 +473,17 @@ export async function prepareEval(exec: Exec, spec: Spec, options: Options, { ev
 	// The behavior counts of a reused run come from its saved transcript, with the command patterns of this spec.
 	for (const record of reused) {
 		const transcript = join(options.out, record.cached!.evalId, 'runs', record.cached!.id, 'transcript.jsonl');
+		delete record.expectations;
 		if (!record.metrics || !existsSync(transcript)) continue;
 		const behavior = behaviorFiles(transcript, spec.commands);
 		Object.assign(record.metrics, behavior.metrics);
 		record.steps = behavior.steps;
+		// The verdicts of a reused run come from its saved files, with the rules of this spec.
+		const config = spec.configs.find((entry) => entry.name === record.config)!;
+		const patch = join(dirname(transcript), 'diff.patch');
+		const verdicts = verdictsOf(rulesOf(spec, config), { trajectory: behavior.trajectory, metrics: record.metrics, patch: existsSync(patch) ? readFileSync(patch, 'utf8') : '', unknown: record.unknown });
+		if (verdicts) record.expectations = verdicts;
+		else delete record.expectations;
 	}
 	// A Claude config in a container logs in with a token only: no run starts without it, and no run falls back to this
 	// machine. The dry run says it too.

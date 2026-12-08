@@ -5,6 +5,8 @@ import { basename, dirname, resolve } from 'node:path';
 
 import { loadConfig } from '../context-tracer/tracer.ts';
 import type { CommandPatterns } from '../context-tracer/tracer.ts';
+import { parseExpectations } from '../session-explorer/expect.ts';
+import type { RawExpectation } from '../session-explorer/expect.ts';
 import { expandVars, specVars } from './vars.ts';
 
 export class SpecError extends Error {
@@ -34,6 +36,8 @@ export type Config = {
 	containerEnv?: string[];
 	// Hosts the container may reach besides the defaults of its agent (container/allow.json): a name, or *.domain.
 	containerAllow?: string[];
+	// Trajectory expectations of this config (session-explorer/expect.ts), as written. Not part of the cache key.
+	expectations?: RawExpectation[];
 	model?: string;
 	// The reasoning effort. Unset: the default of the agent (Claude Code in print mode sends medium). opencode has no
 	// flag: it names a variant in the model, provider/model#variant.
@@ -85,6 +89,10 @@ export type Spec = {
 	graders?: Grader[];
 	// Regexes that add to the default command classes of the behavior metrics, and to the verify commands.
 	commands?: CommandPatterns;
+	// Trajectory expectations of every config. `fileExpectations`: the ones of the config file, copied by loadSpec so that
+	// eval.json keeps the rules that the runs used.
+	expectations?: RawExpectation[];
+	fileExpectations?: RawExpectation[];
 };
 
 // A grader judges the diff of a run after the eval (grade.ts). A command grader is a process that prints its findings
@@ -376,8 +384,23 @@ function commandsOf(value: unknown): CommandPatterns {
 	return result;
 }
 
+// The expectations of a spec or of one of its configs. `projects` belongs to the config file: a spec has one project.
+// The rules stay as written: a spec saved in eval.json or written again by eval diff validates again.
+function expectationsOf(value: unknown, at: string): RawExpectation[] {
+	try {
+		parseExpectations(value, at);
+	} catch (error) {
+		throw new SpecError((error as Error).message);
+	}
+	const entries = value as RawExpectation[];
+	entries.forEach((entry, index) => {
+		if ('projects' in entry) fail(`${at}[${index}].projects`, 'only the config file filters rules by project');
+	});
+	return entries;
+}
+
 export function validateSpec(raw: unknown, dir: string): Spec {
-	const spec = object(raw, 'spec', ['name', 'task', 'budget', 'runs', 'configs', 'graders', 'commands']);
+	const spec = object(raw, 'spec', ['name', 'task', 'budget', 'runs', 'configs', 'graders', 'commands', 'expectations']);
 	const name = string(spec.name, 'spec.name');
 	if (!/^[a-z0-9-]+$/.test(name)) fail('spec.name', 'must match [a-z0-9-]+');
 
@@ -412,7 +435,7 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 	const seen = new Set<string>();
 	const configs = (spec.configs as unknown[]).map((entry, index) => {
 		const at = `spec.configs[${index}]`;
-		const config = object(entry, at, ['name', 'description', 'model', 'effort', 'claudeMd', 'userClaudeMd', 'appendSystemPrompt', 'settings', 'skills', 'remove', 'files', 'edits', 'plugins', 'permissionMode', 'allowedTools', 'disallowedTools', 'mcpConfig', 'bare', 'sandbox', 'agent', 'price', 'container', 'containerEnv', 'containerAllow']);
+		const config = object(entry, at, ['name', 'description', 'model', 'effort', 'claudeMd', 'userClaudeMd', 'appendSystemPrompt', 'settings', 'skills', 'remove', 'files', 'edits', 'plugins', 'permissionMode', 'allowedTools', 'disallowedTools', 'mcpConfig', 'bare', 'sandbox', 'agent', 'price', 'container', 'containerEnv', 'containerAllow', 'expectations']);
 		const configName = string(config.name, `${at}.name`);
 		if (!/^[a-z0-9-]+$/.test(configName)) fail(`${at}.name`, 'must match [a-z0-9-]+');
 		if (seen.has(configName)) fail(`${at}.name`, `duplicate config name "${configName}"`);
@@ -525,6 +548,7 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 			// Without a model, opencode takes the last model of the user (~/.local/state/opencode/model.json).
 			if (result.agent === 'opencode' && !result.model) fail(`${at}.model`, 'opencode needs a model, as provider/model');
 		}
+		if (config.expectations !== undefined) result.expectations = expectationsOf(config.expectations, `${at}.expectations`);
 		// The runner writes these files after the edits, so an edit of one of them would be lost.
 		const later = [...(result.claudeMd ? [result.agent ? 'AGENTS.md' : 'CLAUDE.md'] : []), ...(result.userClaudeMd ? ['CLAUDE.local.md'] : [])];
 		const skillDirs = (result.skills ?? []).map((skill) => `.claude/skills/${basename(skill)}`);
@@ -567,7 +591,8 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 		runs,
 		configs,
 		...(graders === undefined ? {} : { graders }),
-		...(spec.commands === undefined || spec.commands === null ? {} : { commands: commandsOf(spec.commands) })
+		...(spec.commands === undefined || spec.commands === null ? {} : { commands: commandsOf(spec.commands) }),
+		...(spec.expectations === undefined ? {} : { expectations: expectationsOf(spec.expectations, 'spec.expectations') })
 	};
 }
 
@@ -580,7 +605,17 @@ export function loadSpec(path: string): Spec {
 		const code = (error as NodeJS.ErrnoException).code;
 		throw new SpecError(`${path}: ${code ? `cannot read the file (${code})` : 'not valid JSON'}`);
 	}
-	const spec = validateSpec(expandVars(raw, specVars(loadConfig()), path), dirname(resolve(path)));
+	const config = loadConfig();
+	const spec = validateSpec(expandVars(raw, specVars(config), path), dirname(resolve(path)));
+	// The rules of the config file go into the spec, so eval.json keeps them and a recompute never reads the file again.
+	if (config.expectations !== undefined) {
+		try {
+			parseExpectations(config.expectations, 'config file expectations');
+			if ((config.expectations as RawExpectation[]).length) spec.fileExpectations = config.expectations as RawExpectation[];
+		} catch (error) {
+			throw new SpecError((error as Error).message);
+		}
+	}
 	if (spec.task.promptFile !== undefined) {
 		try {
 			spec.task.prompt = readFileSync(spec.task.promptFile, 'utf8');
