@@ -780,5 +780,5 @@ test('each run gets the verdicts of its rules: config file, spec, then config; p
 	assert.deepEqual(Object.keys(terse.expectations), ['few calls', 'tested after last edit', 'only the output']);
 	assert.deepEqual(ev.configs[0].expectations['few calls'], { passed: 0, n: 1, unknown: 0 });
 	// eval.json keeps the rules of the config file that the runs used.
-	assert.deepEqual(ev.spec.fileExpectations, [{ name: 'few calls', kind: 'count', metric: 'toolCalls', max: 1 }]);
+	assert.deepEqual(ev.spec.fileExpectations, [{ name: 'few calls', count: 'toolCalls', max: 1 }]);
 });

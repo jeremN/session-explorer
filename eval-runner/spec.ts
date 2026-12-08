@@ -6,7 +6,7 @@ import { basename, dirname, resolve } from 'node:path';
 import { loadConfig } from '../context-tracer/tracer.ts';
 import type { CommandPatterns } from '../context-tracer/tracer.ts';
 import { parseExpectations } from '../session-explorer/expect.ts';
-import type { ExpectationEntry } from '../session-explorer/expect.ts';
+import type { RawExpectation } from '../session-explorer/expect.ts';
 import { expandVars, specVars } from './vars.ts';
 
 export class SpecError extends Error {
@@ -36,8 +36,8 @@ export type Config = {
 	containerEnv?: string[];
 	// Hosts the container may reach besides the defaults of its agent (container/allow.json): a name, or *.domain.
 	containerAllow?: string[];
-	// Trajectory expectations of this config (session-explorer/expect.ts). Not part of the cache key.
-	expectations?: ExpectationEntry[];
+	// Trajectory expectations of this config (session-explorer/expect.ts), as written. Not part of the cache key.
+	expectations?: RawExpectation[];
 	model?: string;
 	// The reasoning effort. Unset: the default of the agent (Claude Code in print mode sends medium). opencode has no
 	// flag: it names a variant in the model, provider/model#variant.
@@ -91,8 +91,8 @@ export type Spec = {
 	commands?: CommandPatterns;
 	// Trajectory expectations of every config. `fileExpectations`: the ones of the config file, copied by loadSpec so that
 	// eval.json keeps the rules that the runs used.
-	expectations?: ExpectationEntry[];
-	fileExpectations?: ExpectationEntry[];
+	expectations?: RawExpectation[];
+	fileExpectations?: RawExpectation[];
 };
 
 // A grader judges the diff of a run after the eval (grade.ts). A command grader is a process that prints its findings
@@ -385,13 +385,14 @@ function commandsOf(value: unknown): CommandPatterns {
 }
 
 // The expectations of a spec or of one of its configs. `projects` belongs to the config file: a spec has one project.
-function expectationsOf(value: unknown, at: string): ExpectationEntry[] {
-	let entries: ExpectationEntry[] = [];
+// The rules stay as written: a spec saved in eval.json or written again by eval diff validates again.
+function expectationsOf(value: unknown, at: string): RawExpectation[] {
 	try {
-		entries = parseExpectations(value, at);
+		parseExpectations(value, at);
 	} catch (error) {
 		throw new SpecError((error as Error).message);
 	}
+	const entries = value as RawExpectation[];
 	entries.forEach((entry, index) => {
 		if ('projects' in entry) fail(`${at}[${index}].projects`, 'only the config file filters rules by project');
 	});
@@ -609,8 +610,8 @@ export function loadSpec(path: string): Spec {
 	// The rules of the config file go into the spec, so eval.json keeps them and a recompute never reads the file again.
 	if (config.expectations !== undefined) {
 		try {
-			const entries = parseExpectations(config.expectations, 'config file expectations');
-			if (entries.length) spec.fileExpectations = entries;
+			parseExpectations(config.expectations, 'config file expectations');
+			if ((config.expectations as RawExpectation[]).length) spec.fileExpectations = config.expectations as RawExpectation[];
 		} catch (error) {
 			throw new SpecError((error as Error).message);
 		}

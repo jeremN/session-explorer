@@ -245,16 +245,16 @@ Set `expectations` at the top of the spec, in a config of the spec, or in the co
 | `after` | A step with this class comes after the last step with the class `last`, or is that step. It passes when no step has the class `last`. | `{ "name": "tested after last edit", "after": "test", "last": "edit" }` |
 | `before` | A step with this class comes before the first step with the class `first`. | `{ "name": "explored before edit", "before": "explore", "first": "edit" }` |
 | `skill` | The `Skill` tool loaded the skill at least `min` times (default 1). | `{ "name": "loaded pnpm", "skill": "pnpm" }` |
-| `edits` | Each edited file matches a glob of `only`, and none matches a glob of `never`. In a run, the edited files are the files of `diff.patch`. | `{ "name": "no lock file edit", "edits": { "never": ["**/pnpm-lock.yaml"] } }` |
+| `edits` | Each edited file matches a glob of `only`, and none matches a glob of `never`. In a run, the edited files are the files of `diff.patch`, which also holds the files that the setup command writes and git does not ignore. | `{ "name": "no lock file edit", "edits": { "never": ["**/pnpm-lock.yaml"] } }` |
 | `brain` | Each task that edited has this [tracer verdict](#what-the-signals-mean). | `{ "name": "docs before edit", "brain": "before" }` |
 
 A rule reads all the classes of a step. A `sed -i … && pnpm test` step is an edit and a test. A failed test is a test too, so `tested after last edit` passes when that test failed. To ask for a green test last, add `{ "name": "green last", "after": "test", "last": "test-failed" }`.
 
-The verdict is `unknown` when the session cannot say. Examples: a metric that the run does not have, or a Grok session that does not say all its commands.
+The verdict is `unknown` when the session cannot say. Examples: a metric that the run does not have, or a Grok session that does not say all its commands. A session that hides commands has counts that are a minimum: they can prove a `min`, never a `max`. Hidden requests do the same to `cost`, `billedTokens`, `cacheReadShare`, `subagentCost` and `firstContextTokens`.
 
 **Order.** The rules of a run come from the configuration file, then from the spec, then from the config. A later rule replaces an earlier rule with the same name. `{ "name": "ran tests", "off": true }` removes the rule. A rule of the configuration file can have `projects`, a regular expression on the project of the repository of the task (its path with each character other than a letter or a digit replaced by `-`). A rule of a spec cannot.
 
-**Output.** Each run has `expectations`: the verdict of each rule, with the `origin` of the rule (`file`, `spec` or `config`). Each config has `expectations`: per rule, the runs that pass, out of the runs with a pass or fail verdict (`n`), and the `unknown` runs. The expectations are not part of the cache key. A reused run gets its verdicts from its saved files, with the rules of the new spec.
+**Output.** Each run has `expectations`: the verdict of each rule, with the `origin` of the rule (`file`, `spec` or `config`). Each config has `expectations`: per rule, the runs that pass, out of the runs with a pass or fail verdict (`n`), and the `unknown` runs. A run with the status `error` is no sample. The expectations are not part of the cache key. A reused run gets its verdicts from its saved files, with the rules of the new spec.
 
 **Recompute.** `eval.json` keeps the rules of the configuration file in `spec.fileExpectations`. `pnpm eval:metrics <evalDir>` computes the verdicts again with the saved rules, never with the configuration file of the day. `pnpm eval:metrics <evalDir> --expectations rules.json` replaces the rules of the saved spec with the array of the file, saves them, and computes the verdicts. Use it on an eval of an older runner.
 

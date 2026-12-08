@@ -8,13 +8,13 @@ import { dirname, join, resolve } from 'node:path';
 
 import type { CommandPatterns } from '../context-tracer/tracer.ts';
 import { parseExpectations } from '../session-explorer/expect.ts';
-import type { ExpectationEntry } from '../session-explorer/expect.ts';
+import type { RawExpectation } from '../session-explorer/expect.ts';
 import { rulesOf, verdictsOf } from './expectations.ts';
 import { behaviorFiles } from './score.ts';
 import { BEHAVIOR_KEYS, aggregate } from './stats.ts';
 import type { ConfigStats, RunRecord } from './stats.ts';
 
-type SavedEval = { spec?: { task?: { repo?: string }; commands?: CommandPatterns; expectations?: ExpectationEntry[]; fileExpectations?: ExpectationEntry[]; configs?: Array<{ name: string; expectations?: ExpectationEntry[] }> }; configs?: Array<{ name: string } & Partial<ConfigStats>>; runs: RunRecord[] };
+type SavedEval = { spec?: { task?: { repo?: string }; commands?: CommandPatterns; expectations?: RawExpectation[]; fileExpectations?: RawExpectation[]; configs?: Array<{ name: string; expectations?: RawExpectation[] }> }; configs?: Array<{ name: string } & Partial<ConfigStats>>; runs: RunRecord[] };
 
 const USAGE = 'Usage: node eval-runner/metrics.ts <evalDir> [--expectations <file.json>]';
 
@@ -25,10 +25,12 @@ export async function main(argv: string[]): Promise<number> {
 		console.error(`${flag && flag.startsWith('-') ? `${flag}: unknown option` : rest.length ? `${rest[0]}: ${rest[0] === '--expectations' ? 'needs one file' : 'unknown argument'}` : 'No eval dir.'}\n\n${USAGE}`);
 		return 2;
 	}
-	let replaced: ExpectationEntry[] | undefined;
+	let replaced: RawExpectation[] | undefined;
 	if (option) {
 		try {
-			replaced = parseExpectations(JSON.parse(readFileSync(option, 'utf8')), option);
+			const raw = JSON.parse(readFileSync(option, 'utf8'));
+			parseExpectations(raw, option);
+			replaced = raw;
 		} catch (error) {
 			console.error(`${option}: ${error instanceof SyntaxError ? 'not valid JSON' : (error as Error).message}`);
 			return 2;

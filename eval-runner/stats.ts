@@ -129,10 +129,12 @@ export function aggregate(runs: RunRecord[], configs: string[]): Record<string, 
 	return result;
 }
 
-// Undefined when no run has a verdict, so an eval without expectations keeps its shape.
+// Undefined when no run has a verdict, so an eval without expectations keeps its shape. A run with the status error is
+// no sample: the agent or the runner failed, so its steps stop at an arbitrary point.
 export function expectationStats(runs: RunRecord[]): Record<string, ExpectationStats> | undefined {
 	const result: Record<string, ExpectationStats> = {};
 	for (const run of runs) {
+		if (run.status === 'error') continue;
 		for (const [name, verdict] of Object.entries(run.expectations ?? {})) {
 			const stats = (result[name] ??= { passed: 0, n: 0, unknown: 0 });
 			if (verdict.pass === null) stats.unknown++;

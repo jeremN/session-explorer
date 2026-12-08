@@ -119,7 +119,8 @@ test('expectation stats count pass out of the runs with a verdict, and unknown a
 	const runs = [
 		{ ...run('a', 'ok', 1, true), expectations: { tests: verdict(true), order: verdict(null) } },
 		{ ...run('a', 'ok', 1, false), expectations: { tests: verdict(false), order: verdict(true) } },
-		{ ...run('a', 'ok', 1, true) }
+		{ ...run('a', 'ok', 1, true) },
+		{ ...run('a', 'error', 1, false), expectations: { tests: verdict(false) } }
 	];
 	assert.deepEqual(expectationStats(runs), { tests: { passed: 1, n: 2, unknown: 0 }, order: { passed: 1, n: 1, unknown: 1 } });
 	assert.equal(expectationStats([run('a', 'ok', 1, true)]), undefined);

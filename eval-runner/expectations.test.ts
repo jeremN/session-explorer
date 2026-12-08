@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Step } from '../session-explorer/behavior.ts';
-import { parseExpectations } from '../session-explorer/expect.ts';
 import { diffFiles, rulesOf, verdictsOf } from './expectations.ts';
 
 const task = { repo: '/Users/me/web', base: 'main', timeoutSec: 60, acceptance: { command: 'true', timeoutSec: 60 } };
-const parse = (raw: unknown[]) => parseExpectations(raw, 'test');
+const parse = (raw: Record<string, unknown>[]) => raw;
 
 test('diffFiles lists the paths after the change, once each', () => {
 	const patch = ['diff --git a/src/a.ts b/src/a.ts', 'index 1..2', '--- a/src/a.ts', '+++ b/src/a.ts', 'diff --git a/old.ts b/new.ts', 'diff --git "a/sp ace.ts" "b/sp ace.ts"', 'diff --git a/src/a.ts b/src/a.ts'].join('\n');

@@ -13,8 +13,9 @@ export const COUNT_METRICS = [
 	'toolCalls', 'explore', 'edits', 'testRuns', 'testFailures', 'redGreenCycles', 'typeChecks', 'lintRuns', 'lintOnlyAtEnd', 'rereads', 'reruns', 'toolErrors', 'firstContextTokens',
 	'cost', 'billedTokens', 'cacheReadShare', 'errors', 'denials', 'outages', 'verified', 'failed', 'loops', 'retries', 'subagentCost', 'skillLoads'
 ] as const;
-// These counts never miss a request or a command: the reader gives them in full.
-const COMPLETE_METRICS = new Set<string>(['firstContextTokens', 'cost', 'billedTokens', 'cacheReadShare']);
+// What a hidden part of the session makes a minimum (readers/reader.ts). `requests`: the tokens and the cost. `commands`:
+// the calls, the errors and the checks, so every other count.
+const REQUEST_METRICS = new Set<string>(['cost', 'billedTokens', 'cacheReadShare', 'subagentCost', 'firstContextTokens']);
 const BRAIN = ['before', 'after', 'never'] as const;
 type Brain = (typeof BRAIN)[number];
 
@@ -31,6 +32,9 @@ export type Expectation = Base &
 		| { kind: 'brain'; verdict: Brain }
 	);
 export type ExpectationEntry = Expectation | { name: string; off: true };
+// A rule as a person writes it, after parseExpectations accepted it. A spec and eval.json keep this shape, so a saved
+// spec validates again.
+export type RawExpectation = Record<string, unknown>;
 // `origin`: the list that gave the rule. `file`: the config file. `spec`: the spec. `config`: a config of the spec.
 export type Origin = 'file' | 'spec' | 'config';
 export type ResolvedExpectation = Expectation & { origin: Origin };
@@ -170,7 +174,7 @@ function checkOne(input: TrajectoryInput, rule: Expectation): Verdict {
 			const range = rule.min !== undefined && rule.max !== undefined ? `${rule.min} to ${rule.max}` : rule.min !== undefined ? `min ${rule.min}` : `max ${rule.max}`;
 			const pass = (rule.min === undefined || value >= rule.min) && (rule.max === undefined || value <= rule.max);
 			// A count of a session that hides requests or commands is a minimum: it can prove a min, never a max.
-			const partial = !COMPLETE_METRICS.has(rule.metric) && (commandsUnknown || requestsUnknown);
+			const partial = REQUEST_METRICS.has(rule.metric) ? requestsUnknown : commandsUnknown;
 			if (partial && !(pass && rule.max === undefined)) return { pass: null, reason: `unknown, ${rule.metric} ${value} is a minimum (${range})` };
 			return { pass, reason: `${pass ? 'pass' : 'fail'}, ${rule.metric} ${value} (${range})` };
 		}
@@ -198,6 +202,8 @@ function checkOne(input: TrajectoryInput, rule: Expectation): Verdict {
 		case 'skill': {
 			const loads = input.skills[rule.skill] ?? 0;
 			const pass = loads >= rule.min;
+			// A load is a call: a session that hides calls can prove a load, never its absence.
+			if (!pass && commandsUnknown) return { pass: null, reason: `unknown, ${rule.skill} loaded ${loads} times is a minimum (min ${rule.min})` };
 			return { pass, reason: `${pass ? 'pass' : 'fail'}, ${rule.skill} loaded ${loads} times (min ${rule.min})` };
 		}
 		case 'edits': {

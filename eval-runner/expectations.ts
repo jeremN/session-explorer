@@ -2,7 +2,7 @@
 import { projectOf } from '../readers/codex.ts';
 import type { Unknown } from '../readers/reader.ts';
 import type { Step } from '../session-explorer/behavior.ts';
-import { checkExpectations, resolveExpectations, rulesFor } from '../session-explorer/expect.ts';
+import { checkExpectations, parseExpectations, resolveExpectations, rulesFor } from '../session-explorer/expect.ts';
 import type { Origin, ResolvedExpectation, Verdict } from '../session-explorer/expect.ts';
 import type { Config, Spec } from './spec.ts';
 
@@ -15,9 +15,9 @@ export type Trajectory = { steps: Step[]; skills: Record<string, number>; brain:
 // when the repository of the task matches it, as the project of a session does.
 export function rulesOf(spec: Pick<Spec, 'task' | 'expectations' | 'fileExpectations'>, config: Pick<Config, 'expectations'>): ResolvedExpectation[] {
 	const rules = resolveExpectations([
-		{ origin: 'file', entries: spec.fileExpectations ?? [] },
-		{ origin: 'spec', entries: spec.expectations ?? [] },
-		{ origin: 'config', entries: config.expectations ?? [] }
+		{ origin: 'file', entries: parseExpectations(spec.fileExpectations ?? [], 'config file expectations') },
+		{ origin: 'spec', entries: parseExpectations(spec.expectations ?? [], 'spec.expectations') },
+		{ origin: 'config', entries: parseExpectations(config.expectations ?? [], 'config expectations') }
 	]);
 	return rulesFor(rules, projectOf(spec.task.repo));
 }
