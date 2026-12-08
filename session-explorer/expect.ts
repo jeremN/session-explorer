@@ -39,7 +39,7 @@ export type RawExpectation = Record<string, unknown>;
 export type Origin = 'file' | 'spec' | 'config';
 export type ResolvedExpectation = Expectation & { origin: Origin };
 
-// null: unknown.
+// null: unknown. A rule that does not apply to a session gives no verdict: see checkExpectations.
 export type Verdict = { pass: boolean | null; reason: string };
 export type TrajectoryInput = {
 	steps: Step[];
@@ -163,7 +163,7 @@ const has = (step: Step, name: StepClass) => step.classes.includes(name);
 const IMPLIED: Partial<Record<StepClass, StepClass>> = { 'test-failed': 'test' };
 const position = (index: number) => index + 1;
 
-function checkOne(input: TrajectoryInput, rule: Expectation): Verdict {
+function checkOne(input: TrajectoryInput, rule: Expectation): Verdict | undefined {
 	const commandsUnknown = input.unknown.includes('commands');
 	const requestsUnknown = input.unknown.includes('requests');
 	const noCommands = { pass: null, reason: 'unknown, the reader does not know every command' };
@@ -181,7 +181,7 @@ function checkOne(input: TrajectoryInput, rule: Expectation): Verdict {
 		case 'after': {
 			if (commandsUnknown) return noCommands;
 			const lastIndex = input.steps.findLastIndex((step) => has(step, rule.last));
-			if (lastIndex < 0) return { pass: true, reason: `pass, no ${rule.last} step` };
+			if (lastIndex < 0) return undefined;
 			const after = input.steps.findLastIndex((step) => has(step, rule.step));
 			// The last step itself counts when it also has the class: `sed -i … && pnpm test` edits, then tests. A failed test
 			// always has the class test, so for `after: test, last: test-failed` only a later step counts.
@@ -193,7 +193,7 @@ function checkOne(input: TrajectoryInput, rule: Expectation): Verdict {
 		case 'before': {
 			if (commandsUnknown) return noCommands;
 			const firstIndex = input.steps.findIndex((step) => has(step, rule.first));
-			if (firstIndex < 0) return { pass: true, reason: `pass, no ${rule.first} step` };
+			if (firstIndex < 0) return undefined;
 			const before = input.steps.findIndex((step) => has(step, rule.step));
 			const pass = before >= 0 && before < firstIndex;
 			const seen = before < 0 ? `no ${rule.step} step` : `first ${rule.step} at step ${position(before)}`;
@@ -217,7 +217,7 @@ function checkOne(input: TrajectoryInput, rule: Expectation): Verdict {
 		}
 		case 'brain': {
 			if (commandsUnknown) return noCommands;
-			if (!input.brain.length) return { pass: null, reason: 'unknown, no task edited' };
+			if (!input.brain.length) return undefined;
 			const matching = input.brain.filter((verdict) => verdict === rule.verdict).length;
 			const pass = matching === input.brain.length;
 			return { pass, reason: `${pass ? 'pass' : 'fail'}, ${matching} of ${input.brain.length} tasks ${rule.verdict}` };
@@ -225,8 +225,14 @@ function checkOne(input: TrajectoryInput, rule: Expectation): Verdict {
 	}
 }
 
+// A rule that does not apply gives no verdict, so it is neither a pass nor unknown: an `after` or a `before` rule when
+// the session has no step of the class `last` or `first`, a `brain` rule when no task edited. A hidden command can
+// hide that step, so a session that hides commands gives unknown instead.
 export function checkExpectations(input: TrajectoryInput, rules: Expectation[]): Record<string, Verdict> {
-	return Object.fromEntries(rules.map((rule) => [rule.name, checkOne(input, rule)]));
+	return Object.fromEntries(rules.flatMap((rule) => {
+		const verdict = checkOne(input, rule);
+		return verdict ? [[rule.name, verdict]] : [];
+	}));
 }
 
 // The rules that apply to a real session: a rule with `projects` applies only to the projects that match it.

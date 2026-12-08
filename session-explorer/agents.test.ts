@@ -160,6 +160,9 @@ test('expectations: each session gets the verdict of the rules of its project, p
 		codex: { 'tested after last edit': { pass: 0, fail: 0, unknown: 1 }, 'no lock': { pass: 0, fail: 0, unknown: 1 } }
 	});
 	assert.equal(build([claude], 'no-rules').index.sessions[0].expectations, undefined);
+	// A session without an edit: the `after` rule does not apply, and a row with no verdict has no field.
+	const quiet = reader('claude', { quiet: () => ({ rows: [prompt], subagents: {} }) });
+	assert.equal(build([quiet], 'quiet', undefined, configExpectations([{ name: 'tested after last edit', after: 'test', last: 'edit' }])).index.sessions[0].expectations, undefined);
 });
 
 test('expectations of the config file: a bad rule is refused with its field', () => {

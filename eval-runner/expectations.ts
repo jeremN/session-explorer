@@ -33,10 +33,10 @@ export function diffFiles(patch: string): string[] {
 	return [...files];
 }
 
-// The verdicts of one run. The diff is the full set of the edited files, so an `edits` rule never gives unknown here.
+// The verdicts of one run. A rule that does not apply to the run has no verdict (expect.ts). The diff is the full set of the edited files, so an `edits` rule never gives unknown here.
 export function verdictsOf(rules: ResolvedExpectation[], { trajectory, metrics, patch, unknown = [] }: { trajectory: Trajectory; metrics: Record<string, unknown>; patch: string; unknown?: Unknown[] }): Record<string, RunVerdict> | undefined {
 	if (!rules.length) return undefined;
 	const numbers = Object.fromEntries(Object.entries(metrics).filter((entry): entry is [string, number] => typeof entry[1] === 'number'));
 	const verdicts = checkExpectations({ ...trajectory, metrics: numbers, edited: { files: diffFiles(patch), complete: true }, unknown }, rules);
-	return Object.fromEntries(rules.map((rule) => [rule.name, { ...verdicts[rule.name], origin: rule.origin }]));
+	return Object.fromEntries(rules.filter((rule) => verdicts[rule.name]).map((rule) => [rule.name, { ...verdicts[rule.name], origin: rule.origin }]));
 }

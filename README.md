@@ -243,13 +243,15 @@ Set `expectations` at the top of the spec, in a config of the spec, or in the co
 | Kind | Pass when | Example |
 |---|---|---|
 | `count` | The metric is in the range of `min` and `max`. The metric is a behavior count or a run metric. | `{ "name": "ran tests", "count": "testRuns", "min": 1 }` |
-| `after` | A step with this class comes after the last step with the class `last`, or is that step. It passes when no step has the class `last`. | `{ "name": "tested after last edit", "after": "test", "last": "edit" }` |
+| `after` | A step with this class comes after the last step with the class `last`, or is that step. | `{ "name": "tested after last edit", "after": "test", "last": "edit" }` |
 | `before` | A step with this class comes before the first step with the class `first`. | `{ "name": "explored before edit", "before": "explore", "first": "edit" }` |
 | `skill` | The `Skill` tool loaded the skill at least `min` times (default 1). | `{ "name": "loaded pnpm", "skill": "pnpm" }` |
 | `edits` | Each edited file matches a glob of `only`, and none matches a glob of `never`. In a run, the edited files are the files of `diff.patch`, which also holds the files that the setup command writes and git does not ignore. | `{ "name": "no lock file edit", "edits": { "never": ["**/pnpm-lock.yaml"] } }` |
 | `brain` | Each task that edited has this [tracer verdict](#what-the-signals-mean). | `{ "name": "docs before edit", "brain": "before" }` |
 
 A rule reads all the classes of a step. A `sed -i … && pnpm test` step is an edit and a test. A failed test is a test too, so `tested after last edit` passes when that test failed. To ask for a green test last, add `{ "name": "green last", "after": "test", "last": "test-failed" }`.
+
+A rule that does not apply gives no verdict: it counts neither as a pass nor as `unknown`. This is an `after` rule when no step has the class `last`, a `before` rule when no step has the class `first`, and a `brain` rule when no task edited. Example: a session without an edit has no verdict for `tested after last edit`. A session that hides commands gives `unknown` instead, since a hidden command can be that step.
 
 The verdict is `unknown` when the session cannot say. Examples: a metric that the run does not have, or a Grok session that does not say all its commands. A session that hides commands has counts that are a minimum: they can prove a `min`, never a `max`. Hidden requests do the same to `cost`, `billedTokens`, `cacheReadShare`, `subagentCost` and `firstContextTokens`.
 
