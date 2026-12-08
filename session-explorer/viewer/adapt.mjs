@@ -20,6 +20,17 @@ export function costText(row, money, { cost = row.cost, unpriced = row.unpricedR
 	return known(row, 'requests', cost, money(cost)) + (unpriced ? ' + ' + unpriced + ' inconnu' : '') + (row.apiPrice ? ' au tarif API' : '');
 }
 
+// Trajectory expectations of a session (expect.ts): the names of the rules in the index, the rules that a session does
+// not hold, and a short text of its verdicts.
+export const ruleNames = (rows) => [...new Set(rows.flatMap((row) => Object.keys(row.expectations ?? {})))].sort();
+export const failedRules = (row) => Object.entries(row.expectations ?? {}).filter(([, verdict]) => verdict.pass === false).map(([name]) => name);
+export function rulesText(row) {
+	const verdicts = Object.values(row.expectations ?? {});
+	if (!verdicts.length) return undefined;
+	const passed = verdicts.filter((verdict) => verdict.pass === true).length;
+	const unknown = verdicts.filter((verdict) => verdict.pass === null).length;
+	return passed + ' / ' + verdicts.length + (unknown ? ' (' + unknown + (unknown > 1 ? ' inconnues)' : ' inconnue)') : '');
+}
 export const esc = (value) => String(value).replace(/[&<>"]/g, (character) => HTML[character]);
 
 // Greedy first fit over spans sorted by start. Returns the lane of each span.

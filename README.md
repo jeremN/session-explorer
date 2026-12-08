@@ -44,6 +44,7 @@ Merge requests created: 40 in 15 sessions. These sessions cost 350 dollars (35 %
 | `node session-explorer/build.ts` | Parse the sessions and write `session-explorer/out/` |
 | `... --agent codex` | Read the sessions of these agents only: `claude`, `codex`, `opencode`, `grok`, or several with a comma |
 | `... --waste` | Also print the waste table, one per agent |
+| `... --expect` | Also print the verdicts of the [trajectory expectations](#trajectory-expectations), one table per agent |
 | `... --serve [--port 4173]` | Also serve the viewer |
 | `node context-tracer/tracer.ts [--agent codex] [--json]` | Print the knowledge-base verdicts per week, for each agent |
 | `node hook-heartbeat/heartbeat.ts [--json]` | Tell, for each configured hook, when it last fired and whether it looks dead |
@@ -259,6 +260,8 @@ The verdict is `unknown` when the session cannot say. Examples: a metric that th
 **Report and view.** The campaign report has one line per rule: the runs that pass, config against reference, with a Fisher p, as a grader line. The "Comparaison" panel of the viewer has one row per rule, and the "Runs" panel lists the rules that a run fails, with their reasons. A campaign cell has one line per rule, in points.
 
 **Recompute.** `eval.json` keeps the rules of the configuration file in `spec.fileExpectations`. `pnpm eval:metrics <evalDir>` computes the verdicts again with the saved rules, never with the configuration file of the day. `pnpm eval:metrics <evalDir> --expectations rules.json` replaces the rules of the saved spec with the array of the file, saves them, and computes the verdicts. Use it on an eval of an older runner.
+
+**Real sessions.** The rules of the configuration file also apply to the sessions that `session-explorer/build.ts` reads. A rule with `projects` applies only to the sessions of a matching project. Each row of `index.json` has `expectations`: the verdict of each rule. A real session has no run metric, so a `count` rule on a run metric gives `unknown`. The edited files are the files of the edit tools, relative to the first directory of the session. A shell edit or an install makes this list a minimum, so an `edits` rule that the list does not fail gives `unknown`. A script that writes a file (`python3`, `node -e`) is not seen. `node session-explorer/build.ts --expect` prints one table per agent: per rule, the sessions that pass, fail, and give `unknown`. The viewer shows the rules that a session does not hold as tags, with the reason on hover, the count of held rules in the session figures, and a filter on one rule.
 
 ### Grade the diffs
 
