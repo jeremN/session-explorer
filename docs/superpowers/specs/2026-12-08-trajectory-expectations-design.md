@@ -136,3 +136,4 @@ The input comes from the rows of `readers/`, so each agent gets verdicts. Two li
 
 - One field name, `expectations`, in the spec, in a config of the spec and in the config file.
 - The rules of the config file also apply to the eval runs, with a copy of the resolved rules in `eval.json`. The other choice was to keep a spec self-contained. It gives verdicts that never depend on the local config, but each general rule must then be copied into each spec.
+- A rule that does not apply gives no verdict, neither pass nor unknown: an `after` rule without a `last` step, a `before` rule without a `first` step, a `brain` rule without a task. Reason: on real sessions, the sessions without an edit made `tested after last edit` pass 824 times out of 844, while 4 of the 24 sessions that edited passed it.

@@ -37,3 +37,8 @@ test('verdictsOf reads the metrics, the steps and the diff, and keeps the origin
 	// A session that hides commands.
 	assert.equal(verdictsOf(rules, { trajectory: { steps: [step('edit'), step('test')], skills: {}, brain: [] }, metrics: { testRuns: 1 }, patch: '', unknown: ['commands'] })!['tested last'].pass, null);
 });
+
+test('verdictsOf: a rule that does not apply to the run gives no verdict', () => {
+	const rules = rulesOf({ task, expectations: parse([{ name: 'tested last', after: 'test', last: 'edit' }, { name: 'docs', brain: 'before' }]) }, {});
+	assert.deepEqual(verdictsOf(rules, { trajectory: { steps: [], skills: {}, brain: [] }, metrics: {}, patch: '' }), {});
+});

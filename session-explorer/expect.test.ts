@@ -99,7 +99,9 @@ test('after: reads all the classes of a step, and a red test is a test', () => {
 	// `sed -i … && pnpm test`: the primary class is test, the step also edits.
 	assert.equal(check(rule, { steps: [step('edit'), step('test', 'edit')] }).pass, true);
 	assert.equal(check(rule, { steps: [step('edit'), step('test-failed', 'test')] }).pass, true);
-	assert.deepEqual(check(rule, { steps: [step('explore')] }), { pass: true, reason: 'pass, no edit step' });
+	// No edit: the rule does not apply, so no verdict. A session that hides commands can hide the edit.
+	assert.equal(check(rule, { steps: [step('explore')] }), undefined);
+	assert.equal(check(rule, { steps: [step('explore')], unknown: ['commands'] }).pass, null);
 	assert.deepEqual(check(rule, { steps: [step('edit')], unknown: ['commands'] }), { pass: null, reason: 'unknown, the reader does not know every command' });
 	// A green test last.
 	assert.equal(check({ name: 'g', after: 'test', last: 'test-failed' }, { steps: [step('test'), step('test-failed', 'test')] }).pass, false);
@@ -111,7 +113,9 @@ test('before: the step must come before the first step of the other class', () =
 	assert.deepEqual(check(rule, { steps: [step('explore'), step('edit')] }), { pass: true, reason: 'pass, first edit at step 2, first explore at step 1' });
 	assert.deepEqual(check(rule, { steps: [step('edit'), step('explore')] }), { pass: false, reason: 'fail, first edit at step 1, first explore at step 2' });
 	assert.deepEqual(check(rule, { steps: [step('git'), step('edit')] }), { pass: false, reason: 'fail, first edit at step 2, no explore step' });
-	assert.deepEqual(check(rule, { steps: [step('explore')] }), { pass: true, reason: 'pass, no edit step' });
+	// No edit: the rule does not apply, so no verdict. A session that hides commands can hide the edit.
+	assert.equal(check(rule, { steps: [step('explore')] }), undefined);
+	assert.equal(check(rule, { steps: [step('explore')], unknown: ['commands'] }).pass, null);
 });
 
 test('skill: counts the loads', () => {
@@ -135,7 +139,7 @@ test('edits: never and only fail on a known path, and a shell edit makes a pass 
 test('brain: every task that edited has the verdict', () => {
 	assert.deepEqual(check({ name: 'x', brain: 'before' }, { brain: ['before', 'before'] }), { pass: true, reason: 'pass, 2 of 2 tasks before' });
 	assert.deepEqual(check({ name: 'x', brain: 'before' }, { brain: ['before', 'never'] }), { pass: false, reason: 'fail, 1 of 2 tasks before' });
-	assert.deepEqual(check({ name: 'x', brain: 'before' }, { brain: [] }), { pass: null, reason: 'unknown, no task edited' });
+	assert.equal(check({ name: 'x', brain: 'before' }, { brain: [] }), undefined);
 });
 
 test('rulesFor keeps a rule with projects only for a matching project', () => {

@@ -238,7 +238,7 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 			const behavior = behaviorOf(entries);
 			const rules = rulesFor(expectations, project);
 			const verdicts = rules.length ? checkExpectations({ steps: behavior.steps, metrics: behavior.metrics, skills: skillLoads(entries).skills, edited: behavior.edited, brain: tasks.map((task) => task.brain), unknown }, rules) : undefined;
-			const row: IndexRow = { ...summarizeSession(id, project, parsed, tasks, behavior.metrics), ...other, ...(verdicts ? { expectations: verdicts } : {}) };
+			const row: IndexRow = { ...summarizeSession(id, project, parsed, tasks, behavior.metrics), ...other, ...(verdicts && Object.keys(verdicts).length ? { expectations: verdicts } : {}) };
 			rows.push(row);
 			mentions.push({ session: id, mentions: mrMentions(entries) });
 			const head = { session: id, project, title: parsed.title, start: parsed.start };
