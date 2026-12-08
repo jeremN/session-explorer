@@ -447,6 +447,20 @@ test('a container config runs the agent through docker: the clone and a private 
 const FAKE_TOKEN = 'fake-login-for-tests-0001';
 const allFiles = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? allFiles(join(dir, entry.name)) : [join(dir, entry.name)]));
 
+test('a Claude grader in the agent image needs the token before the first run, unless --no-grade', async () => {
+	const out = join(root, 'out-agent-grader');
+	const spec = writeSpec('agent-grader', { runs: 1, configs: [{ name: 'host' }], graders: [{ name: 'review', kind: 'command', command: 'true', agentContainer: 'claude' }] });
+	const docker = join(import.meta.dirname, 'fixtures', 'fake-docker.mjs');
+	for (const dry of [[], ['--dry-run']]) {
+		const refused = await cli([spec, ...dry, '--out', out, '--docker', docker, '--claude', FAKE], { CLAUDE_CODE_OAUTH_TOKEN: '' });
+		assert.equal(refused.code, 2, refused.stderr);
+		assert.match(refused.stderr, /agentContainer "claude" needs CLAUDE_CODE_OAUTH_TOKEN/);
+		assert.equal(existsSync(join(out, 'index.json')) && readdirSync(out).some((entry) => entry !== 'index.json' && entry !== 'cache'), false);
+	}
+	const skipped = await cli([spec, '--dry-run', '--no-grade', '--out', out, '--docker', docker, '--claude', FAKE], { CLAUDE_CODE_OAUTH_TOKEN: '' });
+	assert.equal(skipped.code, 0, skipped.stderr);
+});
+
 test('a Claude container config: the token by -e only, settings in the private home, the transcript read from that home, and no token for a host agent', async () => {
 	const out = join(root, 'out-claude-container');
 	const log = join(root, 'claude-docker.log');

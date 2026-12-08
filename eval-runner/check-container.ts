@@ -2,9 +2,8 @@
 // the image of the task (task.container). The container sees the clone at /work and a few read-only folders, at their
 // own paths. It has no network, no capability and no variable of the host. There is no fallback to the host.
 import { spawnSync } from 'node:child_process';
-import { isAbsolute } from 'node:path';
 
-import { HOME, SAFETY_FLAGS, WORK, dockerProblem } from './container.ts';
+import { HOME, SAFETY_FLAGS, WORK, dockerProblem, mountOf } from './container.ts';
 import { killLiveGroups } from './exec.ts';
 import type { Exec, ExecResult } from './exec.ts';
 import type { CheckContainer } from './spec.ts';
@@ -16,14 +15,6 @@ export async function checkImage(exec: Exec, image: string, docker = 'docker'): 
 	const found = await exec(docker, ['image', 'inspect', '--format', '{{.Id}}', image]);
 	if (found.code === 0 && found.stdout.trim()) return { id: found.stdout.trim() };
 	return { problem: (await dockerProblem(exec, docker)) ?? `The image ${image} is missing (task.container.image). The runner does not build or pull it: build it, then start again.` };
-}
-
-// `--mount` splits on commas, so a comma in a path would add options to the mount.
-function mountOf(path: string, target: string, readonly: boolean) {
-	if (!isAbsolute(path)) throw new Error(`${path}: a mount needs an absolute path`);
-	if (path.includes(',')) throw new Error(`${path}: a path with a comma cannot be mounted`);
-	if (readonly && (path === '/' || [WORK, HOME].some((own) => path === own || path.startsWith(`${own}/`)))) throw new Error(`${path} cannot be mounted: the container uses it`);
-	return ['--mount', `type=bind,source=${path},target=${target}${readonly ? ',readonly' : ''}`];
 }
 
 // The `docker run` argv. Every variable goes as `-e NAME` and the client reads its value from its own environment, so
@@ -55,6 +46,12 @@ export async function hardLink(exec: Exec, clone: string): Promise<string | unde
 const live = new Set<{ name: string; docker: string }>();
 export const liveContainers = (): ReadonlySet<{ name: string; docker: string }> => live;
 const removeNow = ({ name, docker }: { name: string; docker: string }) => spawnSync(docker, ['rm', '--force', name], { stdio: 'ignore', timeout: 10_000 });
+// A container that another module starts (a grader in the agent image): a signal removes it too. Returns its removal from the set.
+export function trackContainer(name: string, docker: string): () => void {
+	const entry = { name, docker };
+	live.add(entry);
+	return () => live.delete(entry);
+}
 export function removeLiveContainers() {
 	for (const entry of live) removeNow(entry);
 }

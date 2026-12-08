@@ -16,7 +16,7 @@ import type { Services } from './services.ts';
 import { setupFiles } from './command.ts';
 import { editsPatch, previewEdits } from './edits.ts';
 import type { EditedFile } from './edits.ts';
-import { CLAUDE_TOKEN_ENV, HOME, OPENCODE_KEY_ENVS, WORK, allowedHosts, claudeToken, blockedTargets, containerHome, containerName, containerize, imageArgs, imageProblem, imageTag, networkOf, removeContainer, startNetwork, stopNetwork } from './container.ts';
+import { CLAUDE_CONTAINER_ENV, CLAUDE_TOKEN_ENV, HOME, OPENCODE_KEY_ENVS, WORK, allowedHosts, claudeToken, blockedTargets, containerHome, containerName, containerize, imageArgs, imageProblem, imageTag, networkOf, removeContainer, startNetwork, stopNetwork } from './container.ts';
 import type { Network } from './container.ts';
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
@@ -24,7 +24,7 @@ import { behaviorFiles, scoreFiles, scoreRun } from './score.ts';
 import { copyRegular, redactFiles, redactText } from './leak.ts';
 import { SpecError, loadSpec } from './spec.ts';
 import type { AgentName, Config, Spec } from './spec.ts';
-import { gradeRuns } from './grade.ts';
+import { agentGraderProblem, gradeRuns } from './grade.ts';
 import { prepareMirror } from './mirror.ts';
 import { aggregate } from './stats.ts';
 import type { RunRecord, Status } from './stats.ts';
@@ -113,8 +113,6 @@ type Where = { home: string; clone: string; image: string; name: string };
 const USER = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`;
 const networkFor = (config: Config, name: string): Network => networkOf(name, allowedHosts(config.agent ?? 'claude', config.containerAllow));
 const claudeInContainer = (config: Config) => Boolean(config.container) && (config.agent ?? 'claude') === 'claude';
-// Claude Code in a container reaches only its API. The updater and the other traffic stay off.
-const CLAUDE_CONTAINER_ENV = { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' };
 
 // How to start the agent of a config. `home` is the private config folder of codex or opencode (on the host, or the
 // home mounted in the container). PWD names the clone too: a CLI that reads PWD instead of its cwd (opencode does)
@@ -478,6 +476,15 @@ export async function prepareEval(exec: Exec, spec: Spec, options: Options, { ev
 	if (spec.configs.some(claudeInContainer) && !claudeToken()) {
 		console.error(`a Claude config with container: true needs ${CLAUDE_TOKEN_ENV}: run claude setup-token, then set the variable`);
 		return { code: 2 };
+	}
+	// A grader in the agent image needs its image and, for Claude, the token. The graders run after every run: a problem
+	// found then would come after the cost of the runs.
+	if (spec.graders && !options.noGrade) {
+		const graders = await agentGraderProblem(exec, spec.graders, options.docker, { image: !options.dryRun });
+		if ('problem' in graders) {
+			console.error(graders.problem);
+			return { code: 2 };
+		}
 	}
 	// A Grok login that expired fails each run in a second, with "Not signed in". `grok models` checks the login and
 	// costs nothing, so the eval stops before its first run. The dry run checks it too.

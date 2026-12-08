@@ -118,6 +118,19 @@ test('containerize passes each variable by name only, never PWD, and keeps the a
 	}
 });
 
+test('containerize can mount the clone read-only and other paths read-only at their own place', () => {
+	const run = { image: 'img:1', name: 'n', clone: '/c', home: '/h', user: '1:2' };
+	const started = containerize({ args: ['-c', 'true'], files: [], env: {}, input: '' }, 'sh', { ...run, readOnlyClone: true, mounts: ['/specs', '/graders', '/specs'] });
+	const mounts = started.args.flatMap((value, index) => (started.args[index - 1] === '--mount' ? [value] : []));
+	assert.deepEqual(mounts, ['type=bind,source=/c,target=/work,readonly', 'type=bind,source=/specs,target=/specs,readonly', 'type=bind,source=/graders,target=/graders,readonly']);
+	assert.equal(started.args.includes('/c:/work'), false);
+	assert.ok(started.args.includes('/h:/home/agent'));
+	assert.deepEqual(started.args.slice(-4), ['img:1', 'sh', '-c', 'true']);
+	// A path with a comma would add options to the mount; the home of the container is never mounted over.
+	assert.throws(() => containerize({ args: [], files: [], env: {}, input: '' }, 'sh', { ...run, mounts: ['/a,b'] }), /comma/);
+	assert.throws(() => containerize({ args: [], files: [], env: {}, input: '' }, 'sh', { ...run, mounts: ['/home/agent/x'] }), /cannot be mounted/);
+});
+
 test('containerName keeps the characters docker accepts', () => {
 	assert.equal(containerName('20261117-095311-a b', 'codex-1'), 'eval-runner-20261117-095311-a-b-codex-1');
 });

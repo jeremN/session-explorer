@@ -591,3 +591,94 @@ test('--spec gives its container to the pass, and eval.json keeps its task', asy
 	// Without --spec, the saved grader has no container to run in: it does not run on the host.
 	assert.equal((await inContainer('grade-spec', [], null)).code, 2);
 });
+
+// A grader in the agent image, through grade.ts in its own process: the token leaves the environment of a process once.
+const FAKE_TOKEN = 'fake-login-for-tests-0001';
+const GRADE = join(import.meta.dirname, 'grade.ts');
+async function inAgent(name: string, graders: unknown[], env: Record<string, string> = {}) {
+	const made = await fixture(name, graders);
+	const log = join(root, `${name}-docker.log`);
+	const result = await realExec(process.execPath, [GRADE, made.evalDir, '--docker', DOCKER], { env: { CLAUDE_CODE_OAUTH_TOKEN: '', FAKE_DOCKER_LOG: log, ...env } });
+	const calls: { args: string[]; passed?: Record<string, string> }[] = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
+	const agents = calls.filter((call) => call.args[0] === 'run' && call.args[1] !== '-d');
+	return { ...made, result, calls, agents, grades: saved(made.evalDir).runs[0].grades };
+}
+const mountsOf = (args: string[]) => args.flatMap((value, index) => (args[index - 1] === '--mount' ? [value] : []));
+
+test('a grader with agentContainer runs in the agent image: clone read-only, proxy of its agent, token by name only', async () => {
+	const command = `printf '{"findings":[{"severity":"minor","summary":"[%s][%s][%s][%s][%s]"}]}' "$EVAL_GRADER_CONTAINER" "$CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" "\${#CLAUDE_CODE_OAUTH_TOKEN}" "$(test -f "$EVAL_DIFF" && echo diff)" "$EVAL_CANARY_HOST"`;
+	const { result, calls, agents, grades, specDir } = await inAgent('agent-claude', [{ name: 'review', kind: 'command', command, timeoutSec: 60, blind: true, agentContainer: 'claude' }], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, EVAL_CANARY_HOST: 'secret' });
+	assert.equal(result.code, 0, result.stdout + result.stderr);
+	assert.equal(grades.review.status, 'ok');
+	assert.equal(grades.review.findings[0].summary, `[claude][1][${FAKE_TOKEN.length}][diff][]`);
+	// Two runs with a diff: two grades, each with its own network and proxy.
+	assert.equal(agents.length, 2);
+	assert.equal(calls.filter((call) => call.args[0] === 'network' && call.args[1] === 'create').length, 2);
+	const proxies = calls.filter((call) => call.args[0] === 'run' && call.args[1] === '-d');
+	assert.ok(proxies.every((call) => call.args.includes('EVAL_PROXY_ALLOW=api.anthropic.com')), JSON.stringify(proxies));
+	for (const { args, passed } of agents) {
+		const name = args[args.indexOf('--name') + 1];
+		assert.match(args[args.indexOf('--network') + 1], /^eval-grade-[0-9a-f]{8}-net$/);
+		const mounts = mountsOf(args);
+		assert.ok(mounts.includes(`type=bind,source=${mounts[0].split(',')[1].slice(7)},target=/work,readonly`), mounts.join('\n'));
+		assert.ok(mounts.every((mount) => mount.endsWith(',readonly')), mounts.join('\n'));
+		assert.ok(mounts.some((mount) => mount.includes(`target=${specDir},`)));
+		assert.ok(mounts.some((mount) => mount.includes(`target=${join(import.meta.dirname, 'graders')},`)));
+		assert.ok(mounts.some((mount) => mount.endsWith('.patch,readonly')));
+		assert.equal(passed?.CLAUDE_CODE_OAUTH_TOKEN, FAKE_TOKEN);
+		assert.equal(args.some((value) => value.includes(FAKE_TOKEN)), false);
+		assert.ok(calls.some((call) => call.args[0] === 'rm' && call.args.includes(name)), name);
+	}
+	assert.equal(calls.filter((call) => call.args[0] === 'network' && call.args[1] === 'rm').length, 2);
+	// Blind: nothing names the config or the run.
+	assert.doesNotMatch(JSON.stringify(calls), /zebra|yak/);
+});
+
+test('a Claude grader in the agent image needs the token, and the agent image, before any grade', async () => {
+	const grader = { name: 'review', kind: 'command', command: 'true', timeoutSec: 60, blind: true, agentContainer: 'claude' };
+	const missing = await inAgent('agent-no-token', [grader]);
+	assert.equal(missing.result.code, 2);
+	assert.match(missing.result.stderr, /agentContainer "claude" needs CLAUDE_CODE_OAUTH_TOKEN/);
+	assert.equal(missing.grades, undefined);
+	assert.equal(missing.agents.length, 0);
+	const noImage = await inAgent('agent-no-image', [grader], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, FAKE_DOCKER_NO_IMAGE: '1' });
+	assert.equal(noImage.result.code, 2);
+	assert.equal(noImage.agents.length, 0);
+});
+
+test('a grader that prints the token gets an error grade, the token is redacted everywhere, and nothing is cached', async () => {
+	const command = `echo "the token is $CLAUDE_CODE_OAUTH_TOKEN" >&2; printf '{"findings":[{"severity":"minor","summary":"%s"}]}' "$CLAUDE_CODE_OAUTH_TOKEN"`;
+	const { result, grades, evalDir } = await inAgent('agent-leak', [{ name: 'review', kind: 'command', command, timeoutSec: 60, blind: true, agentContainer: 'claude' }], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN });
+	assert.equal(result.code, 1);
+	assert.equal(grades.review.status, 'error');
+	assert.match(grades.review.note, /printed the login token/);
+	assert.equal(result.stdout.includes(FAKE_TOKEN) || result.stderr.includes(FAKE_TOKEN), false);
+	const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]));
+	const out = join(evalDir, '..');
+	for (const file of files(out)) assert.equal(readFileSync(file).includes(FAKE_TOKEN), false, file);
+	assert.match(readFileSync(join(evalDir, 'runs', 'zebra-config-1', 'grade-review.log'), 'utf8'), /\[redacted\]/);
+	assert.equal(existsSync(join(out, 'cache', 'grades')), false);
+});
+
+test('a Codex grader in the agent image gets a copy of the Codex login and no Claude token', async () => {
+	const codexHome = join(root, 'agent-codex-home');
+	mkdirSync(codexHome, { recursive: true });
+	writeFileSync(join(codexHome, 'auth.json'), 'codex-login');
+	const command = `printf '{"findings":[{"severity":"minor","summary":"[%s][%s][%s]"}]}' "$EVAL_GRADER_CONTAINER" "\${CLAUDE_CODE_OAUTH_TOKEN:-none}" "$(cat "$HOME/.codex/auth.json")"`;
+	const { result, calls, grades } = await inAgent('agent-codex', [{ name: 'codex', kind: 'command', command, timeoutSec: 60, blind: true, agentContainer: 'codex' }], { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, CODEX_HOME: codexHome });
+	assert.equal(result.code, 0, result.stdout + result.stderr);
+	assert.equal(grades.codex.findings[0].summary, '[codex][none][codex-login]');
+	const proxy = calls.find((call) => call.args[0] === 'run' && call.args[1] === '-d')!;
+	assert.equal(proxy.args.some((value) => value.includes('api.anthropic.com')), false);
+	assert.equal(JSON.stringify(calls).includes(FAKE_TOKEN), false);
+});
+
+test('the agent image is in the grade key of a grader with agentContainer, and of no other', () => {
+	const target = (agentImage?: string) => ({ baseSha: 'abc', agentImage, spec: { dir: '/specs', task: {} } }) as unknown as Parameters<typeof gradeKey>[0];
+	const host = { name: 'review', kind: 'command' as const, command: 'true', timeoutSec: 60, blind: true };
+	const inside = { ...host, agentContainer: 'claude' as const };
+	assert.equal(gradeKey(target(), host, 'diff', undefined), gradeKey(target('img:1'), host, 'diff', undefined));
+	assert.notEqual(gradeKey(target('img:1'), inside, 'diff', undefined), gradeKey(target('img:2'), inside, 'diff', undefined));
+	assert.notEqual(gradeKey(target('img:1'), inside, 'diff', undefined), gradeKey(target('img:1'), host, 'diff', undefined));
+	assert.throws(() => gradeKey(target(), inside, 'diff', undefined), /needs the agent image/);
+});
