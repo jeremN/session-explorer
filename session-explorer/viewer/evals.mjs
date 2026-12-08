@@ -129,6 +129,17 @@ export function renderComparison(ev) {
 		});
 		return '<tr><th scope="row">Constats ' + esc(name) + '</th>' + cells.join('') + '</tr>';
 	});
+	// One row per trajectory expectation: the runs that pass the rule, out of the runs with a verdict.
+	const rules = [...new Set(ev.configs.flatMap((config) => Object.keys(config.expectations ?? {})))];
+	const expected = rules.map((name) => {
+		const cells = ev.configs.map((config) => {
+			const stats = config.expectations?.[name];
+			if (!stats) return '<td>—</td>';
+			const unknown = stats.unknown ? ' <span class="ev-range">' + stats.unknown + ' inconnu' + (stats.unknown > 1 ? 's' : '') + '</span>' : '';
+			return '<td>' + passPill(stats) + unknown + '</td>';
+		});
+		return '<tr><th scope="row">Règle ' + esc(name) + '</th>' + cells.join('') + '</tr>';
+	});
 	const rows = ROWS.flatMap(([key, label, , better]) => {
 		const all = ev.configs.flatMap((config) => config.metrics[key]?.values ?? []);
 		// A row where every run has 0 says nothing. Print and refusal counters stay at 0 in print mode.
@@ -149,7 +160,7 @@ export function renderComparison(ev) {
 				.join('') +
 			'</tr>'
 		: '';
-	return '<table class="ev-table"><thead>' + head + '</thead><tbody>' + pass + tests + graded.join('') + rows.join('') + lintEnd + '</tbody></table>';
+	return '<table class="ev-table"><thead>' + head + '</thead><tbody>' + pass + tests + graded.join('') + expected.join('') + rows.join('') + lintEnd + '</tbody></table>';
 }
 
 // The check of one run: the verdict, the share of its tests, and a mark when the check ran again on the saved diff.
@@ -185,6 +196,13 @@ export function testShares(ev) {
 	});
 }
 
+// The expectations that a run fails, each with its reason. None: nothing.
+function brokenRules(run) {
+	const failed = Object.entries(run.expectations ?? {}).filter(([, verdict]) => verdict.pass === false);
+	if (!failed.length) return '';
+	return '<details class="ev-why"><summary>' + failed.length + (failed.length > 1 ? ' règles non tenues' : ' règle non tenue') + '</summary><ul class="la-list">' + failed.map(([name, verdict]) => '<li>' + esc(name) + ' : ' + esc(verdict.reason) + '</li>').join('') + '</ul></details>';
+}
+
 // One cell per tool call of the run, coloured by its first class.
 function band(steps) {
 	const cells = steps.map((name) => '<i data-step="' + stepClass(name) + '" title="' + STEPS[stepClass(name)] + '"></i>').join('');
@@ -211,7 +229,7 @@ export function renderRuns(ev, base) {
 		const diff = run.diff ? '+' + run.diff.added + '−' + run.diff.deleted : '—';
 		const link = run.sessionId && run.status !== 'skipped' ? '<a href="#' + esc(run.sessionId) + '">→ session</a>' : '';
 		const hosts = run.blockedHosts?.length ? ' <small class="ev-range" title="' + esc(run.blockedHosts.join(', ')) + '">' + run.blockedHosts.length + ' hôte' + (run.blockedHosts.length > 1 ? 's' : '') + ' bloqué' + (run.blockedHosts.length > 1 ? 's' : '') + '</small>' : '';
-		const steps = Array.isArray(run.steps) && run.steps.length ? band(run.steps) : '—';
+		const steps = (Array.isArray(run.steps) && run.steps.length ? band(run.steps) : '—') + brokenRules(run);
 		return '<tr><td>' + esc(run.id) + '</td><td>' + esc(run.config) + '</td><td>' + pill(label, tone) + hosts + '</td><td>' + check + '</td><td>' + cost + '</td><td>' + wall + '</td><td>' + diff + '</td><td>' + steps + '</td><td>' + link + '</td></tr>';
 	});
 	return '<table class="ev-table ev-runs"><thead>' + head + '</thead><tbody>' + rows.join('') + '</tbody></table>' + (seen.size ? legend(seen) : '');
@@ -366,6 +384,8 @@ function campaignCell(cell, more = '') {
 	if (cell.metrics?.toolCalls) lines.push(campaignLine('appels', cell.metrics.toolCalls, (value) => signed(value, 1), true));
 	// The findings per run of each grader: a finer signal than the flagged runs. A report saved before the count has none.
 	for (const [name, grader] of Object.entries(cell.graders ?? {})) if (grader.findings) lines.push(campaignLine('remarques ' + esc(name), grader.findings, (value) => signed(value, 2), true));
+	// The share of runs that pass each trajectory expectation, in points.
+	for (const [name, rule] of Object.entries(cell.expectations ?? {})) lines.push(campaignLine('règle ' + esc(name), rule, points, false));
 	lines.push('<span class="ev-range">' + cell.pass.config.passed + '/' + cell.pass.config.n + ' contre ' + cell.pass.reference.passed + '/' + cell.pass.reference.n + '</span>');
 	return '<td>' + lines.join('<br>') + more + '</td>';
 }
