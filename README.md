@@ -10,7 +10,7 @@ Everything runs on your machine. The tool reads `~/.claude/projects`, writes its
 
 ## Requirements
 
-- Node.js 23.6 or later. The tool runs TypeScript directly with Node's type stripping. Tested on Node 24.
+- Node.js 23.6 or later. The tool runs TypeScript directly with Node's type stripping. Tested on Node 26, the current LTS.
 - Claude Code transcripts in `~/.claude/projects`.
 
 ## Quick start
