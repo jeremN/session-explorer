@@ -92,6 +92,8 @@ The viewer reads `updates.jsonl` in each folder of `~/.grok/sessions` (or `$GROK
 
 The configuration file is optional. The tool reads `$SESSION_EXPLORER_CONFIG`, or else `~/.config/session-explorer/config.json`.
 
+Each tool checks the whole file when it reads it. An unknown field, a wrong type or a bad regular expression stops the tool, and the error names the field and the file, for example `config.brain.paths[0]: ( is not a valid regular expression`.
+
 ```json
 {
   "projects": "-Code-my-app(--.*)?$",

@@ -7,17 +7,26 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { readConfig } from '../core/config.ts';
 import type { Config } from '../core/config.ts';
 import { SpecError } from './spec-error.ts';
 
 const NAME = /\$?\$\{([A-Z_][A-Z0-9_]*)\}/g;
 const RUNTIME = (name: string) => name.startsWith('EVAL_') && name !== 'EVAL_RUNNER';
 
+// The config file for the runner: an invalid file is a spec error, with exit code 2.
+export function runnerConfig(): Config {
+	try {
+		return readConfig();
+	} catch (error) {
+		throw new SpecError((error as Error).message);
+	}
+}
+
 // The values of the variables: `vars` of the config, plus EVAL_RUNNER (this folder).
 export function specVars(config: Config = {}): Record<string, string> {
 	const values: Record<string, string> = {};
 	for (const [name, value] of Object.entries(config.vars ?? {})) {
-		if (typeof value !== 'string') throw new SpecError(`config vars.${name}: must be a string`);
 		values[name] = value.startsWith('~/') || value === '~' ? join(homedir(), value.slice(1)) : value;
 	}
 	values.EVAL_RUNNER = import.meta.dirname;

@@ -309,7 +309,7 @@ function main() {
 	};
 	const days = Number(argument('--days') ?? 14);
 	const baselineDays = Number(argument('--baseline-days') ?? 60);
-	const config = readConfig() as ReturnType<typeof readConfig> & { heartbeat?: { projects?: string[] } };
+	const config = readConfig();
 	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
 	const projectDirs = [
 		...new Set([...process.argv.flatMap((flag, index) => (flag === '--project' ? [process.argv[index + 1]] : [])), ...(config.heartbeat?.projects ?? [])])
