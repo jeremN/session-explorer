@@ -1,0 +1,30 @@
+[
+  {
+    "type": "dependency",
+    "from": "session-explorer/launcher.ts",
+    "to": "eval-runner/spec.ts",
+    "unresolvedTo": "../eval-runner/spec.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "explorer-imports-no-runner"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "session-explorer/launcher.ts",
+    "to": "eval-runner/stats.ts",
+    "unresolvedTo": "../eval-runner/stats.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "explorer-imports-no-runner"
+    }
+  }
+]

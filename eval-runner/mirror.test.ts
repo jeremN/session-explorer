@@ -8,7 +8,8 @@ import { after, before, test } from 'node:test';
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
 import { mirrorPath, prepareMirror } from './mirror.ts';
-import { createWorkspace, resolveBase } from './workspace.ts';
+import { createWorkspace } from './workspace.ts';
+import { resolveBase } from './git.ts';
 
 let root: string;
 const git = async (cwd: string, ...args: string[]) => {

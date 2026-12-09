@@ -8,7 +8,8 @@ import { setupFiles } from './command.ts';
 import { previewEdits } from './edits.ts';
 import { realExec } from './exec.ts';
 import type { Edit } from './spec.ts';
-import { collectDiff, createWorkspace, placeHiddenTests, removeWorkspace, resolveBase, sourceStatus, statusChange, treeWarning } from './workspace.ts';
+import { collectDiff, createWorkspace, placeHiddenTests, removeWorkspace, sourceStatus, statusChange, treeWarning } from './workspace.ts';
+import { resolveBase } from './git.ts';
 
 let root: string;
 let repo: string;

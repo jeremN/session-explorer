@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { test } from 'node:test';
 
-import { SpecError } from './spec.ts';
+import { SpecError } from './spec-error.ts';
 import { expandVars, specVars, usedVars } from './vars.ts';
 
 test('expands a name in every string, nested in objects and arrays', () => {

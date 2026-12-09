@@ -23,13 +23,15 @@ import type { Exec } from './exec.ts';
 import { rulesOf, verdictsOf } from './expectations.ts';
 import { behaviorFiles, scoreFiles, scoreRun } from './score.ts';
 import { copyRegular, redactFiles, redactText } from './leak.ts';
-import { SpecError, loadSpec } from './spec.ts';
+import { loadSpec } from './spec.ts';
+import { SpecError } from './spec-error.ts';
 import type { AgentName, Config, Spec } from './spec.ts';
 import { agentGraderProblem, gradeRuns } from './grade.ts';
 import { prepareMirror } from './mirror.ts';
 import { aggregate } from './stats.ts';
 import type { RunRecord, Status } from './stats.ts';
-import { changeNote, collectDiff, createWorkspace, removeWorkspace, resolveBase, sourceStatus, treeWarning, writeFullPatch } from './workspace.ts';
+import { changeNote, collectDiff, createWorkspace, removeWorkspace, sourceStatus, treeWarning, writeFullPatch } from './workspace.ts';
+import { resolveBase } from './git.ts';
 import { EVAL } from '../core/schema.ts';
 
 const USAGE = `Usage: node eval-runner/run.ts <spec.json> [--dry-run] [--runs N] [--only <config>[,<config>]] [--keep] [--no-cache] [--no-grade] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]

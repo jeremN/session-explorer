@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Config } from '../core/config.ts';
-import { SpecError } from './spec.ts';
+import { SpecError } from './spec-error.ts';
 
 const NAME = /\$?\$\{([A-Z_][A-Z0-9_]*)\}/g;
 const RUNTIME = (name: string) => name.startsWith('EVAL_') && name !== 'EVAL_RUNNER';
