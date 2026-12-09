@@ -10,6 +10,7 @@
   },
   "packageManager": "pnpm@11.8.0",
   "scripts": {
+    "check": "pnpm typecheck && pnpm deps && pnpm test",
     "typecheck": "tsc -p .",
     "deps": "depcruise --config .dependency-cruiser.cjs --ignore-known .dependency-cruiser-known-violations.json cache-warn context-tracer core eval-runner hook-heartbeat readers session-explorer",
     "deps:baseline": "depcruise-baseline --config .dependency-cruiser.cjs --output-to .dependency-cruiser-known-violations.json cache-warn context-tracer core eval-runner hook-heartbeat readers session-explorer",
