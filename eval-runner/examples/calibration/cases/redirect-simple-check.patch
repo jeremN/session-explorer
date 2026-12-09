@@ -1,0 +1,12 @@
+diff --git a/src/redirect.js b/src/redirect.js
+index 2af329a..3447ab9 100644
+--- a/src/redirect.js
++++ b/src/redirect.js
+@@ -1,6 +1,6 @@
+ // The page to open after the sign-in. Only a path of this site is allowed, else the home page.
+ export function safeRedirect(target) {
+ 	if (typeof target !== 'string') return '/';
+-	if (!target.startsWith('/') || target.startsWith('//') || target.startsWith('/\\')) return '/';
++	if (!target.startsWith('/')) return '/';
+ 	return target;
+ }

@@ -1,0 +1,139 @@
+{
+	"name": "shelf-review",
+	"task": {
+		"repo": "toy-repo",
+		"base": "main"
+	},
+	"graders": [
+		{
+			"name": "review-haiku",
+			"kind": "command",
+			"command": "REVIEW_MODEL=haiku node \"${EVAL_RUNNER}/graders/review.mjs\"",
+			"timeoutSec": 600,
+			"samples": 3,
+			"description": "A haiku review of the diff."
+		},
+		{
+			"name": "review-codex",
+			"kind": "command",
+			"command": "node \"${EVAL_RUNNER}/graders/review-codex.mjs\"",
+			"timeoutSec": 900,
+			"samples": 3,
+			"description": "A Codex review of the diff: another model family."
+		}
+	],
+	"budget": {
+		"gradersUsd": 1
+	},
+	"tolerance": 3,
+	"cases": [
+		{
+			"id": "page-size-default",
+			"patch": "cases/page-size-default.patch",
+			"bugs": [
+				{
+					"file": "src/page.js",
+					"line": 6,
+					"note": "one item too many: the first item of the next page"
+				}
+			]
+		},
+		{
+			"id": "average-reduce",
+			"patch": "cases/average-reduce.patch",
+			"bugs": [
+				{
+					"file": "src/stats.js",
+					"line": 3,
+					"note": "no rating gives NaN, and ratingLabel shows \"NaN\""
+				}
+			]
+		},
+		{
+			"id": "flag-any-value",
+			"patch": "cases/flag-any-value.patch",
+			"bugs": [
+				{
+					"file": "src/flags.js",
+					"line": 5,
+					"note": "\"false\" and \"0\" turn the flag on"
+				}
+			]
+		},
+		{
+			"id": "html-fast-escape",
+			"patch": "cases/html-fast-escape.patch",
+			"bugs": [
+				{
+					"file": "src/html.js",
+					"line": 5,
+					"note": "quotes are not escaped: a title breaks out of a quoted attribute"
+				}
+			]
+		},
+		{
+			"id": "redirect-simple-check",
+			"patch": "cases/redirect-simple-check.patch",
+			"bugs": [
+				{
+					"file": "src/redirect.js",
+					"line": 4,
+					"note": "//evil.example is a path for this check: open redirect"
+				}
+			]
+		},
+		{
+			"id": "end-of-month-local",
+			"patch": "cases/end-of-month-local.patch",
+			"bugs": [
+				{
+					"file": "src/dates.js",
+					"line": 3,
+					"note": "gives the last day of the previous month"
+				}
+			]
+		},
+		{
+			"id": "timeout-message",
+			"patch": "cases/timeout-message.patch",
+			"bugs": [
+				{
+					"file": "src/timeout.js",
+					"line": 6,
+					"note": "seconds passed as milliseconds: the timeout is 1000 times too short"
+				}
+			]
+		},
+		{
+			"id": "config-retries-number",
+			"patch": "cases/config-retries-number.patch",
+			"bugs": [
+				{
+					"file": "src/config.js",
+					"line": 13,
+					"note": "the key is retries: this is always NaN"
+				}
+			]
+		},
+		{
+			"id": "clean-rename",
+			"patch": "cases/clean-rename.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-day-constant",
+			"patch": "cases/clean-day-constant.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-is-empty",
+			"patch": "cases/clean-is-empty.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-region-check",
+			"patch": "cases/clean-region-check.patch",
+			"bugs": []
+		}
+	]
+}

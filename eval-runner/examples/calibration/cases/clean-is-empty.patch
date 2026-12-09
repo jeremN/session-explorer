@@ -1,0 +1,14 @@
+diff --git a/src/stats.js b/src/stats.js
+index 4789786..45de304 100644
+--- a/src/stats.js
++++ b/src/stats.js
+@@ -1,6 +1,8 @@
++export const isEmpty = (values) => values.length === 0;
++
+ // The mean of the ratings of a book. A book with no rating has no mean.
+ export function average(values) {
+-	if (values.length === 0) return null;
++	if (isEmpty(values)) return null;
+ 	let sum = 0;
+ 	for (const value of values) sum += value;
+ 	return sum / values.length;

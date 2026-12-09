@@ -1,0 +1,15 @@
+diff --git a/src/page.js b/src/page.js
+index ec524f1..032b80d 100644
+--- a/src/page.js
++++ b/src/page.js
+@@ -2,8 +2,8 @@
+ export function paginate(items, page, size) {
+ 	if (!Number.isInteger(page) || page < 1) throw new RangeError('page must be an integer from 1');
+ 	if (!Number.isInteger(size) || size < 1) throw new RangeError('size must be an integer from 1');
+-	const start = (page - 1) * size;
+-	return items.slice(start, start + size);
++	const first = (page - 1) * size;
++	return items.slice(first, first + size);
+ }
+ 
+ // The count of pages for a list of `total` items.

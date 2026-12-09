@@ -33,7 +33,8 @@
     "eval:edits": "node eval-runner/edits.ts",
     "eval:campaign": "node eval-runner/campaign.ts",
     "eval:campaign-report": "node eval-runner/campaign-report.ts",
-    "eval:oracle": "node eval-runner/oracle.ts"
+    "eval:oracle": "node eval-runner/oracle.ts",
+    "eval:calibrate": "node eval-runner/calibrate.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

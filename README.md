@@ -401,6 +401,65 @@ A review grader reads a diff that an agent wrote, with a model and your login. O
 - The grade key holds the image tag. A grade on the host and a grade in the container have different keys.
 - `agentContainer` cannot go with `container` or `passEnv`.
 
+### Calibrate the graders
+
+A grader count tells nothing when the grader is wrong. A calibration measures a grader on cases with a known answer:
+
+- the recall: the seeded bugs that the grader finds, out of all the seeded bugs;
+- the false findings: the findings that match no seeded bug, per case;
+- the clean cases flagged: a clean case is a correct change with no bug.
+
+```bash
+pnpm eval:calibrate <calibration.json> [--out DIR] [--docker P] [--force]
+```
+
+**Warning:** each case costs one grader call per sample and per grader. Set `budget.gradersUsd` before the first pass.
+
+The calibration file:
+
+```json
+{
+  "name": "shelf-review",
+  "task": { "repo": "toy-repo", "base": "main" },
+  "graders": [{ "name": "review-haiku", "kind": "command", "command": "REVIEW_MODEL=haiku node \"${EVAL_RUNNER}/graders/review.mjs\"", "samples": 3 }],
+  "budget": { "gradersUsd": 1 },
+  "tolerance": 3,
+  "cases": [
+    { "id": "page-size-default", "patch": "cases/page-size-default.patch", "bugs": [{ "file": "src/page.js", "line": 6, "note": "one item too many" }] },
+    { "id": "clean-rename", "patch": "cases/clean-rename.patch", "bugs": [] }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `task` | `repo` (relative to the file), `base` (default `HEAD`), and the optional `setup`, `container` and `mirror` of a spec. |
+| `graders` | The graders, with the schema of a spec. `${EVAL_RUNNER}` and the other variables of a spec work. |
+| `budget.gradersUsd` | Required. The cap of the grader calls of one pass. |
+| `tolerance` | The line distance for a match, from 0 to 50. Default 3. |
+| `cases[].patch` | A diff at the base, relative to the file. |
+| `cases[].bugs` | The answer key: `file`, `line` (in the new file) and an optional `note`. An empty list makes a clean case. |
+
+How it works:
+
+- No agent runs. Each case becomes a run of the config `calibration` in an eval folder, `<out>/<timestamp>-<name>/`, with the case patch as `diff.patch`. The default `out` is `eval-runner/out/calibrations`.
+- `grade.ts` grades the folder as it grades an eval: new clone, setup, patch, samples, budget, container. A blind grader never sees the case id. The grade cache is `<out>/cache/grades`, so a second pass with the same patches and graders costs nothing. `--force` runs every grader again.
+- A finding matches a bug when it names the same file and a line within `tolerance` of the bug line. A finding with no line matches no bug.
+- With samples, a bug is found when more than half of the `ok` samples find it. The false findings of a case are a mean over its `ok` samples. A clean case follows the merged verdict of the grader (`merge`).
+- A case whose grade is not `ok` counts in no rate. The output lists it under "Not graded".
+- Each rate has a 95 % Wilson interval. With fewer than 30 bugs, the output says that the interval is wide.
+- The output: one block per grader, then one line per case. `calibration.json` (schema `eval-runner/calibration/v1`) goes next to `eval.json`, with the score of each case.
+- Exit codes: 0 done, 1 a grade has the status `error`, 2 an invalid file or option.
+
+**Example set.** `eval-runner/examples/calibration/` holds a small invented library (`toy/`), 8 patches that each seed one bug and 4 clean patches. The library has review rules in its `AGENTS.md`. Build its git repository first, then calibrate:
+
+```bash
+node eval-runner/examples/make-calibration-toy.ts   # writes eval-runner/examples/calibration/toy-repo (ignored by git)
+pnpm eval:calibrate eval-runner/examples/calibration/calibration.json
+```
+
+The example runs `review.mjs` on haiku and `review-codex.mjs`, 3 samples each: 12 cases x 3 samples = 36 calls per grader, 72 in all. Codex prints no cost, so only the haiku calls count in the budget.
+
 ### Measure a change to a CLAUDE.md, an AGENTS.md or a skill
 
 `pnpm eval:diff <spec.json> --file <path> [--config <name>] [--runs 3] [--max-runs 10]` runs the task of the spec twice per round: `before` gets the file as it is at `HEAD`, `after` gets the working tree. Both start from the first config of the spec (or `--config`).

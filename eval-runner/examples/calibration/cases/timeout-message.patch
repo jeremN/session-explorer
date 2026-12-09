@@ -1,0 +1,14 @@
+diff --git a/src/timeout.js b/src/timeout.js
+index 9eafa6f..9f5f584 100644
+--- a/src/timeout.js
++++ b/src/timeout.js
+@@ -2,7 +2,8 @@
+ export function withTimeout(promise, seconds) {
+ 	let timer;
+ 	const late = new Promise((_, reject) => {
+-		timer = setTimeout(() => reject(new Error(`no answer after ${seconds} s`)), seconds * 1000);
++		const message = `no answer after ${seconds} s`;
++		timer = setTimeout(() => reject(new Error(message)), seconds);
+ 	});
+ 	return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+ }

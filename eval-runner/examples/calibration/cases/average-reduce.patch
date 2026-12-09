@@ -1,0 +1,15 @@
+diff --git a/src/stats.js b/src/stats.js
+index 4789786..d5b02ea 100644
+--- a/src/stats.js
++++ b/src/stats.js
+@@ -1,9 +1,6 @@
+ // The mean of the ratings of a book. A book with no rating has no mean.
+ export function average(values) {
+-	if (values.length === 0) return null;
+-	let sum = 0;
+-	for (const value of values) sum += value;
+-	return sum / values.length;
++	return values.reduce((sum, value) => sum + value, 0) / values.length;
+ }
+ 
+ // The rating shown on the page: one decimal, or a dash.

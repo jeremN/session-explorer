@@ -3,3 +3,4 @@ eval-runner/out/
 .DS_Store
 node_modules/
 .pnpm-store/
+eval-runner/examples/calibration/toy-repo/
