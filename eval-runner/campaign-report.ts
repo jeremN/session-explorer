@@ -328,10 +328,18 @@ export function gateOf(report: Report, maxDrop = 0): GateFailure[] {
 	return failures;
 }
 
-export function renderGate(failures: GateFailure[], reference: string, maxDrop: number): string {
+// A gate that compared nothing is no pass: only the reference has counted runs, or every run of the other configs is
+// skipped or an infra failure.
+export const gateFails = (report: Report, failures: GateFailure[]) => failures.length > 0 || report.configs.length === 0;
+
+export function renderGate(report: Report, failures: GateFailure[], maxDrop: number): string {
+	const { reference } = report;
 	const limit = maxDrop === 0 ? 'below 0' : `below -${Math.round(maxDrop * 100)} pts`;
-	if (!failures.length) return `Gate: pass. No config has a pooled 95 % interval ${limit} against ${reference}.`;
-	return [`Gate: fail. ${failures.length} ${failures.length === 1 ? 'measure has' : 'measures have'} a pooled 95 % interval ${limit} against ${reference}:`, ...failures.map((failure) => `  ${failure.config}, ${failure.measure}: ${points(failure.diff)} [${points(failure.ci[0])}, ${points(failure.ci[1])}]`)].join('\n');
+	// The pooled interval mixes two measurements there: the gate repeats the warnings.
+	const warnings = (report.warnings ?? []).map((warning) => `\n  Warning: ${warning}`).join('');
+	if (!report.configs.length) return `Gate: fail. No config was compared against ${reference}: no other config has a counted run with a verdict.${warnings}`;
+	if (!failures.length) return `Gate: pass. No config has a pooled 95 % interval ${limit} against ${reference}.${warnings}`;
+	return [`Gate: fail. ${failures.length} ${failures.length === 1 ? 'measure has' : 'measures have'} a pooled 95 % interval ${limit} against ${reference}:`, ...failures.map((failure) => `  ${failure.config}, ${failure.measure}: ${points(failure.diff)} [${points(failure.ci[0])}, ${points(failure.ci[1])}]`)].join('\n') + warnings;
 }
 
 function main(argv: string[]): number {
@@ -374,8 +382,9 @@ function main(argv: string[]): number {
 		}
 		const drop = (maxDrop ?? 0) / 100;
 		const failures = gateOf(report, drop);
-		console.log(json ? JSON.stringify({ ...report, gate: { maxDrop: drop, failures } }, null, 2) : `${renderReport(report)}\n\n${renderGate(failures, reference, drop)}`);
-		return failures.length ? 1 : 0;
+		const fails = gateFails(report, failures);
+		console.log(json ? JSON.stringify({ ...report, gate: { maxDrop: drop, pass: !fails, failures } }, null, 2) : `${renderReport(report)}\n\n${renderGate(report, failures, drop)}`);
+		return fails ? 1 : 0;
 	} catch (error) {
 		console.error((error as Error).message);
 		return 2;
