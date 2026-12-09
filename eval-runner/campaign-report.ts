@@ -16,7 +16,8 @@ export type ReportOptions = { reference: string; resamples?: number; seed?: numb
 type Pair = { config: number; reference: number };
 // `power`: the runs per config that would confirm the two rates. `visible`: the smallest difference from the rate of the
 // reference that the two samples can show. `infra`: the runs left out, because their check failed for an infra reason.
-export type PassStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; visible?: number; infra?: Pair };
+// `ceiling`: the reference passed every run, so the config cannot show a gain there.
+export type PassStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; visible?: number; infra?: Pair; ceiling?: true };
 // `config` and `reference`: the median of the values. `diff`: the stratified difference of the medians.
 export type MetricStat = { config: number; reference: number; n: Pair; diff: number; p: number; ci: [number, number] };
 // `findings`: the mean count of findings per run, a finer signal than the share of flagged runs when the verdict of a
@@ -24,7 +25,7 @@ export type MetricStat = { config: number; reference: number; n: Pair; diff: num
 export type CountStat = { config: number; reference: number; diff: number; p: number; ci: [number, number] };
 export type FlagStat = { config: { flagged: number; n: number }; reference: { flagged: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; findings?: CountStat };
 // A trajectory expectation (session-explorer/expect.ts): the runs that pass it, out of the runs with a pass or fail verdict.
-export type ExpectStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number };
+export type ExpectStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; ceiling?: true };
 // `expectations`: absent when no run of the cell has a verdict.
 export type Cell = { n: Pair; pass: PassStat; metrics: Record<string, MetricStat>; graders: Record<string, FlagStat>; expectations?: Record<string, ExpectStat> };
 export type ConfigReport = { name: string; perSpec: Record<string, Cell>; pooled: Cell };
@@ -100,7 +101,8 @@ function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resample
 		ci: [ci.low, ci.high],
 		power: powerRuns(rates.config, rates.reference, { seed: seedOf(seed, `${label}|pass|power`), simulations: 1000 }),
 		...(visible === undefined ? {} : { visible }),
-		...(infra.config + infra.reference === 0 ? {} : { infra })
+		...(infra.config + infra.reference === 0 ? {} : { infra }),
+		...(passed.reference === n.reference ? { ceiling: true as const } : {})
 	};
 
 	const metrics: Record<string, MetricStat> = {};
@@ -152,7 +154,8 @@ function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resample
 			diff: interval.diff,
 			p: fisherExact(hits.config, counts.config - hits.config, hits.reference, counts.reference - hits.reference),
 			ci: [interval.low, interval.high],
-			power: powerRuns(hits.config / counts.config, hits.reference / counts.reference, { seed: seedOf(seed, `${label}|expectation ${name}|power`), simulations: 1000 })
+			power: powerRuns(hits.config / counts.config, hits.reference / counts.reference, { seed: seedOf(seed, `${label}|expectation ${name}|power`), simulations: 1000 }),
+			...(hits.reference === counts.reference ? { ceiling: true as const } : {})
 		};
 	}
 	return { n, pass, metrics, graders, ...(Object.keys(expectations).length ? { expectations } : {}) };
@@ -189,6 +192,14 @@ const pText = (p: number) => (p < 0.001 ? 'p <0.001' : `p ${p.toFixed(3)}`);
 // No power without an observed difference: the rates are equal, so no sample size is the answer.
 const powerText = (power: number | undefined, diff: number) => (diff === 0 ? 'power: no observed difference' : power === undefined ? 'power: over 200 runs' : `80 % power: ${power} runs`);
 
+// The rows where the reference passed every run: a gain cannot show there. A few runs make it weak evidence, so the line
+// gives the counts.
+function ceilingLine(reference: string, rows: [string, { passed: number; n: number } | undefined][]) {
+	const full = rows.filter((row): row is [string, { passed: number; n: number }] => row[1] !== undefined);
+	if (!full.length) return [];
+	return [`    ceiling: ${reference} passed every run of ${full.map(([label, counts]) => `${label} (${counts.passed}/${counts.n})`).join(', ')}. No gain can show there.`];
+}
+
 // The text table: for each config, one line per spec and one pooled line, for the pass rate, each metric and each grader.
 export function renderReport(report: Report): string {
 	const lines: string[] = [`Report: each config against ${report.reference}. ${report.resamples} resamples, seed ${report.seed}. Intervals are 95 %.`];
@@ -201,6 +212,7 @@ export function renderReport(report: Report): string {
 			const { pass } = cell;
 			lines.push(`    ${label.padEnd(width)}${`${pass.config.passed}/${pass.config.n}`.padStart(6)} ${percent(rate(pass.config, pass.config.passed)).padStart(6)} vs ${`${pass.reference.passed}/${pass.reference.n}`.padStart(5)} ${percent(rate(pass.reference, pass.reference.passed)).padStart(6)}   ${points(pass.diff)} [${points(pass.ci[0])}, ${points(pass.ci[1])}]  Fisher ${pText(pass.p)}  ${powerText(pass.power, pass.diff)}${pass.infra ? `  infra failures left out: ${pass.infra.config} and ${pass.infra.reference} (as failures: ${pass.config.passed}/${pass.config.n + pass.infra.config} vs ${pass.reference.passed}/${pass.reference.n + pass.infra.reference})` : ''}`);
 		}
+		lines.push(...ceilingLine(report.reference, rows.map(([label, cell]) => [label, cell.pass.ceiling ? cell.pass.reference : undefined])));
 		const keys = [...new Set(rows.flatMap(([, cell]) => Object.keys(cell.metrics)))];
 		for (const key of keys) {
 			lines.push(`  ${key} (median)`);
@@ -234,6 +246,7 @@ export function renderReport(report: Report): string {
 				if (!rule) continue;
 				lines.push(`    ${label.padEnd(width)}${`${rule.config.passed}/${rule.config.n}`.padStart(6)} ${percent(rate(rule.config, rule.config.passed)).padStart(6)} vs ${`${rule.reference.passed}/${rule.reference.n}`.padStart(5)} ${percent(rate(rule.reference, rule.reference.passed)).padStart(6)}   ${points(rule.diff)} [${points(rule.ci[0])}, ${points(rule.ci[1])}]  Fisher ${pText(rule.p)}  ${powerText(rule.power, rule.diff)}`);
 			}
+			lines.push(...ceilingLine(report.reference, rows.map(([label, cell]) => [label, cell.expectations?.[name]?.ceiling ? cell.expectations[name].reference : undefined])));
 		}
 	}
 	return lines.join('\n');

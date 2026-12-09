@@ -65,3 +65,11 @@ test('the sample clause: the runs for the observed difference, else the smallest
 	// A report saved before the figure.
 	assert.equal(last({}), '25 runs contre 25.');
 });
+
+test('the sample clause of a ceiling: the reference passed every run, so no gain can show', () => {
+	const ceiling = { ...pass([25, 25], [25, 25], 0, 1, [0, 0]), ceiling: true };
+	assert.match(verdictOf('x', cell({ pass: ceiling })).text, /25 runs contre 25 : la référence réussit tous ses runs, aucun gain de réussite ne peut se voir\.$/);
+	// A net loss stays the first fact.
+	const loss = { ...pass([10, 25], [25, 25], -0.6, 0.001, [-0.8, -0.4]), ceiling: true };
+	assert.match(verdictOf('x', cell({ pass: loss })).text, /^x réussit moins souvent[\s\S]*25 runs contre 25\.$/);
+});
