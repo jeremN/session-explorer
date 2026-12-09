@@ -47,7 +47,7 @@ Merge requests created: 40 in 15 sessions. These sessions cost 350 dollars (35 %
 | `... --agent codex` | Read the sessions of these agents only: `claude`, `codex`, `opencode`, `grok`, or several with a comma |
 | `... --waste` | Also print the waste table, one per agent |
 | `... --expect` | Also print the verdicts of the [trajectory expectations](#trajectory-expectations), one table per agent |
-| `... --serve [--port 4173]` | Also serve the viewer |
+| `... --serve [--port 4173]` | Also serve the viewer, with the [live search](#live-search) |
 | `node context-tracer/tracer.ts [--agent codex] [--json]` | Print the knowledge-base verdicts per week, for each agent |
 | `node hook-heartbeat/heartbeat.ts [--json]` | Tell, for each configured hook, when it last fired and whether it looks dead |
 | `node eval-runner/run.ts <spec.json> [--dry-run]` | Run one task under several configurations (see [Eval runner](#eval-runner)) |
@@ -87,6 +87,17 @@ The viewer reads `updates.jsonl` in each folder of `~/.grok/sessions` (or `$GROK
 - A shell command that exits with a code other than 0 counts as an error. A grep with no match does not.
 - Each sample session holds one prompt. The reader takes the usage of a turn as the usage of that turn only, not a running total: no sample proves it.
 - Grok calls an MCP tool through `use_tool`. The tracer does not see a qmd search made that way, so the brain verdict of a Grok task is not proven.
+
+### Live search
+
+With `--serve`, the viewer has a second search box under the session picker: "Chercher dans le texte des sessions". It searches the text of the sessions, not only their titles.
+
+- What it reads: the user prompts, the text of the assistant, and each tool call (its name and its string arguments, for example a shell command). It does not read the tool results.
+- When: at each search. The server reads the transcripts again through the readers of the build (`--agent`, `--projects`). It sees a session that the last build did not write: that hit shows without a link.
+- What it keeps: nothing. No index, no cache, no file, and no log of the query or of the hits.
+- The match: a text that holds the query, case ignored. The query has 3 to 200 characters.
+- Caps: 50 hits (`limit`, at most 200), 3 hits per session, 2000 sessions read, 5 seconds, sessions of the last 30 days (`days`, at most 365). When a cap stops the scan, the answer says which one.
+- Access: `GET /api/search?q=<text>[&limit=N][&days=N]`, with the same checks as the other routes: Host `127.0.0.1` or `localhost`, and the token of the page. The static files of `session-explorer/out/` have no search.
 
 ## Configuration
 

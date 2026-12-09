@@ -132,6 +132,9 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 .tbl th:first-child,.tbl td:first-child,.tbl th:nth-child(2),.tbl td:nth-child(2){text-align:left}
 .find{display:flex;flex-wrap:wrap;gap:6px}
 .find[hidden]{display:none}
+#fulltext{margin-top:6px}
+#fulltext .btn{min-height:34px}
+.picker a.sess{color:inherit;text-decoration:none}
 .find input,.find select{min-width:0;min-height:34px;background:var(--surface);color:var(--ink);border:0;border-radius:var(--r-inset);padding:0 8px;font:400 12px var(--font-ui)}
 .find input{flex:1 1 160px}
 .find input:focus-visible,.find select:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
@@ -245,6 +248,11 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
         </select>
       </div>
       <ol id="sessions" hidden></ol>
+      <form class="find" id="fulltext" role="search" hidden>
+        <input id="ft" type="search" minlength="3" maxlength="200" placeholder="Chercher dans le texte des sessions : demandes, réponses, commandes" aria-label="Chercher dans le texte des sessions" aria-controls="hits" autocomplete="off">
+        <button class="btn" type="submit">Chercher</button>
+      </form>
+      <ol id="hits" aria-live="polite" hidden></ol>
     </nav>
     <div class="seg" role="group" aria-label="Univers">
       <button type="button" data-universe="observation" aria-pressed="true">Observation</button>
@@ -354,6 +362,7 @@ import { AGENT_NAMES, adapt, agentOf, costText, esc, failedRules, known, ruleNam
 import { pill, stat, wireSeg } from './ui.mjs';
 import { mountLaunch } from './launch.mjs';
 import { renderGlossary } from './glossary.mjs';
+import { renderHits } from './search.mjs';
 import { editsPaths, evalPath, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderWatch } from './evals.mjs';
 document.querySelectorAll('.seg').forEach(wireSeg);
 const $=s=>document.querySelector(s);
@@ -1121,12 +1130,30 @@ $('#q').addEventListener('click',()=>openPicker(true));
 $('#sort').addEventListener('change',()=>{applyFilter();openPicker(true)});
 $('#agent').addEventListener('change',()=>{applyFilter();openPicker(true)});
 $('#rule').addEventListener('change',()=>{applyFilter();openPicker(true)});
-document.addEventListener('pointerdown',ev=>{if(!$('#picker').contains(ev.target))openPicker(false)});
+document.addEventListener('pointerdown',ev=>{if(!$('#picker').contains(ev.target)){openPicker(false);$('#hits').hidden=true}});
+// The live search needs the server: the page carries its token only when the server serves it. The server reads the
+// transcripts at each request and keeps nothing.
+const SEARCH_TOKEN=document.querySelector('meta[name="launch-token"]')?.content;
+$('#fulltext').hidden=!SEARCH_TOKEN;
+$('#fulltext').addEventListener('submit',async ev=>{
+  ev.preventDefault();
+  const q=$('#ft').value.trim(),ol=$('#hits');
+  openPicker(false);ol.hidden=false;
+  if(q.length<3){ol.innerHTML='<li class="note">3 caractères au moins.</li>';return}
+  ol.innerHTML='<li class="note">Recherche en cours…</li>';
+  try{
+    const r=await fetch('/api/search?q='+encodeURIComponent(q),{headers:{'x-launch-token':SEARCH_TOKEN}});
+    const v=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(r.status===403?'Le serveur a redémarré : rechargez la page.':r.status===404?'Ce serveur ne connaît pas la recherche : relancez-le.':v.error||'Erreur '+r.status);
+    ol.innerHTML=renderHits(v,new Set((INDEX?.sessions||[]).map(row=>row.id)));
+  }catch(error){ol.innerHTML='<li class="note">'+esc(error.message)+'</li>'}
+});
+$('#hits').addEventListener('click',ev=>{if(ev.target.closest('a'))$('#hits').hidden=true});
 $('#picker').addEventListener('keydown',ev=>{
-  if(ev.key==='Escape'){openPicker(false);$('#q').blur();return}
+  if(ev.key==='Escape'){openPicker(false);$('#hits').hidden=true;$('#q').blur();return}
   if(ev.key!=='ArrowDown'&&ev.key!=='ArrowUp')return;
   const rows=[...document.querySelectorAll('#sessions .sess')];
-  if(!rows.length||ev.target===$('#sort')||ev.target===$('#agent')||ev.target===$('#rule'))return;
+  if(!rows.length||ev.target===$('#sort')||ev.target===$('#agent')||ev.target===$('#rule')||$('#fulltext').contains(ev.target)||$('#hits').contains(ev.target))return;
   openPicker(true);
   const at=rows.indexOf(document.activeElement),next=ev.key==='ArrowDown'?at+1:at-1;
   if(next<0)$('#q').focus();else rows[Math.min(next,rows.length-1)].focus();

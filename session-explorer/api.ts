@@ -4,6 +4,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { LaunchError } from './launcher.ts';
 import type { Launcher, Suite } from './launcher.ts';
+import { searchParams } from './search.ts';
+import type { SearchResult } from './search.ts';
 
 const MAX_BODY = 64 * 1024;
 
@@ -55,9 +57,24 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
 	}
 }
 
-type Context = { launcher: Launcher; suites: () => Suite[]; token: string; port: number };
-type Route = { method: string; run: (body: unknown, context: Context) => unknown };
+// `search`: the live search over the sessions (search.ts). Absent, the route answers 404.
+export type Search = (asked: ReturnType<typeof searchParams>) => SearchResult;
+type Context = { launcher: Launcher; suites: () => Suite[]; token: string; port: number; search?: Search };
+type Route = { method: string; run: (body: unknown, context: Context, params: URLSearchParams) => unknown };
 const ROUTES: Record<string, Route> = {
+	'/api/search': {
+		method: 'GET',
+		run: (_body, { search }, params) => {
+			if (!search) throw new HttpError(404, 'inconnu');
+			let asked: ReturnType<typeof searchParams>;
+			try {
+				asked = searchParams(params);
+			} catch (error) {
+				throw new HttpError(400, (error as Error).message);
+			}
+			return search(asked);
+		}
+	},
 	'/api/suites': { method: 'GET', run: (_body, { suites }) => suites() },
 	'/api/campaigns/current': { method: 'GET', run: (_body, { launcher }) => launcher.current() },
 	'/api/campaigns/plan': { method: 'POST', run: (body, { launcher }) => launcher.plan(body) },
@@ -75,7 +92,7 @@ const ROUTES: Record<string, Route> = {
 
 // False when the path is not one of the API.
 export async function handleApi(request: IncomingMessage, response: ServerResponse, context: Context): Promise<boolean> {
-	const path = (request.url ?? '/').split('?')[0];
+	const [path, query = ''] = (request.url ?? '/').split('?');
 	if (!path.startsWith('/api/')) return false;
 	const answer = (status: number, value: unknown) => {
 		// A body that was not read to its end: the connection cannot serve another request.
@@ -88,7 +105,7 @@ export async function handleApi(request: IncomingMessage, response: ServerRespon
 		if (!route) throw new HttpError(404, 'inconnu');
 		if (request.method !== route.method) throw new HttpError(405, 'méthode refusée');
 		const body = route.method === 'POST' ? await readBody(request) : undefined;
-		answer(200, await route.run(body, context));
+		answer(200, await route.run(body, context, new URLSearchParams(query)));
 	} catch (error) {
 		answer(error instanceof HttpError || error instanceof LaunchError ? error.status : 500, { error: (error as Error).message });
 	}

@@ -43,7 +43,7 @@ before(async () => {
 	writeFileSync(join(root, 'evals', 'a.mjs'), '1');
 	for (const name of ['acceptance.log', 'other.log', 'transcript.jsonl']) writeFileSync(join(root, 'evals', name), '<script>1</script>');
 	writeFileSync(join(root, 'out', 'acceptance.log'), 'x');
-	server = createApp({ viewerDir: join(root, 'viewer'), outDir: join(root, 'out'), evalDir: join(root, 'evals'), launcher, suites: () => record('suites', [{ name: 's' }])(), token: TOKEN });
+	server = createApp({ viewerDir: join(root, 'viewer'), outDir: join(root, 'out'), evalDir: join(root, 'evals'), launcher, suites: () => record('suites', [{ name: 's' }])(), token: TOKEN, search: (asked) => record('search', { hits: [{ session: 's1', agent: 'claude', project: '-p', kind: 'prompt', snippet: '<b>flaky</b>' }], scanned: 1 })(asked) });
 	await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
 	port = serverPort = (server.address() as AddressInfo).port;
 });
@@ -71,7 +71,7 @@ const send = (method: string, path: string, headers: Record<string, string | und
 		call.end(body);
 	});
 
-const ROUTES = [['GET', '/api/suites'], ['GET', '/api/campaigns/current'], ['POST', '/api/campaigns/plan'], ['POST', '/api/campaigns'], ['POST', '/api/campaigns/current/stop']];
+const ROUTES = [['GET', '/api/search?q=flaky'], ['GET', '/api/suites'], ['GET', '/api/campaigns/current'], ['POST', '/api/campaigns/plan'], ['POST', '/api/campaigns'], ['POST', '/api/campaigns/current/stop']];
 
 test('a request without the right Host, Origin, type or token is 403, and calls nothing', async () => {
 	const everywhere = [{ 'x-launch-token': undefined }, { 'x-launch-token': '' }, { 'x-launch-token': 'b'.repeat(64) }, { 'x-launch-token': `${TOKEN}a` }, { 'x-launch-token': 'é'.repeat(32) }, { host: 'evil.example' }, { host: `evil.example:${port}` }];
@@ -198,5 +198,27 @@ test('end to end: the real campaign.ts with a fake agent, from the plan to the r
 		assert.deepEqual(saved.results.map((result: { status: string }) => result.status), ['ok', 'ok']);
 	} finally {
 		await new Promise((done) => app.close(done));
+	}
+});
+
+test('search: the query and the caps go to the search, a bad query is 400, and nothing is called', async () => {
+	const answer = await send('GET', '/api/search?q=%20flaky%20&limit=5&days=7');
+	assert.equal(answer.status, 200);
+	assert.equal(answer.headers['cache-control'], 'no-store');
+	// The snippet is data: the viewer escapes it.
+	assert.equal(JSON.parse(answer.text).hits[0].snippet, '<b>flaky</b>');
+	for (const path of ['/api/search', '/api/search?q=ab', '/api/search?q=flaky&limit=0', '/api/search?q=flaky&days=400']) assert.equal((await send('GET', path)).status, 400, path);
+	assert.equal((await send('POST', '/api/search?q=flaky', {}, '{}')).status, 405);
+	assert.deepEqual(calls, [['search', { query: 'flaky', limit: 5, days: 7 }]]);
+});
+
+test('search: a server without the search answers 404', async () => {
+	const bare = createApp({ viewerDir: join(root, 'viewer'), outDir: join(root, 'out'), evalDir: join(root, 'evals'), launcher, suites: () => [], token: TOKEN });
+	await new Promise<void>((done) => bare.listen(0, '127.0.0.1', done));
+	const barePort = (bare.address() as AddressInfo).port;
+	try {
+		assert.equal((await send('GET', '/api/search?q=flaky', {}, undefined, barePort)).status, 404);
+	} finally {
+		await new Promise((done) => bare.close(done));
 	}
 });
