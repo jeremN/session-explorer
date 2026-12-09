@@ -11,7 +11,7 @@ Everything runs on your machine. The tool reads `~/.claude/projects`, writes its
 ## Requirements
 
 - Node.js 23.6 or later. The tool runs TypeScript directly with Node's type stripping. Tested on Node 26, the current LTS.
-- To work on the code: `pnpm install`, then `pnpm test`, `pnpm typecheck` and `pnpm deps` (the import rules of `.dependency-cruiser.cjs`). The tests need no package.
+- To work on the code: `pnpm install`, then `pnpm check`: the type check, the import rules (`.dependency-cruiser.cjs`) and the tests. The tests alone need no package. The rules for a change are in [AGENTS.md](AGENTS.md).
 - Claude Code transcripts in `~/.claude/projects`.
 
 ## Quick start
