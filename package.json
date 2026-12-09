@@ -11,7 +11,7 @@
   "packageManager": "pnpm@11.8.0",
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "node --test '*/*.test.ts' 'eval-runner/container/*.test.ts'",
+    "test": "node --test $(git ls-files --cached --others --exclude-standard '*.test.ts')",
     "build": "node session-explorer/build.ts",
     "waste": "node session-explorer/build.ts --waste",
     "serve": "node session-explorer/build.ts --serve",
