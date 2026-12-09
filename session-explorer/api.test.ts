@@ -187,7 +187,7 @@ test('end to end: the real campaign.ts with a fake agent, from the plan to the r
 		const { key, ...plan } = await call('POST', '/api/campaigns/plan', request);
 		assert.deepEqual(plan, { runs: 2, maxUsd: 2, gradersUsd: 0 });
 		const { id } = await call('POST', '/api/campaigns', { ...request, key });
-		let state;
+		let state: Awaited<ReturnType<typeof call>>;
 		for (let turn = 0; turn < 300; turn++) {
 			state = await call('GET', '/api/campaigns/current');
 			if (!state.running) break;

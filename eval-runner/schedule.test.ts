@@ -21,7 +21,14 @@ const fake = (id: string, probeOf: Probe, attempts: Attempt[], { ms = 10, estima
 		try {
 			await new Promise<void>((resolve) => {
 				const timer = setTimeout(resolve, ms);
-				signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
+				signal.addEventListener(
+					'abort',
+					() => {
+						clearTimeout(timer);
+						resolve();
+					},
+					{ once: true }
+				);
 			});
 			if (signal.aborted) return { costUsd: 0, interrupted: true };
 			return attempts.shift() ?? { costUsd: 1 };

@@ -77,7 +77,7 @@ function refuseSymlinks(dir: string, relative: string) {
 // the file or a parent directory can be a symlink, and a read through it would edit a file outside the clone.
 function readForEdit(dir: string, path: string): string | undefined {
 	refuseSymlinks(dir, path);
-	let stat;
+	let stat: ReturnType<typeof lstatSync>;
 	try {
 		stat = lstatSync(join(dir, path));
 	} catch (error) {

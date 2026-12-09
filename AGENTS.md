@@ -4,10 +4,11 @@ These rules apply to every change in this repository. The README tells what the 
 
 ## Before you push
 
-Run `pnpm check`. It runs the type check, the import rules, the dead code check (knip) and the tests. The CI runs the same checks in three jobs: `typecheck`, `boundaries` (import rules and dead code), `test`.
+Run `pnpm check`. It runs the type check, the lint (Biome), the import rules, the dead code check (knip) and the tests. The CI runs the same checks in three jobs: `typecheck` (type check and lint), `boundaries` (import rules and dead code), `test`.
 
 - knip fails on a file, an export or a dependency that nothing uses. Delete the dead code. Do not export a name that only its own file uses.
 - A new entry point (a script that a hook, a container or a browser starts) goes in `entry` of `knip.json`.
+- `biome.json` turns off the rules that fight a deliberate idiom of this code: `??=` in an expression, control characters in a sanitizer, `${NAME}` in a spec string. Do not turn off another rule to pass the lint: fix the code.
 
 ## Layout and import direction
 
@@ -29,7 +30,7 @@ Run `pnpm check`. It runs the type check, the import rules, the dead code check 
 
 - The only runtime dependency is zod. Code imports only `node:` modules, `zod` and files of the repository. Do not add a runtime dependency without a written decision in `docs/`.
 - Check a value from a file (config file, spec, eval.json) with a zod schema and `parseOrThrow` from `core/zod.ts`. Give each field a message that tells what it must be. Do not write a new validator by hand.
-- A development tool (type check, import rules, dead code check) can be a devDependency. Pin the exact version. Use a version that is at least two weeks old.
+- A development tool (type check, lint, import rules, dead code check) can be a devDependency. Pin the exact version. Use a version that is at least two weeks old.
 - Use pnpm, not npm, in commands, docs, tool messages and CI.
 
 ## Code
