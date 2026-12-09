@@ -1,0 +1,60 @@
+{
+  "name": "rich-spec",
+  "task": {
+    "repo": "repo",
+    "base": "main",
+    "category": "bugfix",
+    "summary": "Fix a bug.",
+    "prompt": "Fix it.",
+    "timeoutSec": 1200,
+    "setup": { "timeoutSec": 300, "command": "pnpm install --frozen-lockfile" },
+    "acceptance": { "timeoutSec": 60, "command": "pnpm test", "infraExitCode": 3, "failedPattern": "FAIL (\\S+)" },
+    "container": { "memory": "2g", "image": "node:26", "cpus": 1.5, "env": { "CI": "1" }, "setup": { "command": "pnpm install" } },
+    "hiddenTests": { "paths": ["test/hidden.test.ts"], "commit": "abc123" },
+    "services": [{ "ready": ["pg_isready"], "name": "db", "image": "postgres:17", "port": 5432, "env": { "POSTGRES_PASSWORD": "x" }, "tmpfs": ["/var/lib/postgresql"], "capAdd": ["CHOWN"], "agentEnv": { "DATABASE_URL": "postgres://${host}:${port}" } }],
+    "mirror": false
+  },
+  "budget": { "perEvalUsd": 10, "perRunUsd": 1, "gradersUsd": 2 },
+  "runs": 2,
+  "commands": { "lint": ["\\bstylelint\\b"], "test": ["^make check\\b"] },
+  "expectations": [{ "name": "tested", "after": "test", "last": "edit" }],
+  "graders": [
+    { "kind": "command", "name": "review", "description": "A review.", "command": "node review.mjs", "timeoutSec": 600, "blind": false, "samples": 3, "merge": "union", "agentContainer": "claude" },
+    { "kind": "command", "name": "mutation", "command": "node mutation.mjs", "container": true },
+    { "kind": "command", "name": "lint", "command": "pnpm lint", "passEnv": ["CI"] },
+    { "kind": "pattern", "name": "no-any", "rules": [{ "severity": "minor", "name": "any", "pattern": ": any\\b", "paths": "\\.ts$" }], "require": [{ "name": "test-file", "paths": "\\.test\\.ts$", "severity": "major" }] }
+  ],
+  "configs": [
+    {
+      "name": "full",
+      "description": "Every Claude option.",
+      "effort": "high",
+      "model": "opus",
+      "userClaudeMd": { "text": "user" },
+      "claudeMd": { "file": "CLAUDE.md" },
+      "appendSystemPrompt": "Be short.",
+      "mcpConfig": { "mcpServers": {} },
+      "settings": "settings.json",
+      "plugins": ["plugin"],
+      "skills": ["skills/pnpm"],
+      "remove": ["AGENTS.md"],
+      "files": { "docs/a.md": { "text": "a" }, "docs/b.md": { "file": "b.md" } },
+      "edits": [
+        { "file": "README.md", "replace": "x", "with": "y", "flags": "m", "count": 2 },
+        { "file": "README.md", "moveSection": "## A", "before": "## B", "pointer": "see A" },
+        { "file": "README.md", "removeSection": "/^## C/i" },
+        { "file": "NOTES.md", "append": "end", "create": true },
+        { "file": "README.md", "prepend": "start" }
+      ],
+      "disallowedTools": ["WebFetch"],
+      "allowedTools": ["Bash"],
+      "permissionMode": "auto",
+      "bare": true,
+      "sandbox": true,
+      "expectations": [{ "name": "pnpm", "skill": "pnpm" }]
+    },
+    { "name": "codex", "agent": "codex", "model": "gpt-5", "effort": "xhigh", "price": { "output": 10, "input": 1, "cacheRead": 0.1 }, "container": true, "containerEnv": ["OPENAI_KEY"], "containerAllow": ["*.example.com"] },
+    { "name": "open", "agent": "opencode", "model": "p/m", "sandbox": false },
+    { "name": "plain", "agent": "claude" }
+  ]
+}

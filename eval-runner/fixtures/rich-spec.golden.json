@@ -1,0 +1,240 @@
+{
+  "name": "rich-spec",
+  "dir": "/srv/eval-spec",
+  "task": {
+    "repo": "/srv/eval-spec/repo",
+    "base": "main",
+    "category": "bugfix",
+    "summary": "Fix a bug.",
+    "prompt": "Fix it.",
+    "timeoutSec": 1200,
+    "setup": {
+      "command": "pnpm install --frozen-lockfile",
+      "timeoutSec": 300
+    },
+    "acceptance": {
+      "command": "pnpm test",
+      "timeoutSec": 60,
+      "infraExitCode": 3,
+      "failedPattern": "FAIL (\\S+)"
+    },
+    "container": {
+      "image": "node:26",
+      "memory": "2g",
+      "cpus": 1.5,
+      "env": {
+        "CI": "1"
+      },
+      "setup": {
+        "command": "pnpm install",
+        "timeoutSec": 600
+      }
+    },
+    "hiddenTests": {
+      "commit": "abc123",
+      "paths": [
+        "test/hidden.test.ts"
+      ]
+    },
+    "services": [
+      {
+        "name": "db",
+        "image": "postgres:17",
+        "port": 5432,
+        "env": {
+          "POSTGRES_PASSWORD": "x"
+        },
+        "tmpfs": [
+          "/var/lib/postgresql"
+        ],
+        "capAdd": [
+          "CHOWN"
+        ],
+        "ready": [
+          "pg_isready"
+        ],
+        "agentEnv": {
+          "DATABASE_URL": "postgres://${host}:${port}"
+        }
+      }
+    ],
+    "mirror": false
+  },
+  "budget": {
+    "perRunUsd": 1,
+    "perEvalUsd": 10,
+    "gradersUsd": 2
+  },
+  "runs": 2,
+  "configs": [
+    {
+      "name": "full",
+      "description": "Every Claude option.",
+      "model": "opus",
+      "claudeMd": {
+        "file": "/srv/eval-spec/CLAUDE.md"
+      },
+      "userClaudeMd": {
+        "text": "user"
+      },
+      "appendSystemPrompt": "Be short.",
+      "settings": "/srv/eval-spec/settings.json",
+      "mcpConfig": {
+        "mcpServers": {}
+      },
+      "skills": [
+        "/srv/eval-spec/skills/pnpm"
+      ],
+      "plugins": [
+        "/srv/eval-spec/plugin"
+      ],
+      "remove": [
+        "AGENTS.md"
+      ],
+      "files": {
+        "docs/a.md": {
+          "text": "a"
+        },
+        "docs/b.md": {
+          "file": "/srv/eval-spec/b.md"
+        }
+      },
+      "edits": [
+        {
+          "file": "README.md",
+          "replace": "x",
+          "with": "y",
+          "flags": "m",
+          "count": 2
+        },
+        {
+          "file": "README.md",
+          "moveSection": "## A",
+          "before": "## B",
+          "pointer": "see A"
+        },
+        {
+          "file": "README.md",
+          "removeSection": "/^## C/i"
+        },
+        {
+          "file": "NOTES.md",
+          "append": "end",
+          "create": true
+        },
+        {
+          "file": "README.md",
+          "prepend": "start"
+        }
+      ],
+      "allowedTools": [
+        "Bash"
+      ],
+      "disallowedTools": [
+        "WebFetch"
+      ],
+      "permissionMode": "auto",
+      "bare": true,
+      "sandbox": true,
+      "effort": "high",
+      "expectations": [
+        {
+          "name": "pnpm",
+          "skill": "pnpm"
+        }
+      ]
+    },
+    {
+      "name": "codex",
+      "model": "gpt-5",
+      "agent": "codex",
+      "price": {
+        "input": 1,
+        "output": 10,
+        "cacheRead": 0.1
+      },
+      "container": true,
+      "containerEnv": [
+        "OPENAI_KEY"
+      ],
+      "containerAllow": [
+        "*.example.com"
+      ],
+      "effort": "xhigh"
+    },
+    {
+      "name": "open",
+      "model": "p/m",
+      "sandbox": false,
+      "agent": "opencode"
+    },
+    {
+      "name": "plain"
+    }
+  ],
+  "graders": [
+    {
+      "name": "review",
+      "description": "A review.",
+      "kind": "command",
+      "command": "node review.mjs",
+      "timeoutSec": 600,
+      "blind": false,
+      "samples": 3,
+      "merge": "union",
+      "agentContainer": "claude"
+    },
+    {
+      "name": "mutation",
+      "kind": "command",
+      "command": "node mutation.mjs",
+      "timeoutSec": 1800,
+      "blind": true,
+      "container": true
+    },
+    {
+      "name": "lint",
+      "kind": "command",
+      "command": "pnpm lint",
+      "timeoutSec": 1800,
+      "blind": true,
+      "passEnv": [
+        "CI"
+      ]
+    },
+    {
+      "name": "no-any",
+      "kind": "pattern",
+      "rules": [
+        {
+          "name": "any",
+          "pattern": ": any\\b",
+          "paths": "\\.ts$",
+          "severity": "minor"
+        }
+      ],
+      "require": [
+        {
+          "name": "test-file",
+          "paths": "\\.test\\.ts$",
+          "severity": "major"
+        }
+      ]
+    }
+  ],
+  "commands": {
+    "test": [
+      "^make check\\b"
+    ],
+    "lint": [
+      "\\bstylelint\\b"
+    ]
+  },
+  "expectations": [
+    {
+      "name": "tested",
+      "after": "test",
+      "last": "edit"
+    }
+  ]
+}
