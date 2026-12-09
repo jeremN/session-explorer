@@ -9,7 +9,10 @@ import { basename, extname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { knowledgeOf, traceTasks } from '../context-tracer/tracer.ts';
+import { z } from 'zod';
+
 import { readConfig } from '../core/config.ts';
+import { parseOrThrow } from '../core/zod.ts';
 import type { Knowledge, TaskSpan } from '../context-tracer/tracer.ts';
 import { READERS, agentsOf, chosenAgents } from '../readers/index.ts';
 import type { AgentName, Reader, Unknown } from '../readers/reader.ts';
@@ -291,17 +294,19 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 
 const USAGE = 'Usage: node session-explorer/build.ts [--days 30] [--projects <regex>] [--agent claude,codex,opencode,grok] [--waste] [--expect] [--serve] [--port 4173]';
 // `prices` of the config adds models to the public list of Anthropic, or replaces one. Same form as the `price` of an eval config.
+const PER_MILLION = 'a number, in dollars per million tokens';
+const SHARE = 'a number from 0 to 1, the share of the input price';
+const perMillion = z.number({ error: PER_MILLION }).refine((value) => value >= 0, PER_MILLION);
+const pricesSchema = z.record(
+	z.string(),
+	z.object({ input: perMillion, output: perMillion, cacheRead: z.number({ error: SHARE }).refine((value) => value >= 0 && value <= 1, SHARE).optional() }, { error: 'an object with input, output and cacheRead' }),
+	{ error: 'an object of models' }
+);
 export function ratesOf(prices: unknown): Record<string, Rate> {
 	if (prices === undefined) return RATES;
-	if (typeof prices !== 'object' || prices === null || Array.isArray(prices)) throw new Error('prices: an object of models');
 	const rates = { ...RATES };
-	for (const [model, price] of Object.entries(prices as Record<string, any>)) {
-		const number = (field: string, max = Infinity) => {
-			const value = price?.[field];
-			if (typeof value !== 'number' || !(value >= 0 && value <= max)) throw new Error(`prices.${model}.${field}: a number${max === 1 ? ' from 0 to 1, the share of the input price' : ', in dollars per million tokens'}`);
-			return value;
-		};
-		rates[modelKey(model)] = { input: number('input'), output: number('output'), ...(price?.cacheRead === undefined ? {} : { cacheRead: number('cacheRead', 1) }) };
+	for (const [model, price] of Object.entries(parseOrThrow(pricesSchema, prices, 'prices'))) {
+		rates[modelKey(model)] = { input: price.input, output: price.output, ...(price.cacheRead === undefined ? {} : { cacheRead: price.cacheRead }) };
 	}
 	return rates;
 }
