@@ -100,7 +100,7 @@ test('a normal eval writes eval.json, the run files and the index, and leaves no
 		assert.equal(run.status, 'ok');
 		assert.equal(run.acceptance.passed, true);
 		assert.deepEqual(run.diff, { files: 1, added: 1, deleted: 0 });
-		assert.equal(run.metrics.cost, 0.11);
+		assert.equal(run.metrics.cost, 0.108);
 		assert.equal(run.metrics.toolCalls, 3);
 		assert.deepEqual(run.steps, ['edit', 'explore', 'test']);
 		assert.deepEqual(run.mrs, []);
@@ -108,7 +108,7 @@ test('a normal eval writes eval.json, the run files and the index, and leaves no
 	}
 	assert.equal(result1.configs[0].pass.n, 2);
 	assert.equal(result1.configs[0].pass.passed, 2);
-	assert.equal(result1.configs[1].metrics.cost.median, 0.11);
+	assert.equal(result1.configs[1].metrics.cost.median, 0.108);
 	assert.equal(JSON.parse(readFileSync(join(dir, 'runs', 'baseline-1', 'session.json'), 'utf8')).id, result1.runs[0].sessionId);
 	const index = JSON.parse(readFileSync(join(out, 'index.json'), 'utf8'));
 	assert.equal(index.evals.length, 1);
@@ -155,7 +155,7 @@ test('a hook that logs its cost to EVAL_COST_LOG adds it to the run cost and to 
 	const [run] = saved.runs;
 	assert.equal(run.cliCostUsd, 0.5);
 	assert.equal(run.hookCostUsd, 0.375);
-	assert.equal(run.metrics.cost, Math.round((0.11 + 0.375) * 10_000) / 10_000);
+	assert.equal(run.metrics.cost, Math.round((0.108 + 0.375) * 10_000) / 10_000);
 	// The spend is rounded to the cent.
 	assert.equal(saved.spent, 0.88);
 });
