@@ -13,7 +13,7 @@
 //   or not, with its duration. A timed-out Stop hook is listed too, so its `hook_cancelled` row is not counted twice.
 // A quiet hook leaves no trace outside the stop summary. So "silent" compares the window with the trace rate of the
 // same hook before the window.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 

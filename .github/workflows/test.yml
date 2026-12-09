@@ -33,6 +33,8 @@ jobs:
       # The type check needs typescript and the Node types.
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      # Biome lint rules of biome.json. The formatter is off.
+      - run: pnpm lint
 
   boundaries:
     runs-on: ubuntu-latest

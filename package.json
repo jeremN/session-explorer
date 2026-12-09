@@ -10,7 +10,8 @@
   },
   "packageManager": "pnpm@11.8.0",
   "scripts": {
-    "check": "pnpm typecheck && pnpm deps && pnpm knip && pnpm test",
+    "check": "pnpm typecheck && pnpm lint && pnpm deps && pnpm knip && pnpm test",
+    "lint": "biome lint .",
     "knip": "knip --no-progress",
     "typecheck": "tsc -p .",
     "deps": "depcruise --config .dependency-cruiser.cjs --ignore-known .dependency-cruiser-known-violations.json cache-warn context-tracer core eval-runner hook-heartbeat readers session-explorer",
@@ -34,6 +35,7 @@
     "eval:campaign-report": "node eval-runner/campaign-report.ts"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.8",
     "@types/node": "26.6.10",
     "dependency-cruiser": "18.9.0",
     "knip": "6.48.0",

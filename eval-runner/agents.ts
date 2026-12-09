@@ -13,7 +13,7 @@ import { costOf, modelKey } from '../session-explorer/price.ts';
 import type { Rate } from '../session-explorer/price.ts';
 import { AGENT_ENV, buildCommand } from './command.ts';
 import type { Context, GeneratedFile } from './command.ts';
-import type { AgentName, Config } from './spec.ts';
+import type { Config } from './spec.ts';
 
 export type Invocation = { args: string[]; files: GeneratedFile[]; env: Record<string, string>; input: string };
 // What a finished agent process says about the run. `entries` is undefined when the agent writes its own transcript.

@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { READERS, chosenAgents } from '../readers/index.ts';
 import type { AgentName, Reader } from '../readers/reader.ts';
 import { readConfig } from '../core/config.ts';
-import type { CommandPatterns, Config } from '../core/config.ts';
+import type { Config } from '../core/config.ts';
 import { text } from '../core/guards.ts';
 import { harnessHead } from '../core/schema.ts';
 

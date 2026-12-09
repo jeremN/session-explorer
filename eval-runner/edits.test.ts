@@ -207,8 +207,8 @@ test('the preview reads the base commit, after remove and files, and gives a pat
 	const patch = await editsPatch(realExec, files);
 	assert.match(patch, /^diff --git a\/AGENTS\.md b\/AGENTS\.md\n/);
 	assert.match(patch, /\n-Intro line\.\n\+Intro\.\n/);
-	assert.match(patch, /\ndiff --git a\/CLAUDE\.md b\/CLAUDE\.md\n[^]*\n\+more\n/);
-	assert.match(patch, /\ndiff --git a\/docs\/AGENTS\.md b\/docs\/AGENTS\.md\nnew file mode 100644\n[^]*--- \/dev\/null\n\+\+\+ b\/docs\/AGENTS\.md\n@@ -0,0 \+1 @@\n\+fresh\n/);
+	assert.match(patch, /\ndiff --git a\/CLAUDE\.md b\/CLAUDE\.md\n[\s\S]*\n\+more\n/);
+	assert.match(patch, /\ndiff --git a\/docs\/AGENTS\.md b\/docs\/AGENTS\.md\nnew file mode 100644\n[\s\S]*--- \/dev\/null\n\+\+\+ b\/docs\/AGENTS\.md\n@@ -0,0 \+1 @@\n\+fresh\n/);
 	// git apply takes the patch.
 	const clone = join(root, 'apply');
 	await git(root, 'clone', '-q', repo, clone);

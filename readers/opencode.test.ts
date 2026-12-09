@@ -30,7 +30,7 @@ function database(name: string, tables: 'both' | 'one' | 'none' = 'both') {
 		v1: (session: string, data: object, parts: object[] = []) => {
 			const id = `m${String(++n).padStart(3, '0')}`;
 			db.prepare('INSERT INTO message VALUES (?, ?, ?, ?)').run(id, session, n, JSON.stringify(data));
-			parts.forEach((part, index) => db.prepare('INSERT INTO part VALUES (?, ?, ?, ?)').run(`${id}-${index}`, id, session, JSON.stringify(part)));
+			for (const [index, part] of parts.entries()) db.prepare('INSERT INTO part VALUES (?, ?, ?, ?)').run(`${id}-${index}`, id, session, JSON.stringify(part));
 		},
 		v2: (session: string, type: string, data: object) => db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)').run(`n${++n}`, session, type, n, JSON.stringify(data)),
 		raw: (sql: string) => db.exec(sql)

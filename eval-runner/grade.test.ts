@@ -357,7 +357,7 @@ test('samples run the grader N times in one clone with one grade id; majority an
 	assert.deepEqual(views.map((view) => view.env.EVAL_SAMPLE).sort(), ['0', '1', '2']);
 	assert.equal(new Set(views.map((view) => view.cwd)).size, 1);
 	assert.equal(seen(specDir).find((view) => view.id === grades.review.id).env.EVAL_SAMPLE, '0');
-	assert.match(readFileSync(join(evalDir, 'runs', 'zebra-config-1', 'grade-majority.log'), 'utf8'), /\[sample 0\][^]*\[sample 1\][^]*\[sample 2\]/);
+	assert.match(readFileSync(join(evalDir, 'runs', 'zebra-config-1', 'grade-majority.log'), 'utf8'), /\[sample 0\][\s\S]*\[sample 1\][\s\S]*\[sample 2\]/);
 
 	// The stats count the flagged runs, and the findings of the union.
 	const stats = saved(evalDir).configs[0].grades;

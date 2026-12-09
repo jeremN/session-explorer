@@ -13,7 +13,14 @@ export type ScheduleOptions = { concurrency: number; budgetUsd: number; retries:
 const sleep = (ms: number, signal: AbortSignal) =>
 	new Promise<void>((wake) => {
 		const timer = setTimeout(wake, ms);
-		signal.addEventListener('abort', () => (clearTimeout(timer), wake()), { once: true });
+		signal.addEventListener(
+			'abort',
+			() => {
+				clearTimeout(timer);
+				wake();
+			},
+			{ once: true }
+		);
 	});
 
 export async function schedule(jobs: Job[], { concurrency, budgetUsd, retries, backoffMs, signal = new AbortController().signal, onDone }: ScheduleOptions): Promise<JobRecord[]> {

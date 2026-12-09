@@ -22,7 +22,7 @@ export async function main(argv: string[]): Promise<number> {
 	const [flag, ...rest] = argv;
 	const option = rest[0] === '--expectations' && rest.length === 2 ? rest[1] : undefined;
 	if (!flag || flag.startsWith('-') || (rest.length && !option)) {
-		console.error(`${flag && flag.startsWith('-') ? `${flag}: unknown option` : rest.length ? `${rest[0]}: ${rest[0] === '--expectations' ? 'needs one file' : 'unknown argument'}` : 'No eval dir.'}\n\n${USAGE}`);
+		console.error(`${flag?.startsWith('-') ? `${flag}: unknown option` : rest.length ? `${rest[0]}: ${rest[0] === '--expectations' ? 'needs one file' : 'unknown argument'}` : 'No eval dir.'}\n\n${USAGE}`);
 		return 2;
 	}
 	let replaced: RawExpectation[] | undefined;

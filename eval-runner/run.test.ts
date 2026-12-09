@@ -678,7 +678,7 @@ test('a config with edits runs on the edited files and keeps edits.patch; a fail
 	rmSync(join(tmp, 'eval-runner'), { recursive: true, force: true });
 	assert.equal(saved.configs[0].editsPatch, undefined);
 	assert.equal(saved.configs[1].editsPatch, `configs/edited/${saved.baseSha.slice(0, 7)}/edits.patch`);
-	assert.match(readFileSync(join(dir, saved.configs[1].editsPatch), 'utf8'), /^diff --git a\/a\.txt b\/a\.txt\n[^]*\n-one\n\+uno\n$/);
+	assert.match(readFileSync(join(dir, saved.configs[1].editsPatch), 'utf8'), /^diff --git a\/a\.txt b\/a\.txt\n[\s\S]*\n-one\n\+uno\n$/);
 	assert.deepEqual(saved.spec.configs[1].edits, [{ file: 'a.txt', replace: '^one$', with: 'uno', flags: 'm' }]);
 
 	// Another rule that gives the same text reuses the run.

@@ -39,7 +39,6 @@ const SCHEMA = 'eval-runner-grade/v1';
 const GRADED: ReadonlySet<RunRecord['status']> = new Set(['ok', 'timeout']);
 const SUMMARY_MAX = 200;
 
-type Obj = Record<string, unknown>;
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const dollars = (value: number) => Math.round(value * 100) / 100;
 const micro = (value: number) => Math.round(value * 1_000_000) / 1_000_000;

@@ -170,7 +170,10 @@ test('the reference must be one of the configs, and there must be another config
 
 test('the specs resolve against the folder of the campaign file', () => {
 	const seen: string[] = [];
-	validateCampaign({ ...valid, specs: ['specs/a.json', '/abs/b.json'] }, '/where/it/is', (path) => (seen.push(path), fakeSpec(basename(path, '.json'), ['base', 'tested'])));
+	validateCampaign({ ...valid, specs: ['specs/a.json', '/abs/b.json'] }, '/where/it/is', (path) => {
+		seen.push(path);
+		return fakeSpec(basename(path, '.json'), ['base', 'tested']);
+	});
 	assert.deepEqual(seen, ['/where/it/is/specs/a.json', '/abs/b.json']);
 });
 
@@ -334,7 +337,7 @@ test('an abort: queued runs never start, running ones are killed, and campaign.j
 	}
 	// Two agents started. The six others never reached a clone or an exec call.
 	assert.equal(probe.agents().length, 2);
-	const started = new Set(probe.calls.map((call) => call.cwd).filter((cwd): cwd is string => cwd !== undefined && cwd.startsWith(join(tmp, 'eval-runner'))).map((cwd) => cwd.split('/').slice(-2).join('/')));
+	const started = new Set(probe.calls.map((call) => call.cwd).filter((cwd): cwd is string => typeof cwd === 'string' && cwd.startsWith(join(tmp, 'eval-runner'))).map((cwd) => cwd.split('/').slice(-2).join('/')));
 	assert.equal(started.size, 2, [...started].join(' '));
 	const campaign = readJson(join(campaignDirOf(out), 'campaign.json'));
 	assert.equal(campaign.status, 'interrupted');
