@@ -552,6 +552,20 @@ test('--id names the folder, and is refused when it is malformed, exists or come
 	}
 });
 
+// The launcher of the viewer plans a campaign with `--dry-run --json`. A Claude config in a container without the token
+// must fail there, before the start, with the message that the page shows.
+test('--dry-run --json refuses a Claude container config without the token', async () => {
+	const spec = specFile('jtoken', ['base', 'box'], { configs: [{ name: 'base', model: 'sonnet' }, { name: 'box', model: 'haiku', container: true }] });
+	const file = campaignFile('json-token', { specs: [spec], reference: 'base' });
+	const docker = join(import.meta.dirname, 'fixtures', 'fake-docker.mjs');
+	const out = join(root, 'out-json-token');
+	const plan = await realExec(process.execPath, [join(import.meta.dirname, 'campaign.ts'), file, '--dry-run', '--json', '--out', out, '--docker', docker], { env: { CLAUDE_CODE_OAUTH_TOKEN: '' }, timeoutMs: 60_000 });
+	assert.equal(plan.code, 2, plan.stderr);
+	assert.equal(plan.stdout, '');
+	assert.match(plan.stderr, /a Claude config with container: true needs CLAUDE_CODE_OAUTH_TOKEN: run claude setup-token/);
+	assert.equal(existsSync(out), false);
+});
+
 test('--dry-run --json prints one line: the runs, the maximum and the cap of the graders', async () => {
 	const plan = async (extra: Record<string, unknown>, spec: Record<string, unknown> = {}, args: string[] = []) => {
 		const out = join(root, 'out-json');
