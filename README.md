@@ -772,6 +772,7 @@ Details:
 - The bootstrap interval always holds the point estimate. With a few runs the percentiles can miss it, and the report then widens the interval to it.
 - The Fisher test of a pooled cell ignores the specs. If the specs differ much in difficulty and the counts per spec are unbalanced, trust the stratified interval more than the pooled p-value.
 - The power uses the observed rates. They are noisy with a few runs: read it as an order of magnitude.
+- Ceiling: when the reference passes every run of a spec, the config cannot show a gain on that spec. The report adds a `ceiling` line with the counts, and the cell gets `ceiling: true`. The same holds for an expectation. With a few runs, 3/3 is weak evidence of a ceiling: add runs or a harder spec before you conclude that a config brings nothing.
 
 #### Launch from the viewer
 

@@ -206,3 +206,26 @@ test('expectations: the share of runs that pass a rule, a Fisher p, and error or
 	// No verdict: the cell keeps its shape.
 	assert.equal('expectations' in buildReport(evals, options).configs[0].pooled, false);
 });
+
+test('a spec where the reference passes every run is a ceiling: the report names it with its counts', () => {
+	const report = buildReport([spec('easy', 6, 6), spec('one', 5, 3)], options);
+	const cells = report.configs[0].perSpec;
+	assert.equal(cells.easy.pass.ceiling, true);
+	assert.equal(cells.one.pass.ceiling, undefined);
+	assert.equal(report.configs[0].pooled.pass.ceiling, undefined);
+	const text = renderReport(report);
+	assert.match(text, /ceiling: base passed every run of easy \(6\/6\)\. No gain can show there\./);
+	assert.doesNotMatch(text, /ceiling: [^\n]*\bone\b/);
+});
+
+test('no ceiling line when the reference fails a run', () => {
+	assert.doesNotMatch(renderReport(buildReport(evals, options)), /ceiling/);
+});
+
+test('an expectation that the reference passes on every run is a ceiling too', () => {
+	const verdict = (pass: boolean): Partial<RunRecord> => ({ expectations: { tested: { pass, reason: 'r', origin: 'spec' } } });
+	const data: ReportEval[] = [{ name: 'one', runs: [...Array.from({ length: 4 }, (_, index) => run('tested', index, true, verdict(index < 2))), ...Array.from({ length: 4 }, (_, index) => run('base', index, true, verdict(true)))] }];
+	const report = buildReport(data, options);
+	assert.equal(report.configs[0].perSpec.one.expectations?.tested.ceiling, true);
+	assert.match(renderReport(report), /expectation tested: runs that pass\n(?: {4}(?:one|pooled)[^\n]*\n){2} {4}ceiling: base passed every run of one \(4\/4\), pooled \(4\/4\)\./);
+});

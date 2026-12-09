@@ -44,6 +44,8 @@ function sampleClause({ pass }) {
 	const { config, reference } = pass;
 	const size = runsOf(config.n) + ' contre ' + reference.n;
 	if (levelOf(pass) === 'net') return size + '.';
+	// The reference passed every run: the config can only do worse, so no gain can show.
+	if (pass.ceiling) return size + ' : la référence réussit tous ses runs, aucun gain de réussite ne peut se voir.';
 	const rates = [config.passed / config.n, reference.passed / reference.n];
 	// `power`: the runs per config that would confirm the two rates. Absent when it is over 200.
 	if (Math.abs(pass.diff) >= EPSILON && rates[0] !== rates[1] && (pass.power === undefined || pass.power > Math.min(config.n, reference.n))) {
