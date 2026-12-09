@@ -7,14 +7,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 
-import { configureKnowledge, traceAgents } from '../context-tracer/tracer.ts';
+import { traceAgents } from '../context-tracer/tracer.ts';
 import { buildSessions } from '../session-explorer/build.ts';
 import { claudeReader } from './claude.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'golden-'));
 after(() => rmSync(temp, { recursive: true, force: true }));
-configureKnowledge({});
-
 const NOW = Date.parse('2026-03-01T00:00:00.000Z');
 const golden = join(import.meta.dirname, 'fixtures', 'golden.json');
 

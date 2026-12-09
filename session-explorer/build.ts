@@ -8,9 +8,9 @@ import type { AddressInfo } from 'node:net';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { loadConfig, traceTasks } from '../context-tracer/tracer.ts';
+import { knowledgeOf, traceTasks } from '../context-tracer/tracer.ts';
 import { readConfig } from '../core/config.ts';
-import type { TaskSpan } from '../context-tracer/tracer.ts';
+import type { Knowledge, TaskSpan } from '../context-tracer/tracer.ts';
 import { READERS, agentsOf, chosenAgents } from '../readers/index.ts';
 import type { AgentName, Reader, Unknown } from '../readers/reader.ts';
 import { allowedHost, handleApi, withToken } from './api.ts';
@@ -164,7 +164,7 @@ const dollars = (value: number) => Math.round(value * 100) / 100;
 
 // Who reads the sessions, which ones count, and the time that the window and the output start from.
 // `expectations`: the rules of the config file (expect.ts). A rule with `projects` applies to the sessions of a matching project.
-export type BuildOptions = { readers: Reader[]; outDir: string; days: number; projects: RegExp; now: number; rates?: Record<string, Rate>; expectations?: ResolvedExpectation[] };
+export type BuildOptions = { readers: Reader[]; outDir: string; days: number; projects: RegExp; now: number; rates?: Record<string, Rate>; expectations?: ResolvedExpectation[]; knowledge?: Knowledge };
 // The waste of one agent other than Claude Code: no cold resume, since the rule compares with the cache of Claude Code.
 // `leftOut`: the sessions that do not say all their commands (no loop, no retry) or all their requests (no subagent cost).
 type AgentWaste = { sessions: SessionWaste[]; leftOut: Partial<Record<Unknown, number>>; rows: IndexRow[] };
@@ -198,7 +198,7 @@ export function expectationCounts(rows: Array<Pick<IndexRow, 'agent' | 'expectat
 }
 
 // Writes index.json, waste.json and one file per session. `outDir` is deleted first.
-export function buildSessions({ readers, outDir, days, projects, now, rates = RATES, expectations = [] }: BuildOptions) {
+export function buildSessions({ readers, outDir, days, projects, now, rates = RATES, expectations = [], knowledge }: BuildOptions) {
 	const cutoffMs = now - days * 86_400_000;
 	const cutoff = new Date(cutoffMs).toISOString();
 
@@ -228,16 +228,16 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 			}
 			const { rows: entries, subagents, unknown = [] } = session;
 			for (const message of session.problems ?? []) onProblem(message);
-			const parsed = parseSession(entries, subagents);
+			const parsed = parseSession(entries, subagents, knowledge);
 			if (!parsed && unknown.length) onProblem(`${reader.agent}: a fork cannot be told from its copy, so it is not shown`);
 			if (!parsed || parsed.start < cutoff) continue;
 			const reported = new Set(parsed.events.flatMap((event, index) => (event.cost === undefined ? [] : [index])));
 			parsed.events = priceEvents(parsed.events, rates);
 			const apiPrice = parsed.events.some((event, index) => event.kind === 'llm' && typeof event.cost === 'number' && !reported.has(index));
 			for (const event of parsed.events) if (event.kind === 'llm' && event.cost === null) unpriced.add(modelKey(event.model ?? ''));
-			const { tasks } = traceTasks(entries);
+			const { tasks } = traceTasks(entries, knowledge);
 			const other = claude ? {} : { agent: reader.agent, ...(apiPrice ? { apiPrice } : {}), ...(ref.origin ? { origin: ref.origin } : {}), ...(unknown.length ? { unknown } : {}) };
-			const behavior = behaviorOf(entries);
+			const behavior = behaviorOf(entries, knowledge);
 			const rules = rulesFor(expectations, project);
 			const verdicts = rules.length ? checkExpectations({ steps: behavior.steps, metrics: behavior.metrics, skills: skillLoads(entries).skills, edited: behavior.edited, brain: tasks.map((task) => task.brain), unknown }, rules) : undefined;
 			const row: IndexRow = { ...summarizeSession(id, project, parsed, tasks, behavior.metrics), ...other, ...(verdicts && Object.keys(verdicts).length ? { expectations: verdicts } : {}) };
@@ -316,9 +316,9 @@ function optionsOf(argv: string[]) {
 		}
 		const days = Number(values.days);
 		if (!(days > 0)) throw new Error('--days: a number above 0');
-		const config = loadConfig();
+		const config = readConfig();
 		const agents = chosenAgents(values.agent, config.agents);
-		return { ...values, days, projects: new RegExp(values.projects ?? config.projects ?? '.'), port: Number(values.port), readers: agents.map((name) => READERS[name]()), rates: ratesOf(config.prices), expectations: configExpectations(config.expectations) };
+		return { ...values, days, projects: new RegExp(values.projects ?? config.projects ?? '.'), port: Number(values.port), readers: agents.map((name) => READERS[name]()), rates: ratesOf(config.prices), expectations: configExpectations(config.expectations), knowledge: knowledgeOf(config) };
 	} catch (error) {
 		console.error(`${(error as Error).message}\n${USAGE}`);
 		process.exit(2);
@@ -326,12 +326,12 @@ function optionsOf(argv: string[]) {
 }
 
 function main() {
-	const { days, projects, port, readers, rates, expectations, ...flags } = optionsOf(process.argv.slice(2));
+	const { days, projects, port, readers, rates, expectations, knowledge, ...flags } = optionsOf(process.argv.slice(2));
 	const outDir = join(import.meta.dirname, 'out');
 	const viewerDir = join(import.meta.dirname, 'viewer');
 	// Eval results live apart from `outDir`: the build deletes `outDir` at each run.
 	const evalDir = join(import.meta.dirname, '..', 'eval-runner', 'out');
-	const { rows, waste, wasteByAgent, totalCost, unpriced, problems } = buildSessions({ readers, outDir, days, projects, now: Date.now(), rates, expectations });
+	const { rows, waste, wasteByAgent, totalCost, unpriced, problems } = buildSessions({ readers, outDir, days, projects, now: Date.now(), rates, expectations, knowledge });
 
 	console.log(`${rows.length} sessions written to ${outDir}`);
 	for (const problem of problems) console.log(`Problem: ${problem}`);

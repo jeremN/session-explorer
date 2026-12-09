@@ -62,7 +62,7 @@ export const configSchema: z.ZodType<Config> = object({
 });
 
 // Reads and checks the config file. A missing file gives the defaults. An invalid file is an error that names the
-// field and the file. It changes no state: context-tracer/tracer.ts loadConfig also sets the patterns of the classification.
+// field and the file. It changes no state: the classification gets its patterns from knowledgeOf (context-tracer/tracer.ts).
 export function readConfig(): Config {
 	const path = process.env.SESSION_EXPLORER_CONFIG ?? join(homedir(), '.config', 'session-explorer', 'config.json');
 	if (!existsSync(path)) return {};

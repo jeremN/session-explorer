@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { classify, commandClasses, configureKnowledge, summarize, traceSession, traceTasks, verifyCommands, traceAgents } from './tracer.ts';
+import * as tracer from './tracer.ts';
+import { knowledgeOf, summarize } from './tracer.ts';
+import type { Knowledge } from './tracer.ts';
 
 const CONFIG = {
 	brain: {
@@ -11,7 +13,14 @@ const CONFIG = {
 	},
 	memory: { collections: ['memory-notes'] }
 };
-configureKnowledge(CONFIG);
+// The functions of the tracer with the knowledge of CONFIG, unless a test gives another one.
+const KNOWLEDGE = knowledgeOf(CONFIG);
+const classify = (name: string, input: Record<string, unknown>, knowledge: Knowledge = KNOWLEDGE) => tracer.classify(name, input, knowledge);
+const commandClasses = (command: string, knowledge: Knowledge = KNOWLEDGE) => tracer.commandClasses(command, knowledge);
+const verifyCommands = (command: string, knowledge: Knowledge = KNOWLEDGE) => tracer.verifyCommands(command, knowledge);
+const traceTasks = (entries: unknown[], knowledge: Knowledge = KNOWLEDGE) => tracer.traceTasks(entries, knowledge);
+const traceSession = (entries: unknown[], knowledge: Knowledge = KNOWLEDGE) => tracer.traceSession(entries, knowledge);
+const traceAgents = (options: Omit<Parameters<typeof tracer.traceAgents>[0], 'knowledge'>) => tracer.traceAgents({ ...options, knowledge: KNOWLEDGE });
 
 const REPO = '/Users/dev/Documents/Code/Work/acme';
 const WIKI = '/Users/dev/Documents/Code/Work/team-brain/wiki';
@@ -191,25 +200,17 @@ test('traceTasks: a task carries its end and the time of each first event', () =
 });
 
 test('without a config, no path is a brain path and an unscoped qmd search still counts', () => {
-	configureKnowledge({});
-	try {
-		assert.equal(classify('Read', { file_path: `${WIKI}/concepts/a.md` }), undefined);
-		assert.equal(classify('Edit', { file_path: `${WIKI}/concepts/a.md` }), 'edit');
-		assert.equal(classify('mcp__plugin_qmd_qmd__query', { searches: [] }), 'brain');
-	} finally {
-		configureKnowledge(CONFIG);
-	}
+	const none = knowledgeOf({});
+	assert.equal(classify('Read', { file_path: `${WIKI}/concepts/a.md` }, none), undefined);
+	assert.equal(classify('Edit', { file_path: `${WIKI}/concepts/a.md` }, none), 'edit');
+	assert.equal(classify('mcp__plugin_qmd_qmd__query', { searches: [] }, none), 'brain');
 });
 
 test('an edit anywhere in a brain repository is not a task; a read outside its search paths is not a search', () => {
-	configureKnowledge({ ...CONFIG, brain: { ...CONFIG.brain, repositories: ['\\/team-brain'] } });
-	try {
-		assert.equal(classify('Edit', { file_path: '/Users/dev/Documents/Code/Work/team-brain/log.md' }), undefined);
-		assert.equal(classify('Bash', { command: "sed -i '' 's/a/b/' ~/Documents/Code/Work/team-brain/log.md" }), undefined);
-		assert.equal(classify('Read', { file_path: '/Users/dev/Documents/Code/Work/team-brain/log.md' }), undefined);
-	} finally {
-		configureKnowledge(CONFIG);
-	}
+	const wide = knowledgeOf({ ...CONFIG, brain: { ...CONFIG.brain, repositories: ['\\/team-brain'] } });
+	assert.equal(classify('Edit', { file_path: '/Users/dev/Documents/Code/Work/team-brain/log.md' }, wide), undefined);
+	assert.equal(classify('Bash', { command: "sed -i '' 's/a/b/' ~/Documents/Code/Work/team-brain/log.md" }, wide), undefined);
+	assert.equal(classify('Read', { file_path: '/Users/dev/Documents/Code/Work/team-brain/log.md' }, wide), undefined);
 });
 
 test('a test, build, lint or typecheck command is a verify event', () => {
@@ -349,14 +350,10 @@ test('verifyCommands: the check segments without their pipes and redirections', 
 });
 
 test('commandClasses: extra patterns from the config add to the defaults', () => {
-	configureKnowledge({ ...CONFIG, commands: { test: ['^make check\\b'], lint: ['\\bstylelint\\b'] } });
-	try {
-		assert.deepEqual(commandClasses('make check && npx stylelint a.css'), ['test', 'lint']);
-		assert.deepEqual(commandClasses('pnpm test'), ['test']);
-		assert.equal(classify('Bash', { command: 'make check' }), 'verify');
-	} finally {
-		configureKnowledge(CONFIG);
-	}
+	const extra = knowledgeOf({ ...CONFIG, commands: { test: ['^make check\\b'], lint: ['\\bstylelint\\b'] } });
+	assert.deepEqual(commandClasses('make check && npx stylelint a.css', extra), ['test', 'lint']);
+	assert.deepEqual(commandClasses('pnpm test', extra), ['test']);
+	assert.equal(classify('Bash', { command: 'make check' }, extra), 'verify');
 	assert.deepEqual(commandClasses('make check'), ['other']);
 });
 

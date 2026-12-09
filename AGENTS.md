@@ -37,7 +37,7 @@ Run `pnpm check`. It runs the type check, the import rules and the tests. The CI
 - A version string of a published file (`harness/v1`, `eval-runner/v1`) lives in `core/schema.ts` only. Add a field, never remove or rename one.
 - `process.exit` only in the entry point of a command (its `main`). A library function throws or returns a result.
 - A `catch {}` that ignores an error needs a comment that tells why.
-- The config file is read with `readConfig()` from `core/config.ts`. `loadConfig()` of the tracer also sets the classification patterns: use it only where the code classifies tool calls.
+- The config file is read with `readConfig()` from `core/config.ts`. A function that classifies tool calls takes the patterns as an argument: `knowledgeOf(config)` from the tracer. No module state.
 
 ## Tests
 
