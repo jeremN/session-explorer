@@ -161,6 +161,7 @@ One JSON file per eval. Paths in it resolve against the spec directory.
 | `task.container` | Optional. The acceptance command runs in a container. See [Check container](#check-container). |
 | `task.mirror` | Optional. Set `false` to clone each run from `task.repo` itself, not from the mirror. See [Mirror](#mirror). |
 | `task.hiddenTests` | Optional `{ commit, paths }`. The runner copies these files from `commit` in `task.repo` into the clone after the agent stops and after the diff, then runs the acceptance command. Use it for a task mined from a past session: `commit` is the solution, `paths` are its tests. |
+| `task.oracle` | Optional. The path of a patch that solves the task at the base, relative to the spec. Only `pnpm eval:oracle` reads it: the agent never gets it. Keep it outside `task.repo`. See [Check a task before the runs](#check-a-task-before-the-runs). |
 | `budget.perRunUsd`, `budget.perEvalUsd` | Both required. |
 | `budget.gradersUsd` | Optional. The budget of the command graders, apart from the budget of the agents. See [Grade the diffs](#grade-the-diffs). |
 | `runs` | Runs per configuration, 1 to 20. Default 3. |
@@ -187,6 +188,22 @@ A spec can name a value that changes from one machine to another as `${NAME}`: t
 A finished run (`ok`, `timeout` or `budget`) goes to `eval-runner/out/cache/`. The next eval reuses it when the agent would get the same thing again: the same base commit, prompt, acceptance command, spec folder (`EVAL_SPEC_DIR`), hidden tests and time limit, the same config, and the same CLI version. The config name and the repository path do not count. A file of the config (`claudeMd.file`, `settings`, `mcpConfig`, `skills`, `plugins`) counts by its content, so a change to a skill or a CLAUDE.md runs again. The `edits` of a config count by the text they give at the base commit, not by their rules (see [Edit an instruction file by pattern](#edit-an-instruction-file-by-pattern)). A reused run costs nothing and has a `cached` field that names the eval that holds its files. The script that the acceptance command runs does not count: after you change it, pass `--no-cache`.
 
 A grade goes to `eval-runner/out/cache/grades/`. See [Grade the diffs](#grade-the-diffs).
+
+### Check a task before the runs
+
+A check that passes at the base measures nothing. A check that fails with a correct solution is broken. Both waste the budget of every run. Find them before the runs:
+
+```bash
+pnpm eval:oracle <spec.json> [--docker P]
+```
+
+- The spec must set `task.oracle`: a patch that solves the task at the base.
+- The command makes two clones at the base, with the setup files and the setup command of the task. It applies no patch to the first one and the oracle patch to the second one. Then it copies the hidden tests and runs the acceptance command, as after a run.
+- The check must fail on the first clone and pass on the second one. Each line gives `OK`, `WRONG` or `NO VERDICT`.
+- `NO VERDICT`: the check failed for an infra reason (`task.acceptance.infraExitCode`). The second clone is then not checked.
+- With `task.container`, the checks run in the check container, as in a run.
+- Exit code: 0 when both checks give the expected verdict, 1 when not, 2 for a spec or usage error. The logs stay in a temporary folder that the output names.
+- No agent runs and no model is called.
 
 ### Check a run again
 
