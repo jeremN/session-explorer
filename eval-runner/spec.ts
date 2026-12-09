@@ -81,7 +81,7 @@ export type Spec = {
 	dir: string;
 	// category: the kind of task, for the routing table (matrix.ts). Not part of the cache key.
 	// summary: one sentence for a reader of the results. Not part of the cache key.
-	task: { repo: string; base: string; category?: string; summary?: string; prompt?: string; promptFile?: string; timeoutSec: number; setup?: { command: string; timeoutSec: number }; acceptance: { command: string; timeoutSec: number; infraExitCode?: number; passEnv?: string[]; failedPattern?: string }; container?: CheckContainer; hiddenTests?: { commit: string; paths: string[] }; services?: Service[]; mirror?: false };
+	task: { repo: string; base: string; category?: string; summary?: string; prompt?: string; promptFile?: string; timeoutSec: number; setup?: { command: string; timeoutSec: number }; acceptance: { command: string; timeoutSec: number; infraExitCode?: number; passEnv?: string[]; failedPattern?: string }; container?: CheckContainer; hiddenTests?: { commit: string; paths: string[] }; services?: Service[]; mirror?: false; oracle?: string };
 	// gradersUsd: the budget of the command graders, apart from the budget of the agents.
 	budget: { perRunUsd: number; perEvalUsd: number; gradersUsd?: number };
 	runs: number;
@@ -502,7 +502,8 @@ const specSchema = (dir: string) =>
 			summary: opt(str),
 			timeoutSec: opt(num(1)),
 			setup: opt(setupSchema),
-			services: opt(servicesSchema)
+			services: opt(servicesSchema),
+			oracle: opt(str)
 		})
 			.superRefine((task, context) => {
 				if ((task.prompt == null) === (task.promptFile == null)) say(context, ['prompt'], 'set exactly one of prompt and promptFile');
@@ -521,6 +522,8 @@ const specSchema = (dir: string) =>
 				...(task.container ? { container: task.container } : {}),
 				...(task.hiddenTests ? { hiddenTests: task.hiddenTests } : {}),
 				...(task.services ? { services: task.services } : {}),
+				// A reference solution: a patch at the base. Only eval:oracle reads it, never the agent.
+				...(task.oracle == null ? {} : { oracle: resolve(dir, task.oracle) }),
 				// Only the opt-out is kept: the mirror is the default.
 				...(task.mirror === false ? { mirror: false as const } : {})
 			})),

@@ -505,3 +505,9 @@ test('loadSpec copies the expectations of the config file into the spec, and nam
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test('task.oracle is a path relative to the spec dir; a non-string is refused', () => {
+	assert.equal(validateSpec({ ...base(), task: { ...base().task, oracle: 'solution.patch' } }, '/specs/demo').task.oracle, '/specs/demo/solution.patch');
+	assert.equal(validateSpec(base(), '/specs/demo').task.oracle, undefined);
+	failure({ ...base(), task: { ...base().task, oracle: 3 } }, 'spec.task.oracle');
+});
