@@ -36,7 +36,7 @@ Run `pnpm check`. It runs the type check, the lint (Biome), the import rules, th
 ## Code
 
 - TypeScript runs with Node type stripping. Use only erasable syntax: no `enum`, no `namespace`, no parameter properties.
-- No `any` in new code. A file format gets a zod schema. A transcript line, which has no fixed format, is read as `unknown` with `core/guards.ts` (`isObject`, `text`, `count`).
+- No `any`: Biome fails on it. A file format gets a zod schema. A transcript line, which has no fixed format, is a `Line` from `core/guards.ts`: the only `any` of the repository. Read its fields with `isObject`, `text` and `count`.
 - One copy of a helper. Before you write a small helper, search `core/` and the folder.
 - A version string of a published file (`harness/v1`, `eval-runner/v1`) lives in `core/schema.ts` only. Add a field, never remove or rename one.
 - `process.exit` only in the entry point of a command (its `main`). A library function throws or returns a result.

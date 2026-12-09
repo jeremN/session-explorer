@@ -1,18 +1,32 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": { "includes": ["**/*.ts", "**/*.mjs", "!**/out", "!**/*.d.mts"] },
-  "formatter": { "enabled": false },
-  "assist": { "enabled": false },
+  "files": {
+    "includes": [
+      "**/*.ts",
+      "**/*.mjs",
+      "!**/out",
+      "!**/*.d.mts"
+    ]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
   "linter": {
     "enabled": true,
     "rules": {
       "preset": "recommended",
-      "style": { "useTemplate": "off", "noNonNullAssertion": "off" },
+      "style": {
+        "useTemplate": "off",
+        "noNonNullAssertion": "off"
+      },
       "suspicious": {
         "noTemplateCurlyInString": "off",
         "noControlCharactersInRegex": "off",
         "noAssignInExpressions": "off",
-        "noExplicitAny": "off"
+        "noExplicitAny": "error"
       }
     }
   }

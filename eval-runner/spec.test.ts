@@ -6,6 +6,7 @@ import { test } from 'node:test';
 
 import { loadSpec, validateSpec } from './spec.ts';
 import { SpecError } from './spec-error.ts';
+import type { Line } from '../core/guards.ts';
 
 const base = () => ({
 	name: 'demo',
@@ -404,18 +405,18 @@ test('the example suite loads without a config', () => {
 });
 
 test('passEnv: variable names on the acceptance command and on a command grader, kept only when set', () => {
-	const raw = base() as any;
+	const raw = base() as Line;
 	const grader = { name: 'review', kind: 'command', command: 'true' };
 	assert.equal('passEnv' in validateSpec(raw, '/specs').task.acceptance, false);
 	const set = validateSpec({ ...raw, task: { ...raw.task, acceptance: { ...raw.task.acceptance, passEnv: ['JAVA_OPTS'] } }, graders: [{ ...grader, passEnv: ['API_KEY'] }] }, '/specs');
 	assert.deepEqual(set.task.acceptance.passEnv, ['JAVA_OPTS']);
-	assert.deepEqual((set.graders![0] as any).passEnv, ['API_KEY']);
+	assert.deepEqual((set.graders![0] as Line).passEnv, ['API_KEY']);
 	failure({ ...raw, task: { ...raw.task, acceptance: { ...raw.task.acceptance, passEnv: ['A-B'] } } }, 'spec.task.acceptance.passEnv');
 	failure({ ...raw, graders: [{ ...grader, passEnv: ['1A'] }] }, 'spec.graders[0].passEnv');
 });
 
 test('task.container: defaults, its own setup, and a grader that runs in it', () => {
-	const raw = base() as any;
+	const raw = base() as Line;
 	const grader = { name: 'mutation', kind: 'command', command: 'true' };
 	const spec = (container: unknown, extra: Record<string, unknown> = {}, acceptance: Record<string, unknown> = {}) => ({ ...raw, ...extra, task: { ...raw.task, acceptance: { ...raw.task.acceptance, ...acceptance }, container } });
 	assert.equal('container' in validateSpec(raw, '/specs').task, false);
@@ -423,7 +424,7 @@ test('task.container: defaults, its own setup, and a grader that runs in it', ()
 	const full = { image: 'app:1', memory: '512m', cpus: 0.5, env: { CI: 'true' }, setup: { command: 'npm ci' } };
 	const set = validateSpec(spec(full, { graders: [{ ...grader, container: true }, { ...grader, name: 'host' }, { ...grader, name: 'off', container: false }] }), '/specs');
 	assert.deepEqual(set.task.container, { ...full, setup: { command: 'npm ci', timeoutSec: 600 } });
-	assert.deepEqual(set.graders!.map((entry: any) => entry.container), [true, undefined, undefined]);
+	assert.deepEqual(set.graders!.map((entry: Line) => entry.container), [true, undefined, undefined]);
 
 	failure(spec({}), 'spec.task.container.image');
 	failure(spec({ image: 'app', nope: 1 }), 'spec.task.container.nope');
@@ -441,9 +442,9 @@ test('task.container: defaults, its own setup, and a grader that runs in it', ()
 
 test('graders: agentContainer runs a grader in the agent image, without task.container', () => {
 	const grader = { name: 'review', kind: 'command', command: 'true' };
-	const raw = base() as any;
+	const raw = base() as Line;
 	const spec = validateSpec({ ...raw, graders: [{ ...grader, agentContainer: 'claude' }, { ...grader, name: 'codex', agentContainer: 'codex' }, { ...grader, name: 'host' }] }, '/specs/demo');
-	assert.deepEqual(spec.graders!.map((entry: any) => entry.agentContainer), ['claude', 'codex', undefined]);
+	assert.deepEqual(spec.graders!.map((entry: Line) => entry.agentContainer), ['claude', 'codex', undefined]);
 	assert.equal('container' in spec.graders![0], false);
 	for (const agent of ['grok', 'opencode', true]) failure({ ...raw, graders: [{ ...grader, agentContainer: agent }] }, 'spec.graders[0].agentContainer');
 	failure({ ...raw, graders: [{ ...grader, agentContainer: 'claude', passEnv: ['A'] }] }, 'spec.graders[0].passEnv');
@@ -453,7 +454,7 @@ test('graders: agentContainer runs a grader in the agent image, without task.con
 });
 
 test('task.container: the spec folder cannot be the home folder or a parent of it', () => {
-	const raw = base() as any;
+	const raw = base() as Line;
 	const spec = { ...raw, task: { ...raw.task, container: { image: 'app' } } };
 	for (const dir of [homedir(), dirname(homedir()), '/']) assert.throws(() => validateSpec(spec, dir), /spec\.task\.container.*home folder/);
 	assert.doesNotThrow(() => validateSpec(raw, homedir()));

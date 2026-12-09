@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import * as tracer from './tracer.ts';
 import { knowledgeOf, summarize } from './tracer.ts';
 import type { Knowledge } from './tracer.ts';
+import type { Line } from '../core/guards.ts';
+import type { SessionRows } from '../readers/reader.ts';
 
 const CONFIG = {
 	brain: {
@@ -368,18 +370,18 @@ test('the qmd server has a name of its own per agent', () => {
 });
 
 test('traceAgents gives one block per agent, and leaves out a session that hides commands', () => {
-	const edited = (): unknown[] => [
+	const edited = (): Line[] => [
 		{ type: 'user', timestamp: '2026-02-10T10:00:00.000Z', message: { role: 'user', content: 'Go' } },
 		{ type: 'assistant', timestamp: '2026-02-10T10:00:01.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'e', name: 'Edit', input: { file_path: '/work/a.ts' } }] } }
 	];
-	const reader = (agent: 'claude' | 'codex', sessions: Record<string, () => any>) => ({ agent, list: () => Object.keys(sessions).map((id) => ({ id, project: '-work', path: id })), read: ({ id }: { id: string }) => sessions[id]() });
+	const reader = (agent: 'claude' | 'codex', sessions: Record<string, () => SessionRows>) => ({ agent, list: () => Object.keys(sessions).map((id) => ({ id, project: '-work', path: id })), read: ({ id }: { id: string }) => sessions[id]() });
 	const { agents, problems } = traceAgents({
 		readers: [
 			reader('claude', { a: () => ({ rows: edited(), subagents: {} }) }),
 			reader('codex', {
 				'codex:b': () => ({ rows: edited(), subagents: {} }),
 				'codex:c': () => ({ rows: edited(), subagents: {}, unknown: ['commands'] }),
-				'codex:old': () => ({ rows: edited().map((row: any) => ({ ...row, timestamp: row.timestamp.replace('2026', '2025') })), subagents: {}, unknown: ['commands'] }),
+				'codex:old': () => ({ rows: edited().map((row: Line) => ({ ...row, timestamp: row.timestamp.replace('2026', '2025') })), subagents: {}, unknown: ['commands'] }),
 				'codex:d': () => {
 					throw new Error('codex 9: more than half of the rows are unknown');
 				}

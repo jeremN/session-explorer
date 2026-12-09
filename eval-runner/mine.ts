@@ -12,6 +12,7 @@ import { listJsonl, readLines } from '../readers/claude.ts';
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
 import { text } from '../core/guards.ts';
+import type { Line } from '../core/guards.ts';
 
 export type Commit = { sha: string; parent: string | undefined };
 export type GitLookup = {
@@ -47,7 +48,7 @@ const MAX_UNNAMED_TESTS = 5;
 export async function findCandidates(sessions: Array<{ id: string; entries: unknown[] }>, git: GitLookup, skipUnder: string[] = [], knowledge?: Knowledge): Promise<Candidate[]> {
 	const candidates: Candidate[] = [];
 	for (const { id, entries } of sessions) {
-		const rows = entries as Array<Record<string, any>>;
+		const rows = entries as Array<Line>;
 		for (const task of traceTasks(entries, knowledge).tasks) {
 			if (!task.verified || task.check !== 'passed') continue;
 			const prompt = rows.find((row) => isUserPrompt(row) && row.timestamp === task.start);
@@ -96,7 +97,7 @@ function hiddenTestsOf(tests: string[], command: string, commits: number) {
 }
 
 // The command of the last check of the task: the Bash call at `verifiedAt` that classify calls a check.
-function verifyCommand(rows: Array<Record<string, any>>, at: string, knowledge?: Knowledge) {
+function verifyCommand(rows: Array<Line>, at: string, knowledge?: Knowledge) {
 	for (const row of rows) {
 		if (row.type !== 'assistant' || row.timestamp !== at || !Array.isArray(row.message?.content)) continue;
 		for (const block of row.message.content) {

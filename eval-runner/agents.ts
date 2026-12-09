@@ -14,6 +14,7 @@ import type { Rate } from '../session-explorer/price.ts';
 import { AGENT_ENV, buildCommand } from './command.ts';
 import type { Context, GeneratedFile } from './command.ts';
 import type { Config } from './spec.ts';
+import type { Line } from '../core/guards.ts';
 
 export type Invocation = { args: string[]; files: GeneratedFile[]; env: Record<string, string>; input: string };
 // What a finished agent process says about the run. `entries` is undefined when the agent writes its own transcript.
@@ -70,7 +71,6 @@ export function codexInvocation(config: Config, home: string, prompt: string, sa
 	return { args, files: [], env: { ...AGENT_ENV, CODEX_HOME: home }, input: prompt };
 }
 
-type Line = Record<string, any>;
 const jsonLines = (stdout: string): Line[] =>
 	stdout.split('\n').flatMap((line) => {
 		try {
