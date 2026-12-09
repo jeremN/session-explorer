@@ -6,7 +6,10 @@ import { matchesGlob } from 'node:path';
 import type { Unknown } from '../readers/reader.ts';
 import { STEP_ORDER } from './behavior.ts';
 import type { Step, StepClass } from './behavior.ts';
+import { z } from 'zod';
+
 import { isObject } from '../core/guards.ts';
+import { parseOrThrow } from '../core/zod.ts';
 
 // The metrics that a `count` rule can name: the behavior counts, then the metrics of an eval run. A real session has
 // the behavior counts only, so a rule on a run metric gives unknown there.
@@ -57,92 +60,98 @@ export type TrajectoryInput = {
 const KINDS = ['count', 'after', 'before', 'skill', 'edits', 'brain'] as const;
 
 // Throws an Error whose message starts with the location of the field (`at`). The caller turns it into its own error.
-export function parseExpectations(raw: unknown, at: string): ExpectationEntry[] {
-	const fail = (where: string, message: string): never => {
-		throw new Error(`${where}: ${message}`);
+// The schema of one rule, by kind. A rule names its kind by the key that it has (`count`, `after`, ...), so the kind is
+// chosen first, then the schema of that kind checks the rule. Each message names what the field must be.
+const article = (kind: string) => (kind === 'after' || kind === 'edits' ? 'an' : 'a');
+const ruleObject = <Shape extends z.ZodRawShape>(kind: string, shape: Shape) => z.strictObject(shape, { error: (issue) => (issue.code === 'unrecognized_keys' ? `not a field of ${article(kind)} ${kind} rule` : 'must be an object') });
+const nameField = z.string({ error: 'must be a non-empty string' }).refine((name) => name.trim() !== '', 'must be a non-empty string');
+const projectsField = z
+	.string({ error: 'must be a regular expression' })
+	.refine((source) => {
+		try {
+			new RegExp(source);
+			return true;
+		} catch {
+			return false;
+		}
+	}, 'is not a valid regular expression')
+	.optional();
+const boundField = z.number({ error: 'must be a number of 0 or more' }).min(0, 'must be a number of 0 or more');
+const stepField = z.enum(STEP_ORDER, { error: `must be a step class: ${STEP_ORDER.join(', ')}` });
+const GLOBS = 'must be a non-empty array of globs';
+const globsField = z
+	.array(z.unknown(), { error: GLOBS })
+	.refine((globs) => globs.length > 0 && globs.every((glob) => typeof glob === 'string' && glob !== ''), GLOBS)
+	.transform((globs) => globs as string[])
+	.optional();
+const base = { name: nameField, projects: projectsField };
+const head = ({ name, projects }: { name: string; projects?: string }): Base => (projects === undefined ? { name } : { name, projects });
+
+const RULES = {
+	count: ruleObject('count', { ...base, count: z.enum(COUNT_METRICS, { error: `must be a metric: ${COUNT_METRICS.join(', ')}` }), min: boundField.optional(), max: boundField.optional() })
+		.refine((rule) => rule.min !== undefined || rule.max !== undefined, 'a count rule needs min, max or both')
+		.refine((rule) => rule.min === undefined || rule.max === undefined || rule.min <= rule.max, 'min is above max')
+		.transform((rule): Expectation => ({ ...head(rule), kind: 'count', metric: rule.count, ...(rule.min === undefined ? {} : { min: rule.min }), ...(rule.max === undefined ? {} : { max: rule.max }) })),
+	after: ruleObject('after', { ...base, after: stepField, last: stepField }).transform((rule): Expectation => ({ ...head(rule), kind: 'after', step: rule.after, last: rule.last })),
+	before: ruleObject('before', { ...base, before: stepField, first: stepField }).transform((rule): Expectation => ({ ...head(rule), kind: 'before', step: rule.before, first: rule.first })),
+	skill: ruleObject('skill', { ...base, skill: z.string({ error: 'must be a skill name' }).min(1, 'must be a skill name'), min: boundField.min(1, 'must be 1 or more').default(1) }).transform(
+		(rule): Expectation => ({ ...head(rule), kind: 'skill', skill: rule.skill, min: rule.min })
+	),
+	edits: ruleObject('edits', {
+		...base,
+		edits: z
+			.strictObject({ only: globsField, never: globsField }, { error: (issue) => (issue.code === 'unrecognized_keys' ? 'not a field of an edits rule' : 'must be an object with only, never or both') })
+			.refine((edits) => edits.only !== undefined || edits.never !== undefined, 'needs only, never or both')
+	}).transform((rule): Expectation => ({ ...head(rule), kind: 'edits', ...(rule.edits.only ? { only: rule.edits.only } : {}), ...(rule.edits.never ? { never: rule.edits.never } : {}) })),
+	brain: ruleObject('brain', { ...base, brain: z.enum(BRAIN, { error: `must be one of ${BRAIN.join(', ')}` }) }).transform((rule): Expectation => ({ ...head(rule), kind: 'brain', verdict: rule.brain }))
+} satisfies Record<(typeof KINDS)[number], z.ZodType<Expectation>>;
+const OFF = z.object({ name: nameField, off: z.literal(true, { error: 'must be true' }) });
+
+const entrySchema = z.unknown().transform((value, context): ExpectationEntry => {
+	// Copies the issues of the schema of the kind into this one: same paths, same messages.
+	const parse = <T>(schema: z.ZodType<T>, input: unknown): T => {
+		const parsed = schema.safeParse(input);
+		if (parsed.success) return parsed.data;
+		// An unknown key first: a field of another kind explains the errors on the others.
+		const issues = [...parsed.error.issues].sort((x, y) => Number(y.code === 'unrecognized_keys') - Number(x.code === 'unrecognized_keys'));
+		for (const issue of issues) context.addIssue({ code: 'custom', path: issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]] : issue.path, message: issue.message });
+		return z.NEVER;
 	};
-	if (!Array.isArray(raw)) fail(at, 'must be an array');
+	if (!isObject(value)) {
+		context.addIssue({ code: 'custom', message: 'must be an object' });
+		return z.NEVER;
+	}
+	// The name first: the other errors are easier to read with a name.
+	const named = parse(z.object({ name: nameField }), value);
+	if (named === z.NEVER) return z.NEVER;
+	const { name } = named;
+	if (value.off !== undefined) {
+		const off = parse(OFF, value);
+		if (off === z.NEVER) return z.NEVER;
+		if (Object.keys(value).some((key) => key !== 'name' && key !== 'off')) {
+			context.addIssue({ code: 'custom', message: 'a rule with off has only a name' });
+			return z.NEVER;
+		}
+		return { name, off: true };
+	}
+	const kinds = KINDS.filter((kind) => kind in value);
+	if (kinds.length !== 1) {
+		context.addIssue({ code: 'custom', message: `must have one kind of ${KINDS.join(', ')}` });
+		return z.NEVER;
+	}
+	return parse(RULES[kinds[0]], value);
+});
+
+const listSchema = z.array(entrySchema, { error: 'must be an array' }).superRefine((entries, context) => {
 	const names = new Set<string>();
-	return (raw as unknown[]).map((entry, index) => {
-		const here = `${at}[${index}]`;
-		if (!isObject(entry)) fail(here, 'must be an object');
-		const rule = entry as Record<string, unknown>;
-		if (typeof rule.name !== 'string' || !rule.name.trim()) fail(`${here}.name`, 'must be a non-empty string');
-		const name = rule.name as string;
-		if (names.has(name)) fail(`${here}.name`, `"${name}" is already in the list`);
-		names.add(name);
-		const kinds = KINDS.filter((kind) => kind in rule);
-		if (rule.off !== undefined) {
-			if (rule.off !== true) fail(`${here}.off`, 'must be true');
-			if (kinds.length || Object.keys(rule).some((key) => key !== 'name' && key !== 'off')) fail(here, 'a rule with off has only a name');
-			return { name, off: true as const };
-		}
-		if (kinds.length !== 1) fail(here, `must have one kind of ${KINDS.join(', ')}`);
-		const kind = kinds[0];
-		const allowed: Record<(typeof KINDS)[number], string[]> = { count: ['min', 'max'], after: ['last'], before: ['first'], skill: ['min'], edits: [], brain: [] };
-		for (const key of Object.keys(rule)) {
-			if (key !== 'name' && key !== 'projects' && key !== kind && !allowed[kind].includes(key)) fail(`${here}.${key}`, `not a field of ${kind === 'after' || kind === 'edits' ? 'an' : 'a'} ${kind} rule`);
-		}
-		let projects: string | undefined;
-		if (rule.projects !== undefined) {
-			if (typeof rule.projects !== 'string') fail(`${here}.projects`, 'must be a regular expression');
-			try {
-				new RegExp(rule.projects as string);
-			} catch {
-				fail(`${here}.projects`, 'is not a valid regular expression');
-			}
-			projects = rule.projects as string;
-		}
-		const base: Base = projects === undefined ? { name } : { name, projects };
-		const stepClass = (key: string): StepClass => {
-			const value = rule[key];
-			if (typeof value !== 'string' || !(STEP_ORDER as readonly string[]).includes(value)) fail(`${here}.${key}`, `must be a step class: ${STEP_ORDER.join(', ')}`);
-			return value as StepClass;
-		};
-		const bound = (key: string): number | undefined => {
-			const value = rule[key];
-			if (value === undefined) return undefined;
-			if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) fail(`${here}.${key}`, 'must be a number of 0 or more');
-			return value as number;
-		};
-		const globs = (value: unknown, key: string): string[] | undefined => {
-			if (value === undefined) return undefined;
-			if (!Array.isArray(value) || !value.length || value.some((glob) => typeof glob !== 'string' || !glob)) fail(`${here}.edits.${key}`, 'must be a non-empty array of globs');
-			return value as string[];
-		};
-		switch (kind) {
-			case 'count': {
-				if (typeof rule.count !== 'string' || !(COUNT_METRICS as readonly string[]).includes(rule.count)) fail(`${here}.count`, `must be a metric: ${COUNT_METRICS.join(', ')}`);
-				const min = bound('min');
-				const max = bound('max');
-				if (min === undefined && max === undefined) fail(here, 'a count rule needs min, max or both');
-				if (min !== undefined && max !== undefined && min > max) fail(here, 'min is above max');
-				return { ...base, kind, metric: rule.count as string, ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) };
-			}
-			case 'after':
-				return { ...base, kind, step: stepClass('after'), last: stepClass('last') };
-			case 'before':
-				return { ...base, kind, step: stepClass('before'), first: stepClass('first') };
-			case 'skill': {
-				if (typeof rule.skill !== 'string' || !rule.skill) fail(`${here}.skill`, 'must be a skill name');
-				const min = bound('min') ?? 1;
-				if (min < 1) fail(`${here}.min`, 'must be 1 or more');
-				return { ...base, kind, skill: rule.skill as string, min };
-			}
-			case 'edits': {
-				if (!isObject(rule.edits)) fail(`${here}.edits`, 'must be an object with only, never or both');
-				const edits = rule.edits as Record<string, unknown>;
-				for (const key of Object.keys(edits)) if (key !== 'only' && key !== 'never') fail(`${here}.edits.${key}`, 'not a field of an edits rule');
-				const only = globs(edits.only, 'only');
-				const never = globs(edits.never, 'never');
-				if (!only && !never) fail(`${here}.edits`, 'needs only, never or both');
-				return { ...base, kind, ...(only ? { only } : {}), ...(never ? { never } : {}) };
-			}
-			case 'brain':
-				if (!(BRAIN as readonly unknown[]).includes(rule.brain)) fail(`${here}.brain`, `must be one of ${BRAIN.join(', ')}`);
-				return { ...base, kind, verdict: rule.brain as Brain };
-		}
+	entries.forEach((entry, index) => {
+		if (names.has(entry.name)) context.addIssue({ code: 'custom', path: [index, 'name'], message: `"${entry.name}" is already in the list` });
+		names.add(entry.name);
 	});
+});
+
+export function parseExpectations(raw: unknown, at: string): ExpectationEntry[] {
+	return parseOrThrow(listSchema, raw, at);
 }
 
 // The rules of a run, from the lists in order: a later rule replaces an earlier rule with the same name, and an off

@@ -6,12 +6,12 @@ Read your Claude Code transcripts and answer three questions:
 - **What did the sessions ship?** The GitLab merge requests and GitHub pull requests each session created.
 - **Did the agent read the docs before it edited?** One verdict per task: knowledge base searched before the first edit, after it, or never.
 
-Everything runs on your machine. The tool reads `~/.claude/projects`, writes its output next to the code, and serves a viewer on `127.0.0.1` only. It has no runtime dependencies: `pnpm install` brings only the development tools (TypeScript and dependency-cruiser). It makes no network calls, except through `eval-runner`, which starts the `claude` CLI. The `claude` CLI is the only network user.
+Everything runs on your machine. The tool reads `~/.claude/projects`, writes its output next to the code, and serves a viewer on `127.0.0.1` only. It has one runtime dependency, [zod](https://zod.dev), for the checks of the config file and the specs. `pnpm install` brings it, with the development tools (TypeScript and dependency-cruiser). It makes no network calls, except through `eval-runner`, which starts the `claude` CLI. The `claude` CLI is the only network user.
 
 ## Requirements
 
 - Node.js 23.6 or later. The tool runs TypeScript directly with Node's type stripping. Tested on Node 26, the current LTS.
-- To work on the code: `pnpm install`, then `pnpm check`: the type check, the import rules (`.dependency-cruiser.cjs`) and the tests. The tests alone need no package. The rules for a change are in [AGENTS.md](AGENTS.md).
+- To work on the code: `pnpm install`, then `pnpm check`: the type check, the import rules (`.dependency-cruiser.cjs`) and the tests. The rules for a change are in [AGENTS.md](AGENTS.md).
 - Claude Code transcripts in `~/.claude/projects`.
 
 ## Quick start
@@ -19,6 +19,7 @@ Everything runs on your machine. The tool reads `~/.claude/projects`, writes its
 ```sh
 git clone https://github.com/jeremN/session-explorer
 cd session-explorer
+pnpm install
 node session-explorer/build.ts --days 30 --waste    # waste table in the terminal
 node session-explorer/build.ts --days 30 --serve    # viewer on http://127.0.0.1:4173
 ```

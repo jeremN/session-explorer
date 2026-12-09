@@ -24,14 +24,15 @@ Run `pnpm check`. It runs the type check, the import rules and the tests. The CI
 
 ## Dependencies
 
-- The tools have no runtime dependency. Code imports only `node:` modules and files of the repository.
+- The only runtime dependency is zod. Code imports only `node:` modules, `zod` and files of the repository. Do not add a runtime dependency without a written decision in `docs/`.
+- Check a value from a file (config file, spec, eval.json) with a zod schema and `parseOrThrow` from `core/zod.ts`. Give each field a message that tells what it must be. Do not write a new validator by hand.
 - A development tool (type check, import rules) can be a devDependency. Pin the exact version. Use a version that is at least two weeks old.
 - Use pnpm, not npm, in commands, docs, tool messages and CI.
 
 ## Code
 
 - TypeScript runs with Node type stripping. Use only erasable syntax: no `enum`, no `namespace`, no parameter properties.
-- No `any` in new code. Parse unknown JSON as `unknown`, then check it with `core/guards.ts` (`isObject`, `text`, `count`).
+- No `any` in new code. A file format gets a zod schema. A transcript line, which has no fixed format, is read as `unknown` with `core/guards.ts` (`isObject`, `text`, `count`).
 - One copy of a helper. Before you write a small helper, search `core/` and the folder.
 - A version string of a published file (`harness/v1`, `eval-runner/v1`) lives in `core/schema.ts` only. Add a field, never remove or rename one.
 - `process.exit` only in the entry point of a command (its `main`). A library function throws or returns a result.
