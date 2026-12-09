@@ -4,7 +4,7 @@
 import { isAbsolute, relative } from 'node:path';
 
 import { OUTAGE, TEST_FAILURE, commandClasses, resultText, verifyCommands } from '../context-tracer/tracer.ts';
-import type { CommandClass } from '../context-tracer/tracer.ts';
+import type { CommandClass, Knowledge } from '../context-tracer/tracer.ts';
 import { text } from '../core/guards.ts';
 
 export type StepClass = CommandClass | 'test-failed';
@@ -34,11 +34,11 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 type Use = { id: string; name: string; input: Record<string, any> };
 type Result = { error: boolean; output: string };
 
-function classesOf(use: Use, result: Result | undefined): StepClass[] {
+function classesOf(use: Use, result: Result | undefined, knowledge?: Knowledge): StepClass[] {
 	if (EXPLORE_TOOLS.has(use.name)) return ['explore'];
 	if (EDIT_TOOLS.has(use.name)) return ['edit'];
 	if (use.name !== 'Bash') return ['other'];
-	const classes: StepClass[] = commandClasses(text(use.input.command));
+	const classes: StepClass[] = commandClasses(text(use.input.command), knowledge);
 	if (classes.includes('test') && result && (result.error || TEST_FAILURE.test(result.output))) classes.push('test-failed');
 	return classes;
 }
@@ -53,7 +53,8 @@ const pathIn = (path: string, cwd: string) => {
 	return inside && !inside.startsWith('..') && !isAbsolute(inside) ? inside : path;
 };
 
-export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: BehaviorMetrics; edited: Edited } {
+// `knowledge`: the command patterns of the config file (context-tracer/tracer.ts knowledgeOf).
+export function behaviorOf(entries: unknown[], knowledge?: Knowledge): { steps: Step[]; metrics: BehaviorMetrics; edited: Edited } {
 	const rows = (entries as Array<Record<string, any>>)
 		.filter((entry) => typeof entry === 'object' && entry !== null && text(entry.timestamp))
 		.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
@@ -100,7 +101,7 @@ export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: Behavi
 		const result = results.get(use.id);
 		// The classifier outage blocked the call: it never ran.
 		if (result?.error && OUTAGE.test(result.output)) continue;
-		const classes = classesOf(use, result);
+		const classes = classesOf(use, result, knowledge);
 		const index = steps.push({ tool: use.name, primary: STEP_ORDER.find((name) => classes.includes(name)) ?? 'other', classes }) - 1;
 		if (result?.error) toolErrors++;
 		if (use.name === 'Read') {
@@ -109,7 +110,7 @@ export function behaviorOf(entries: unknown[]): { steps: Step[]; metrics: Behavi
 			read.add(path);
 		}
 		// A rerun runs only checks that ran since the last edit. A pipe filter or a redirection does not make a new check.
-		const checks = use.name === 'Bash' ? verifyCommands(text(use.input.command)) : [];
+		const checks = use.name === 'Bash' ? verifyCommands(text(use.input.command), knowledge) : [];
 		if (checks.length && checks.every((check) => checked.has(check))) reruns++;
 		for (const check of checks) checked.add(check);
 		if (classes.includes('test')) {

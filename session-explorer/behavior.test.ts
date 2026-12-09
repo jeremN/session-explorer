@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { configureKnowledge } from '../context-tracer/tracer.ts';
 import { behaviorOf } from './behavior.ts';
-
-configureKnowledge({});
 
 // Synthetic rows. One tool call per assistant row, its result in the next user row.
 let clock = 0;

@@ -1,11 +1,11 @@
 // Scores the transcript of one run with the session-explorer pipeline. No metric is computed here.
 import { join } from 'node:path';
 
-import { configureKnowledge, loadConfig, traceTasks } from '../context-tracer/tracer.ts';
+import { knowledgeOf, traceTasks } from '../context-tracer/tracer.ts';
 import { listJsonl, readAgentMeta, readLines } from '../readers/claude.ts';
 import type { AgentMeta } from '../readers/reader.ts';
 import type { TaskSpan } from '../context-tracer/tracer.ts';
-import { mergeCommands } from '../core/config.ts';
+import { mergeCommands, readConfig } from '../core/config.ts';
 import type { CommandPatterns } from '../core/config.ts';
 import { behaviorOf, skillLoads } from '../session-explorer/behavior.ts';
 import type { Step } from '../session-explorer/behavior.ts';
@@ -16,20 +16,20 @@ import { findWaste } from '../session-explorer/waste.ts';
 import type { Trajectory } from './expectations.ts';
 import type { RunMetrics } from './stats.ts';
 
-// Loads the user config, with the command patterns of the spec added to its own. The next call loads it again.
-function configure(commands?: CommandPatterns) {
-	const config = loadConfig();
-	if (commands) configureKnowledge({ ...config, commands: mergeCommands(config.commands, commands) });
+// The patterns of the user config, with the command patterns of the spec added to its own. Each call reads the file again.
+function knowledgeFor(commands?: CommandPatterns) {
+	const config = readConfig();
+	return knowledgeOf(commands ? { ...config, commands: mergeCommands(config.commands, commands) } : config);
 }
 
 // `commands`: the command patterns of the spec (spec.commands).
 export function scoreRun(entries: unknown[], subagentMeta: Record<string, AgentMeta>, sessionId: string, commands?: CommandPatterns) {
-	configure(commands);
-	const parsed = parseSession(entries, subagentMeta);
+	const knowledge = knowledgeFor(commands);
+	const parsed = parseSession(entries, subagentMeta, knowledge);
 	if (!parsed) return undefined;
 	parsed.events = priceEvents(parsed.events);
-	const { tasks } = traceTasks(entries);
-	const behavior = behaviorOf(entries);
+	const { tasks } = traceTasks(entries, knowledge);
+	const behavior = behaviorOf(entries, knowledge);
 	const summary = summarizeSession(sessionId, 'eval', parsed, tasks, behavior.metrics);
 	const waste = findWaste(parsed.events, parsed.agents);
 	const mrs = createdMrs([{ session: sessionId, mentions: mrMentions(entries) }])[sessionId] ?? [];
@@ -78,8 +78,8 @@ export function scoreFiles(transcript: string, sessionId: string, commands?: Com
 // Only the behavior counts, the steps and the trajectory of a saved run, for a run of an older eval or a run from the cache.
 // The other metrics keep their values: a new price table or a new check rule must not change an old result.
 export function behaviorFiles(transcript: string, commands?: CommandPatterns) {
-	configure(commands);
+	const knowledge = knowledgeFor(commands);
 	const { entries } = readRun(transcript);
-	const { metrics, steps } = behaviorOf(entries);
-	return { metrics, steps: steps.map((step) => step.primary), trajectory: trajectoryOf(steps, entries, traceTasks(entries).tasks) };
+	const { metrics, steps } = behaviorOf(entries, knowledge);
+	return { metrics, steps: steps.map((step) => step.primary), trajectory: trajectoryOf(steps, entries, traceTasks(entries, knowledge).tasks) };
 }

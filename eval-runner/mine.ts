@@ -5,7 +5,9 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 
-import { classify, isUserPrompt, loadConfig, traceTasks } from '../context-tracer/tracer.ts';
+import { classify, isUserPrompt, knowledgeOf, traceTasks } from '../context-tracer/tracer.ts';
+import type { Knowledge } from '../context-tracer/tracer.ts';
+import { readConfig } from '../core/config.ts';
 import { listJsonl, readLines } from '../readers/claude.ts';
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
@@ -42,17 +44,17 @@ const COMMIT_GRACE_MS = 10 * 60_000;
 // A wider window mixes several intentions, and its tests go beyond the prompt.
 const MAX_UNNAMED_TESTS = 5;
 
-export async function findCandidates(sessions: Array<{ id: string; entries: unknown[] }>, git: GitLookup, skipUnder: string[] = []): Promise<Candidate[]> {
+export async function findCandidates(sessions: Array<{ id: string; entries: unknown[] }>, git: GitLookup, skipUnder: string[] = [], knowledge?: Knowledge): Promise<Candidate[]> {
 	const candidates: Candidate[] = [];
 	for (const { id, entries } of sessions) {
 		const rows = entries as Array<Record<string, any>>;
-		for (const task of traceTasks(entries).tasks) {
+		for (const task of traceTasks(entries, knowledge).tasks) {
 			if (!task.verified || task.check !== 'passed') continue;
 			const prompt = rows.find((row) => isUserPrompt(row) && row.timestamp === task.start);
 			const repo = text(prompt?.cwd);
 			if (!prompt || !repo || skipUnder.some((root) => repo === root || repo.startsWith(root + sep))) continue;
 			if (!(await git.isRepo(repo))) continue;
-			const command = verifyCommand(rows, task.verifiedAt!);
+			const command = verifyCommand(rows, task.verifiedAt!, knowledge);
 			if (!command) continue;
 			const until = new Date(Date.parse(task.end) + COMMIT_GRACE_MS).toISOString();
 			const commits = await git.commitsBetween(repo, task.start, until);
@@ -94,11 +96,11 @@ function hiddenTestsOf(tests: string[], command: string, commits: number) {
 }
 
 // The command of the last check of the task: the Bash call at `verifiedAt` that classify calls a check.
-function verifyCommand(rows: Array<Record<string, any>>, at: string) {
+function verifyCommand(rows: Array<Record<string, any>>, at: string, knowledge?: Knowledge) {
 	for (const row of rows) {
 		if (row.type !== 'assistant' || row.timestamp !== at || !Array.isArray(row.message?.content)) continue;
 		for (const block of row.message.content) {
-			if (block?.type === 'tool_use' && classify(text(block.name), block.input ?? {}) === 'verify') return text(block.input?.command);
+			if (block?.type === 'tool_use' && classify(text(block.name), block.input ?? {}, knowledge) === 'verify') return text(block.input?.command);
 		}
 	}
 	return undefined;
@@ -128,7 +130,7 @@ async function main() {
 		const index = process.argv.indexOf(flag);
 		return index === -1 ? undefined : process.argv[index + 1];
 	};
-	const config = loadConfig();
+	const config = readConfig();
 	const days = Number(argument('--days') ?? 30);
 	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
 	const out = resolve(argument('--out') ?? join(import.meta.dirname, 'out', 'candidates.json'));
@@ -142,7 +144,7 @@ async function main() {
 		}
 	}
 	// The runs of the eval runner are sessions too. Their clones live under the temp dir.
-	const candidates = await findCandidates(sessions, realGit(), [join(tmpdir(), 'eval-runner'), join('/private', tmpdir(), 'eval-runner')]);
+	const candidates = await findCandidates(sessions, realGit(), [join(tmpdir(), 'eval-runner'), join('/private', tmpdir(), 'eval-runner')], knowledgeOf(config));
 	mkdirSync(dirname(out), { recursive: true });
 	writeFileSync(out, JSON.stringify(candidates, null, '\t'));
 	const review = candidates.filter((candidate) => candidate.review).length;

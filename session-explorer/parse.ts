@@ -1,5 +1,6 @@
 // Turns the rows of one Claude Code session, subagents included, into a flat event list.
 import { OUTAGE, classify, isUserPrompt } from '../context-tracer/tracer.ts';
+import type { Knowledge } from '../context-tracer/tracer.ts';
 import type { AgentMeta } from '../readers/reader.ts';
 import type { Tokens } from './price.ts';
 import { text } from '../core/guards.ts';
@@ -83,7 +84,7 @@ function tokens(usage: Record<string, any>): Tokens {
 	};
 }
 
-export function parseSession(entries: unknown[], subagents: Record<string, AgentMeta> = {}): ParsedSession | undefined {
+export function parseSession(entries: unknown[], subagents: Record<string, AgentMeta> = {}, knowledge?: Knowledge): ParsedSession | undefined {
 	const all = entries.filter((entry): entry is Record<string, any> => typeof entry === 'object' && entry !== null);
 	const rows = all.filter((entry) => text(entry.timestamp)).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 
@@ -129,7 +130,7 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 			for (const block of content) {
 				if (block?.type !== 'tool_use') continue;
 				const input = block.input ?? {};
-				const mark = classify(text(block.name), input);
+				const mark = classify(text(block.name), input, knowledge);
 				const draft: Draft = {
 					t,
 					agent,

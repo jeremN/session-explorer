@@ -45,18 +45,11 @@ function compile(config: Config) {
 		shellNotARepository: new RegExp(`(?:~|\\$HOME|\\/(?:Users|home)\\/[^/\\s]+)\\/\\.claude\\/|\\/tmp\\/(?!(?:\\S*\\/)?eval-runner\\/)${brainOrHome}`)
 	};
 }
-let knowledge = compile({});
-export function configureKnowledge(config: Config) {
-	knowledge = compile(config);
-}
-// Reads the config file (core/config.ts) and sets the brain and command patterns that the classification uses. A module
-// that only needs the values of the config calls readConfig instead.
-// Deprecated with configureKnowledge: the classification will take its patterns as an argument.
-export function loadConfig(): Config {
-	const config = readConfig();
-	configureKnowledge(config);
-	return config;
-}
+// The brain and command patterns of the config file, for the classification. Each function that classifies takes it as
+// its last argument. The default knows no brain and no extra command: a caller with no config file, or a test.
+export type Knowledge = ReturnType<typeof compile>;
+export const knowledgeOf = (config: Config): Knowledge => compile(config);
+const NO_KNOWLEDGE = compile({});
 const MEMORY_PATH = /\/\.claude\/projects\/[^/\s]+\/memory\//;
 const QMD_SEARCH = /(?:^|[;&|(\n])\s*qmd\s+(?:query|search|vsearch|get|multi-get)\b/;
 const QMD_COLLECTION = /(?:-c|--collection)[\s=]+["']?([\w-]+)/g;
@@ -168,14 +161,14 @@ function runnerClasses(runner: string, rest: string[]): CommandClass[] {
 	return found.length ? found : scriptClasses(name);
 }
 
-function writesSource(bare: string) {
+function writesSource(bare: string, knowledge: Knowledge) {
 	return [...bare.matchAll(WRITE_TARGET)].some((match) => {
 		const target = match[1] ?? match[2];
 		return SOURCE_FILE.test(target) && !SCRATCH.test(target) && !knowledge.shellNotARepository.test(target);
 	});
 }
 
-function segmentClasses({ text: raw, piped }: Segment): { text: string; classes: CommandClass[] } {
+function segmentClasses({ text: raw, piped }: Segment, knowledge: Knowledge): { text: string; classes: CommandClass[] } {
 	let text = raw;
 	for (let previous = ''; previous !== text; ) {
 		previous = text;
@@ -188,24 +181,24 @@ function segmentClasses({ text: raw, piped }: Segment): { text: string; classes:
 	const name = head.replace(/^.*\//, '');
 	classes.push(...(RUNNERS.has(name) ? runnerClasses(name, rest) : binaryClasses(name, rest)));
 	if (name === 'git') classes.push('git');
-	if ((SHELL_IN_PLACE.test(bare) && !knowledge.shellNotARepository.test(bare)) || writesSource(bare)) classes.push('edit');
+	if ((SHELL_IN_PLACE.test(bare) && !knowledge.shellNotARepository.test(bare)) || writesSource(bare, knowledge)) classes.push('edit');
 	else if (!piped && (EXPLORERS.has(name) || (name === 'sed' && rest.includes('-n')))) classes.push('explore');
 	return { text, classes };
 }
 
 // The body of a heredoc is text, not commands. The rest of its first line stays: `cat <<'EOF' > a.ts` writes a.ts.
-const classifiedSegments = (command: string) =>
-	segmentsOf(command.replace(HEREDOC, (heredoc) => heredoc.split('\n')[0].replace(/^<<-?\s*["']?\w+["']?/, ''))).map(segmentClasses);
+const classifiedSegments = (command: string, knowledge: Knowledge) =>
+	segmentsOf(command.replace(HEREDOC, (heredoc) => heredoc.split('\n')[0].replace(/^<<-?\s*["']?\w+["']?/, ''))).map((segment) => segmentClasses(segment, knowledge));
 
-export function commandClasses(command: string): CommandClass[] {
-	const classes = new Set(classifiedSegments(command).flatMap((segment) => segment.classes));
+export function commandClasses(command: string, knowledge: Knowledge = NO_KNOWLEDGE): CommandClass[] {
+	const classes = new Set(classifiedSegments(command, knowledge).flatMap((segment) => segment.classes));
 	return classes.size ? [...classes] : ['other'];
 }
 
 // The test, types, lint and build segments of a command, without their redirections and with their spaces folded.
 // `pnpm test | tail -5` and `pnpm test 2>&1 | grep FAIL` give the same check: `pnpm test`.
-export function verifyCommands(command: string): string[] {
-	return classifiedSegments(command)
+export function verifyCommands(command: string, knowledge: Knowledge = NO_KNOWLEDGE): string[] {
+	return classifiedSegments(command, knowledge)
 		.filter((segment) => segment.classes.some(isVerifyClass))
 		.map((segment) => segment.text.replace(/\s*\d*>>?&?\s*\S+/g, '').replace(/\s+/g, ' ').trim());
 }
@@ -220,7 +213,7 @@ export const FAILURE = new RegExp(`${TEST_FAILURE.source}|\\b[1-9]\\d*\\s+errors
 export const resultText = (content: unknown) =>
 	typeof content === 'string' ? content : Array.isArray(content) ? content.map((block) => text(block?.text)).join('\n') : '';
 
-function knowledgeSource(collections: string[]): EventKind | undefined {
+function knowledgeSource(collections: string[], knowledge: Knowledge): EventKind | undefined {
 	if (collections.length === 0 || collections.some((name) => knowledge.brainCollections.has(name))) return 'brain';
 	return collections.some((name) => knowledge.memoryCollections.has(name)) ? 'memory' : undefined;
 }
@@ -234,32 +227,32 @@ function shellReads(statements: string[], path: RegExp) {
 	);
 }
 
-function classifyShell(rawCommand: string): EventKind | undefined {
+function classifyShell(rawCommand: string, knowledge: Knowledge): EventKind | undefined {
 	const command = rawCommand.replace(HEREDOC, '');
-	if (QMD_SEARCH.test(command)) return knowledgeSource([...command.matchAll(QMD_COLLECTION)].map((match) => match[1]));
+	if (QMD_SEARCH.test(command)) return knowledgeSource([...command.matchAll(QMD_COLLECTION)].map((match) => match[1]), knowledge);
 	const statements = command.split(/;|&&|\|\||\n/).map((statement) => statement.trim().replace(/^(?:do|then)\s+/, ''));
 	if (shellReads(statements, knowledge.brainPath)) return 'brain';
 	if (shellReads(statements, MEMORY_PATH)) return 'memory';
 	if (SHELL_IN_PLACE.test(command) && !knowledge.shellNotARepository.test(command)) return 'edit';
-	return commandClasses(command).some(isVerifyClass) ? 'verify' : undefined;
+	return commandClasses(command, knowledge).some(isVerifyClass) ? 'verify' : undefined;
 }
 
-export function classify(name: string, input: Record<string, unknown>): EventKind | undefined {
+export function classify(name: string, input: Record<string, unknown>, knowledge: Knowledge = NO_KNOWLEDGE): EventKind | undefined {
 	// The same server in each agent: as a plugin of Claude Code, as a server of Codex, and as a tool of opencode.
 	const qmd = /^(?:mcp__plugin_qmd_qmd__|mcp__qmd__|qmd_)(\w+)$/.exec(name)?.[1];
 	if (qmd !== undefined) {
 		if (qmd === 'get' || qmd === 'multi_get') {
 			const collection = (text(input.file) || text(input.pattern)).replace(/^qmd:\/\//, '').split('/')[0];
 			if (knowledge.brainWikiDirectories.has(collection)) return 'brain';
-			return knowledge.memoryCollections.has(collection) || knowledge.brainCollections.has(collection) ? knowledgeSource([collection]) : undefined;
+			return knowledge.memoryCollections.has(collection) || knowledge.brainCollections.has(collection) ? knowledgeSource([collection], knowledge) : undefined;
 		}
 		if (qmd !== 'query') return undefined;
 		const collections = [input.collection, ...(Array.isArray(input.collections) ? input.collections : [])].filter(
 			(value) => typeof value === 'string'
 		);
-		return knowledgeSource(collections);
+		return knowledgeSource(collections, knowledge);
 	}
-	if (name === 'Bash') return classifyShell(text(input.command));
+	if (name === 'Bash') return classifyShell(text(input.command), knowledge);
 	if (name === 'Read' || name === 'Grep' || name === 'Glob') {
 		const path = text(input.file_path) || text(input.path);
 		if (knowledge.brainPath.test(path)) return 'brain';
@@ -278,7 +271,7 @@ export function isUserPrompt(entry: Record<string, any>) {
 }
 
 // `entries` holds the parsed lines of one session and of its subagents, in any order.
-export function traceTasks(entries: unknown[]): { start: string | undefined; tasks: TaskSpan[] } {
+export function traceTasks(entries: unknown[], knowledge: Knowledge = NO_KNOWLEDGE): { start: string | undefined; tasks: TaskSpan[] } {
 	const events: Array<{ timestamp: string; kind: EventKind | 'prompt'; id?: string }> = [];
 	const results = new Map<string, Check>();
 	const blocked = new Set<string>();
@@ -306,7 +299,7 @@ export function traceTasks(entries: unknown[]): { start: string | undefined; tas
 		if (entry.type !== 'assistant') continue;
 		for (const block of content) {
 			if (block?.type !== 'tool_use') continue;
-			const kind = classify(text(block.name), block.input ?? {});
+			const kind = classify(text(block.name), block.input ?? {}, knowledge);
 			if (kind) events.push({ timestamp, kind, id: text(block.id) });
 		}
 	}
@@ -349,8 +342,8 @@ export function traceTasks(entries: unknown[]): { start: string | undefined; tas
 	return { start, tasks };
 }
 
-export function traceSession(entries: unknown[]): { start: string | undefined; tasks: TaskTrace[] } {
-	const { start, tasks } = traceTasks(entries);
+export function traceSession(entries: unknown[], knowledge: Knowledge = NO_KNOWLEDGE): { start: string | undefined; tasks: TaskTrace[] } {
+	const { start, tasks } = traceTasks(entries, knowledge);
 	return { start, tasks: tasks.map(({ start, brain, memory }) => ({ start, brain, memory })) };
 }
 
@@ -391,7 +384,7 @@ type TracedSession = { id: string; project: string; start: string; tasks: TaskTr
 // `leftOut`: the sessions that do not say all their commands. An edit or a search that does not show gives a false verdict.
 export type AgentTrace = { agent: AgentName; sessions: TracedSession[]; leftOut: number };
 
-export function traceAgents({ readers, days, projects, now }: { readers: Reader[]; days: number; projects: RegExp; now: number }) {
+export function traceAgents({ readers, days, projects, now, knowledge = NO_KNOWLEDGE }: { readers: Reader[]; days: number; projects: RegExp; now: number; knowledge?: Knowledge }) {
 	const cutoffMs = now - days * 86_400_000;
 	const cutoff = new Date(cutoffMs).toISOString();
 	const problemCount = new Map<string, number>();
@@ -405,7 +398,7 @@ export function traceAgents({ readers, days, projects, now }: { readers: Reader[
 			try {
 				const { rows, unknown = [], problems = [] } = reader.read(ref);
 				problems.forEach(onProblem);
-				const { start, tasks } = traceSession(rows);
+				const { start, tasks } = traceSession(rows, knowledge);
 				if (start !== undefined && start < cutoff) continue;
 				// With no row at all, nothing dates the session, and it was written inside the window.
 				if (unknown.includes('commands')) trace.leftOut++;
@@ -430,8 +423,8 @@ function optionsOf(argv: string[]) {
 		}
 		const days = Number(values.days);
 		if (!(days > 0)) throw new Error('--days: a number above 0');
-		const config = loadConfig();
-		return { days, json: values.json, projects: new RegExp(values.projects ?? config.projects ?? '.'), readers: chosenAgents(values.agent, config.agents).map((name) => READERS[name]()) };
+		const config = readConfig();
+		return { days, json: values.json, knowledge: knowledgeOf(config), projects: new RegExp(values.projects ?? config.projects ?? '.'), readers: chosenAgents(values.agent, config.agents).map((name) => READERS[name]()) };
 	} catch (error) {
 		console.error(`${(error as Error).message}\n${USAGE}`);
 		process.exit(2);
@@ -439,8 +432,8 @@ function optionsOf(argv: string[]) {
 }
 
 function main() {
-	const { days, json, projects, readers } = optionsOf(process.argv.slice(2));
-	const { agents, problems } = traceAgents({ readers, days, projects, now: Date.now() });
+	const { days, json, projects, readers, knowledge } = optionsOf(process.argv.slice(2));
+	const { agents, problems } = traceAgents({ readers, days, projects, now: Date.now(), knowledge });
 	const summaryOf = (sessions: TracedSession[]) => summarize(sessions.flatMap((session) => session.tasks));
 	if (json) {
 		// The fields at the top are the ones of Claude Code, as before the other agents.
