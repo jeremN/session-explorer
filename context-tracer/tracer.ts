@@ -9,6 +9,7 @@ import type { AgentName, Reader } from '../readers/reader.ts';
 import { readConfig } from '../core/config.ts';
 import type { Config } from '../core/config.ts';
 import { text } from '../core/guards.ts';
+import type { Line } from '../core/guards.ts';
 import { harnessHead } from '../core/schema.ts';
 
 export type TaskTrace = { start: string; brain: 'before' | 'after' | 'never'; memory: boolean };
@@ -265,7 +266,7 @@ export function classify(name: string, input: Record<string, unknown>, knowledge
 	return undefined;
 }
 
-export function isUserPrompt(entry: Record<string, any>) {
+export function isUserPrompt(entry: Line) {
 	const content = entry.message?.content;
 	return entry.type === 'user' && !entry.isMeta && !entry.isSidechain && !entry.isCompactSummary && typeof content === 'string' && !content.startsWith('<');
 }
@@ -277,7 +278,7 @@ export function traceTasks(entries: unknown[], knowledge: Knowledge = NO_KNOWLED
 	const blocked = new Set<string>();
 	let start: string | undefined;
 	let last = '';
-	for (const entry of entries as Array<Record<string, any>>) {
+	for (const entry of entries as Array<Line>) {
 		const timestamp = text(entry?.timestamp);
 		if (!timestamp) continue;
 		if (start === undefined || timestamp < start) start = timestamp;

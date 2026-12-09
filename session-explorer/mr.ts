@@ -4,6 +4,8 @@
 // So the session that created a merge request is the one whose creating command shows it first.
 // A GitLab key is `group/project!N`, a GitHub key is `owner/repo#N`.
 
+import type { Line } from '../core/guards.ts';
+
 export type MrMention = { key: string; t: string; pushed: boolean };
 
 const MR_URL = /https?:\/\/[A-Za-z0-9.-]*gitlab[A-Za-z0-9.-]*\/([A-Za-z0-9_./-]+?)\/-\/merge_requests\/(\d+)/g;
@@ -29,7 +31,7 @@ export function mrMentions(entries: unknown[]): MrMention[] {
 	// A command in the background prints its URL in the result of a later call, so one creating command covers the rest of the session.
 	// A pushed mention takes the time of that command: Claude Code writes a `pr-link` row between the call and its result.
 	let pushAt: string | undefined;
-	for (const entry of entries as any[]) {
+	for (const entry of entries as Line[]) {
 		if (typeof entry?.timestamp !== 'string' || entry.timestamp === '') continue;
 		const content = Array.isArray(entry?.message?.content) ? entry.message.content : [];
 		const pushed = new Set<string>();

@@ -8,6 +8,7 @@ import { basename, dirname, join } from 'node:path';
 import { projectOf } from './codex.ts';
 import type { Reader, Unknown } from './reader.ts';
 import { count, text } from '../core/guards.ts';
+import type { Line } from '../core/guards.ts';
 
 export const grokSessions = () => join(process.env.GROK_HOME || join(homedir(), '.grok'), 'sessions');
 
@@ -19,12 +20,12 @@ const KNOWN = new Set(['user_message_chunk', 'agent_message_chunk', 'agent_thoug
 // One dollar is 10^10 ticks (docs.x.ai, cost tracking).
 const TICKS_PER_USD = 1e10;
 
-type Row = Record<string, any>;
-const object = (value: unknown): Row => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Row) : {});
+
+const object = (value: unknown): Line => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Line) : {});
 const plain = (id: string) => /^[A-Za-z0-9_-]+$/.test(id);
 
-function lines(path: string): { rows: Row[]; bad: number } {
-	const rows: Row[] = [];
+function lines(path: string): { rows: Line[]; bad: number } {
+	const rows: Line[] = [];
 	let bad = 0;
 	for (const line of readFileSync(path, 'utf8').split('\n')) {
 		if (!line.trim()) continue;
@@ -40,7 +41,7 @@ function lines(path: string): { rows: Row[]; bad: number } {
 	return { rows, bad };
 }
 
-type Call = { first: number; last: number; name: string; input: Row; status: string; output: string; exit?: number };
+type Call = { first: number; last: number; name: string; input: Line; status: string; output: string; exit?: number };
 
 export function readGrok(path: string, sessionId: string, cwd: string): { rows: unknown[]; unknown: Unknown[]; problems: string[] } {
 	const { rows: all, bad } = lines(path);
@@ -67,7 +68,7 @@ export function readGrok(path: string, sessionId: string, cwd: string): { rows: 
 		const status = text(update.status);
 		if (status) call.status = status;
 		if (status === 'completed' || status === 'failed') call.last = index;
-		const content = Array.isArray(update.content) ? update.content.map((block: Row) => text(block?.content?.text) || text(block?.text)).filter(Boolean).join('\n') : '';
+		const content = Array.isArray(update.content) ? update.content.map((block: Line) => text(block?.content?.text) || text(block?.text)).filter(Boolean).join('\n') : '';
 		if (content) call.output = content;
 		const exit = update.rawOutput?.exit_code;
 		if (typeof exit === 'number') call.exit = exit;

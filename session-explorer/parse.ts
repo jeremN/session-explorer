@@ -4,6 +4,7 @@ import type { Knowledge } from '../context-tracer/tracer.ts';
 import type { AgentMeta } from '../readers/reader.ts';
 import type { Tokens } from './price.ts';
 import { text } from '../core/guards.ts';
+import type { Line } from '../core/guards.ts';
 
 export type Kind = 'prompt' | 'llm' | 'tool' | 'edit' | 'error' | 'subagent' | 'interrupt';
 export type SessionEvent = {
@@ -73,7 +74,7 @@ function firstLine(content: unknown) {
 	return clip(line.trim(), TEXT_LIMIT);
 }
 
-function tokens(usage: Record<string, any>): Tokens {
+function tokens(usage: Line): Tokens {
 	const split = usage.cache_creation;
 	return {
 		fresh: usage.input_tokens ?? 0,
@@ -85,7 +86,7 @@ function tokens(usage: Record<string, any>): Tokens {
 }
 
 export function parseSession(entries: unknown[], subagents: Record<string, AgentMeta> = {}, knowledge?: Knowledge): ParsedSession | undefined {
-	const all = entries.filter((entry): entry is Record<string, any> => typeof entry === 'object' && entry !== null);
+	const all = entries.filter((entry): entry is Line => typeof entry === 'object' && entry !== null);
 	const rows = all.filter((entry) => text(entry.timestamp)).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 
 	const agents: ParsedSession['agents'] = [];

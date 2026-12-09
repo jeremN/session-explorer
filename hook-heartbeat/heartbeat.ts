@@ -20,7 +20,8 @@ import { join } from 'node:path';
 import { isUserPrompt } from '../context-tracer/tracer.ts';
 import { readConfig } from '../core/config.ts';
 import { listJsonl } from '../readers/claude.ts';
-import { text } from '../core/guards.ts';
+import { isObject, text } from '../core/guards.ts';
+import type { Line } from '../core/guards.ts';
 import { harnessHead } from '../core/schema.ts';
 
 export type Hook = {
@@ -54,7 +55,8 @@ const COMMAND_LIMIT = 70;
 const COUNTED = new Set(['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'Stop', 'SessionStart', 'PreCompact']);
 
 const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
-const isRecord = (value: unknown): value is Record<string, any> => typeof value === 'object' && value !== null && !Array.isArray(value);
+// A JSON object whose fields this file reads with `text` or another check.
+const isRecord = (value: unknown): value is Line => isObject(value);
 
 export function hooksFrom(settings: unknown, source: string, scope: { plugin?: string; project?: string } = {}): Hook[] {
 	const events = isRecord(settings) && isRecord(settings.hooks) ? settings.hooks : {};
@@ -91,7 +93,7 @@ export function pluginHookSources(installed: unknown, enabled: Record<string, bo
 	const sources: Array<{ plugin: string; installPath: string; project?: string }> = [];
 	for (const [plugin, installs] of Object.entries(plugins)) {
 		if (!Array.isArray(installs)) continue;
-		const latest = new Map<string, Record<string, any>>();
+		const latest = new Map<string, Line>();
 		for (const install of installs) {
 			const project = install?.scope === 'user' ? '' : text(install?.projectPath);
 			const on = project === '' ? enabled[plugin] : project in projectEnabled && (projectEnabled[project][plugin] ?? enabled[plugin]);

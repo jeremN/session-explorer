@@ -6,6 +6,7 @@ import { isAbsolute, relative } from 'node:path';
 import { OUTAGE, TEST_FAILURE, commandClasses, resultText, verifyCommands } from '../context-tracer/tracer.ts';
 import type { CommandClass, Knowledge } from '../context-tracer/tracer.ts';
 import { text } from '../core/guards.ts';
+import type { Line } from '../core/guards.ts';
 
 export type StepClass = CommandClass | 'test-failed';
 // The band of a step shows its first class in this order.
@@ -31,7 +32,7 @@ export type BehaviorMetrics = {
 const EXPLORE_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LS']);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
-type Use = { id: string; name: string; input: Record<string, any> };
+type Use = { id: string; name: string; input: Line };
 type Result = { error: boolean; output: string };
 
 function classesOf(use: Use, result: Result | undefined, knowledge?: Knowledge): StepClass[] {
@@ -55,7 +56,7 @@ const pathIn = (path: string, cwd: string) => {
 
 // `knowledge`: the command patterns of the config file (context-tracer/tracer.ts knowledgeOf).
 export function behaviorOf(entries: unknown[], knowledge?: Knowledge): { steps: Step[]; metrics: BehaviorMetrics; edited: Edited } {
-	const rows = (entries as Array<Record<string, any>>)
+	const rows = (entries as Array<Line>)
 		.filter((entry) => typeof entry === 'object' && entry !== null && text(entry.timestamp))
 		.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 	const cwd = text(rows.find((row) => text(row.cwd))?.cwd);
@@ -157,7 +158,7 @@ export function behaviorOf(entries: unknown[], knowledge?: Knowledge): { steps: 
 // A skill that never loads cannot help. The Skill tool calls of the session and of its subagents, per skill.
 export function skillLoads(entries: unknown[]) {
 	const skills: Record<string, number> = {};
-	for (const entry of entries as Array<Record<string, any>>) {
+	for (const entry of entries as Array<Line>) {
 		if (entry?.type !== 'assistant' || !Array.isArray(entry.message?.content)) continue;
 		for (const block of entry.message.content) {
 			if (block?.type !== 'tool_use' || block.name !== 'Skill') continue;

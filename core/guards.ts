@@ -8,3 +8,8 @@ export const text = (value: unknown): string => (typeof value === 'string' ? val
 
 // The value if it is a finite number, else 0.
 export const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+
+// A line of a transcript or of an agent file. It has no fixed format, so a field can be anything. Read a field with
+// `text`, `count` or `isObject` before you trust it. This is the only `any` of the repository.
+// biome-ignore lint/suspicious/noExplicitAny: transcript lines have no schema; this alias is the one allowed escape.
+export type Line = Record<string, any>;

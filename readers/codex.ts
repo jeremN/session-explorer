@@ -9,10 +9,10 @@ import { readLines } from './claude.ts';
 import { families } from './family.ts';
 import type { AgentMeta, Reader, SessionRef, Unknown } from './reader.ts';
 import { count, text } from '../core/guards.ts';
+import type { Line } from '../core/guards.ts';
 
 export const codexSessions = () => join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions');
 
-type Row = Record<string, any>;
 // The rule that Claude Code uses for its folder names.
 export const projectOf = (cwd: string) => cwd.replace(/[^A-Za-z0-9]/g, '-');
 
@@ -30,7 +30,7 @@ const RESPONSES = new Set(['message', 'reasoning', 'function_call', 'function_ca
 const TOOL_ITEMS = new Set(['CommandExecution', 'FileChange', 'McpToolCall', 'Extension', 'ImageView', 'CollabAgentToolCall', 'SubAgentActivity']);
 const ITEMS = new Set([...TOOL_ITEMS, 'Reasoning', 'AgentMessage', 'UserMessage', 'ContextCompaction', 'EnteredReviewMode', 'ExitedReviewMode']);
 
-function kindOf(row: Row): { kind: string; known: boolean } {
+function kindOf(row: Line): { kind: string; known: boolean } {
 	const { type, payload } = row;
 	if (type === 'response_item') return { kind: `response_item:${payload?.type}`, known: RESPONSES.has(payload?.type) };
 	if (type !== 'event_msg') return { kind: String(type), known: ROWS.has(type) };
@@ -39,7 +39,7 @@ function kindOf(row: Row): { kind: string; known: boolean } {
 }
 
 // The first line of a file: it can be long, since it holds the base instructions.
-function firstRow(path: string): Row | undefined {
+function firstRow(path: string): Line | undefined {
 	const file = openSync(path, 'r');
 	try {
 		const parts: Buffer[] = [];
@@ -71,7 +71,7 @@ function rollouts(root: string): string[] {
 }
 
 // The name of a subagent: its role, else the kind of its source.
-function metaOf(meta: Row): AgentMeta {
+function metaOf(meta: Line): AgentMeta {
 	const source = meta.source?.subagent;
 	const kind = typeof source === 'string' ? source : text(source?.other);
 	const description = text(meta.agent_nickname) || text(meta.agent_path);
@@ -79,14 +79,14 @@ function metaOf(meta: Row): AgentMeta {
 }
 
 type Usage = { input: number; cached: number; written: number; output: number };
-const usageOf = (usage: Row | undefined): Usage => ({ input: count(usage?.input_tokens), cached: count(usage?.cached_input_tokens), written: count(usage?.cache_write_input_tokens), output: count(usage?.output_tokens) });
+const usageOf = (usage: Line | undefined): Usage => ({ input: count(usage?.input_tokens), cached: count(usage?.cached_input_tokens), written: count(usage?.cache_write_input_tokens), output: count(usage?.output_tokens) });
 // The cached and the written tokens are a part of the input tokens.
 const inClaude = ({ input, cached, written, output }: Usage) => ({ input_tokens: Math.max(0, input - cached - written), cache_read_input_tokens: cached, cache_creation_input_tokens: written, output_tokens: output });
 
 // The rows of one file. `agentId` is empty for the main agent.
 export function convert(entries: unknown[], agentId: string): { rows: unknown[]; unknown: Unknown[]; problems: string[] } {
-	const all = (entries as Row[]).filter((entry) => typeof entry === 'object' && entry !== null && typeof entry.payload === 'object' && entry.payload !== null);
-	const meta: Row = all.find((row) => row.type === 'session_meta')?.payload ?? {};
+	const all = (entries as Line[]).filter((entry) => typeof entry === 'object' && entry !== null && typeof entry.payload === 'object' && entry.payload !== null);
+	const meta: Line = all.find((row) => row.type === 'session_meta')?.payload ?? {};
 	const version = text(meta.cli_version) || 'unknown version';
 	const strange = new Map<string, number>();
 	for (const row of all) {
@@ -100,8 +100,8 @@ export function convert(entries: unknown[], agentId: string): { rows: unknown[];
 	// A fork starts with a copy of the history of its parent.
 	const historyEnd = meta.subagent_history_start_ordinal;
 	const own = all.filter((row) => !(typeof historyEnd === 'number' && typeof row.ordinal === 'number' && row.ordinal < historyEnd));
-	const isItem = (row: Row, type?: string) => row.payload.type === 'item_completed' && (type === undefined ? TOOL_ITEMS.has(row.payload.item?.type) : row.payload.item?.type === type);
-	const has = (test: (row: Row) => boolean) => own.some(test);
+	const isItem = (row: Line, type?: string) => row.payload.type === 'item_completed' && (type === undefined ? TOOL_ITEMS.has(row.payload.item?.type) : row.payload.item?.type === type);
+	const has = (test: (row: Line) => boolean) => own.some(test);
 	const records = has((row) => row.type === 'token_usage_record');
 	// Before the ordinal existed, nothing tells the copy from the work of the fork.
 	if (meta.forked_from_id && typeof historyEnd !== 'number' && !records) return { rows: [], unknown: ['requests', 'commands'], problems };
@@ -122,7 +122,7 @@ export function convert(entries: unknown[], agentId: string): { rows: unknown[];
 	const user = (timestamp: string, content: unknown) => rows.push({ ...base(), type: 'user', timestamp, message: { role: 'user', content } });
 	// An item id can be the same in two files, and the rows of a session and of its subagents join.
 	const thread = agentId || text(meta.id);
-	const use = (timestamp: string, id: string, name: string, input: Row, at: Row = base()) => rows.push({ ...at, type: 'assistant', timestamp, message: { role: 'assistant', content: [{ type: 'tool_use', id: `${thread}/${id}`, name, input }] } });
+	const use = (timestamp: string, id: string, name: string, input: Line, at: Line = base()) => rows.push({ ...at, type: 'assistant', timestamp, message: { role: 'assistant', content: [{ type: 'tool_use', id: `${thread}/${id}`, name, input }] } });
 	const result = (timestamp: string, id: string, failed: boolean, content: string) => user(timestamp, [{ type: 'tool_result', tool_use_id: `${thread}/${id}`, is_error: failed, content }]);
 	let requests = 0;
 	const request = (timestamp: string, id: string, usage: Usage) => {
@@ -131,7 +131,7 @@ export function convert(entries: unknown[], agentId: string): { rows: unknown[];
 	};
 	// `changes`: the path of each file, and what happened to it.
 	const edits = (timestamp: string, id: string, changes: unknown, failed: boolean, output: string) => {
-		for (const [index, [path, change]] of Object.entries((changes ?? {}) as Record<string, Row>).entries()) {
+		for (const [index, [path, change]] of Object.entries((changes ?? {}) as Record<string, Line>).entries()) {
 			const call = `${id}-${index}`;
 			use(timestamp, call, change?.type === 'add' ? 'Write' : 'Edit', { file_path: isAbsolute(path) ? path : join(cwd, path) });
 			result(timestamp, call, failed, failed ? output : '');
@@ -175,10 +175,10 @@ export function convert(entries: unknown[], agentId: string): { rows: unknown[];
 		} else if (type === 'event_msg' && payload.type === 'web_search_end') {
 			use(t, text(payload.call_id) || fallback, 'WebSearch', { query: text(payload.query) });
 		} else if (isItem(row) || isItem(row, 'UserMessage')) {
-			const item: Row = payload.item;
+			const item: Line = payload.item;
 			const id = text(item.id) || fallback;
 			if (item.type === 'UserMessage') {
-				user(t, (Array.isArray(item.content) ? item.content : []).map((block: Row) => text(block?.text)).join('\n'));
+				user(t, (Array.isArray(item.content) ? item.content : []).map((block: Line) => text(block?.text)).join('\n'));
 			} else if (item.type === 'CommandExecution') {
 				const parts: string[] = (Array.isArray(item.command) ? item.command : [item.command]).map(text);
 				const command = parts.length === 3 && /^-l?c$/.test(parts[1]) ? parts[2] : unwrapShell(parts.join(' '));
@@ -202,7 +202,7 @@ export function convert(entries: unknown[], agentId: string): { rows: unknown[];
 			}
 		} else if (type === 'response_item' && payload.type === 'function_call') {
 			const id = text(payload.call_id) || fallback;
-			let args: Row = {};
+			let args: Line = {};
 			try {
 				args = JSON.parse(text(payload.arguments)) ?? {};
 			} catch {
@@ -230,7 +230,7 @@ export function codexReader(root = codexSessions()): Reader {
 	return {
 		agent: 'codex',
 		*list({ projects, sinceMs, onProblem }) {
-			const metas = new Map<string, { path: string; meta: Row }>();
+			const metas = new Map<string, { path: string; meta: Line }>();
 			for (const path of rollouts(root)) {
 				if (sinceMs !== undefined && statSync(path).mtimeMs < sinceMs) continue;
 				const row = firstRow(path);
@@ -261,7 +261,7 @@ export function codexReader(root = codexSessions()): Reader {
 			const problems = [...main.problems];
 			for (const file of files) {
 				const entries = readLines(file);
-				const meta: Row = (entries as Row[]).find((row) => row?.type === 'session_meta')?.payload ?? {};
+				const meta: Line = (entries as Line[]).find((row) => row?.type === 'session_meta')?.payload ?? {};
 				const part = convert(entries, text(meta.id));
 				subagents[text(meta.id)] = metaOf(meta);
 				rows.push(...part.rows);
