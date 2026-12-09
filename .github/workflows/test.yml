@@ -45,3 +45,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The import rules of .dependency-cruiser.cjs. A known violation passes, a new one fails.
       - run: pnpm deps
+      # Dead code: a file, an export or a dependency that nothing uses fails (knip.json).
+      - run: pnpm knip

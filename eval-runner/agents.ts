@@ -20,9 +20,6 @@ export type Invocation = { args: string[]; files: GeneratedFile[]; env: Record<s
 // `unknown`: what the session of the agent does not say (readers/reader.ts).
 export type Outcome = { costUsd: number | null; isError: boolean; budget: boolean; entries?: unknown[]; note?: string; unknown?: Unknown[] };
 
-// The file the agent reads its project instructions from. The `claudeMd` of a config is written under this name.
-export const INSTRUCTION_FILE: Record<AgentName, string> = { claude: 'CLAUDE.md', codex: 'AGENTS.md', opencode: 'AGENTS.md', grok: 'AGENTS.md' };
-
 const NO_MODEL = { codex: 'codex-default', opencode: 'opencode-default', grok: 'grok-default' };
 
 // A private folder for the agent home. The caller removes it after the run.
