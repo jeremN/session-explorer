@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { planCampaign, runCampaign, validateCampaign } from './campaign.ts';
 import { realExec } from './exec.ts';
 import type { Exec, ExecOptions } from './exec.ts';
-import { SpecError } from './spec.ts';
+import { SpecError } from './spec-error.ts';
 import type { Spec } from './spec.ts';
 
 const FAKE = join(import.meta.dirname, 'fixtures', 'fake-claude.mjs');

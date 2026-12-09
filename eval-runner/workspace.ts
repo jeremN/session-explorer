@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import type { Exec } from './exec.ts';
 import { applyEdits } from './edits.ts';
 import type { Config, Edit, Spec } from './spec.ts';
+import { ENV } from './git.ts';
 
 // `instructionFile` is the name the claudeMd gets in the clone: CLAUDE.md, or AGENTS.md for codex and opencode.
 // `localMd` becomes CLAUDE.local.md: Claude Code reads it with the CLAUDE.md of the project, as a user CLAUDE.md.
@@ -14,8 +15,6 @@ import type { Config, Edit, Spec } from './spec.ts';
 export type Setup = { claudeMd: Config['claudeMd']; localMd?: Config['claudeMd']; skills: string[]; instructionFile?: string; remove?: string[]; files?: Config['files']; edits?: Edit[] };
 
 const AUTHOR = ['-c', 'user.name=eval-runner', '-c', 'user.email=eval-runner@localhost', '-c', 'commit.gpgsign=false'];
-// No git auto maintenance: after a commit it runs in the background and rewrites .git while the runner copies it.
-export const ENV = { GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'maintenance.auto', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'gc.auto', GIT_CONFIG_VALUE_1: '0' };
 
 // After the agent started, everything in the clone is hostile, `.git` included: it can be a symlink, a `gitdir:` file,
 // or hold the config, hooks and attributes of the agent. So the runner never reads or writes the `.git` of the clone
@@ -28,12 +27,6 @@ async function git(exec: Exec, cwd: string, args: string[], safe = false) {
 	const result = await exec('git', safe ? [...SAFE_CONFIG, ...args] : args, { cwd, env: safe ? SAFE_ENV : ENV });
 	if (result.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr.trim() || result.stdout.trim()}`);
 	return result.stdout;
-}
-
-export async function resolveBase(exec: Exec, repo: string, base: string): Promise<string> {
-	const result = await exec('git', ['rev-parse', '--verify', '--end-of-options', `${base}^{commit}`], { cwd: repo, env: ENV });
-	if (result.code !== 0) throw new Error(`spec.task.base: cannot resolve "${base}" in ${repo}`);
-	return result.stdout.trim();
 }
 
 export async function sourceStatus(exec: Exec, repo: string): Promise<string> {

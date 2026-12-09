@@ -10,9 +10,10 @@ import { dirname, join, resolve } from 'node:path';
 
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
-import { SpecError, headingRegex, loadSpec } from './spec.ts';
+import { headingRegex, loadSpec } from './spec.ts';
+import { SpecError } from './spec-error.ts';
 import type { Config, Edit } from './spec.ts';
-import { resolveBase } from './workspace.ts';
+import { resolveBase } from './git.ts';
 
 export class EditError extends Error {
 	name = 'EditError';

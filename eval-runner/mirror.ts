@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { dirname, join, resolve } from 'node:path';
 
 import type { Exec } from './exec.ts';
-import { ENV } from './workspace.ts';
+import { ENV } from './git.ts';
 
 // A lock that a live process holds is never stale. The wait ends with an error after this time.
 const LOCK_WAIT_MS = 10 * 60 * 1000;

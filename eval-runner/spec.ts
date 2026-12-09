@@ -9,10 +9,7 @@ import { parseExpectations } from '../session-explorer/expect.ts';
 import type { RawExpectation } from '../session-explorer/expect.ts';
 import { expandVars, specVars } from './vars.ts';
 import { isObject } from '../core/guards.ts';
-
-export class SpecError extends Error {
-	exitCode = 2;
-}
+import { SpecError } from './spec-error.ts';
 
 export const PERMISSION_MODES = ['acceptEdits', 'auto', 'dontAsk', 'plan'] as const;
 export type PermissionMode = (typeof PERMISSION_MODES)[number];

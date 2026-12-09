@@ -10,7 +10,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
 import { runEval } from './run.ts';
-import { SpecError, loadSpec } from './spec.ts';
+import { loadSpec } from './spec.ts';
+import { SpecError } from './spec-error.ts';
 import type { Config } from './spec.ts';
 import type { ConfigStats, RunRecord } from './stats.ts';
 

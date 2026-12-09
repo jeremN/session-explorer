@@ -11,6 +11,8 @@
   "packageManager": "pnpm@11.8.0",
   "scripts": {
     "typecheck": "tsc -p .",
+    "deps": "depcruise --config .dependency-cruiser.cjs --ignore-known .dependency-cruiser-known-violations.json cache-warn context-tracer core eval-runner hook-heartbeat readers session-explorer",
+    "deps:baseline": "depcruise-baseline --config .dependency-cruiser.cjs --output-to .dependency-cruiser-known-violations.json cache-warn context-tracer core eval-runner hook-heartbeat readers session-explorer",
     "test": "node --test $(git ls-files --cached --others --exclude-standard '*.test.ts')",
     "build": "node session-explorer/build.ts",
     "waste": "node session-explorer/build.ts --waste",
@@ -31,6 +33,7 @@
   },
   "devDependencies": {
     "@types/node": "26.6.10",
+    "dependency-cruiser": "18.9.0",
     "typescript": "6.0.3"
   }
 }
