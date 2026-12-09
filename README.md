@@ -6,11 +6,12 @@ Read your Claude Code transcripts and answer three questions:
 - **What did the sessions ship?** The GitLab merge requests and GitHub pull requests each session created.
 - **Did the agent read the docs before it edited?** One verdict per task: knowledge base searched before the first edit, after it, or never.
 
-Everything runs on your machine. The tool reads `~/.claude/projects`, writes its output next to the code, and serves a viewer on `127.0.0.1` only. It has no dependencies. It makes no network calls, except through `eval-runner`, which starts the `claude` CLI. The `claude` CLI is the only network user.
+Everything runs on your machine. The tool reads `~/.claude/projects`, writes its output next to the code, and serves a viewer on `127.0.0.1` only. It has no runtime dependencies: `pnpm install` brings only the development tools (TypeScript for `pnpm typecheck`). It makes no network calls, except through `eval-runner`, which starts the `claude` CLI. The `claude` CLI is the only network user.
 
 ## Requirements
 
 - Node.js 23.6 or later. The tool runs TypeScript directly with Node's type stripping. Tested on Node 26, the current LTS.
+- To work on the code: `pnpm install`, then `pnpm test` and `pnpm typecheck`. The tests need no package.
 - Claude Code transcripts in `~/.claude/projects`.
 
 ## Quick start

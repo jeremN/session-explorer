@@ -281,7 +281,7 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 					}
 				} else transcript = undefined;
 			}
-			scored = transcript && scoreFiles(transcript, sessionId, spec.commands);
+			scored = transcript ? scoreFiles(transcript, sessionId, spec.commands) : undefined;
 			if (transcript) {
 				cpSync(transcript, join(runDir, 'transcript.jsonl'));
 				const subagents = join(transcript.slice(0, -'.jsonl'.length), 'subagents');
@@ -579,10 +579,11 @@ export async function runEval(argv: string[], exec: Exec = realExec): Promise<{ 
 		spec = loadSpec(options.specPath);
 		if (options.specDir) spec.dir = options.specDir;
 		if (options.runs) spec.runs = options.runs;
-		if (options.only) {
-			const unknown = options.only.filter((name) => !spec.configs.some((config) => config.name === name));
+		const only = options.only;
+		if (only) {
+			const unknown = only.filter((name) => !spec.configs.some((config) => config.name === name));
 			if (unknown.length > 0) throw new SpecError(`--only: unknown config ${unknown.join(', ')}`);
-			spec.configs = spec.configs.filter((config) => options.only!.includes(config.name));
+			spec.configs = spec.configs.filter((config) => only.includes(config.name));
 		}
 	} catch (error) {
 		if (!(error instanceof SpecError)) throw error;

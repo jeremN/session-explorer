@@ -7,7 +7,7 @@ import type { Hook, Occurrence, Trace } from './heartbeat.ts';
 const REPO = '/home/dev/acme';
 const at = (minute: number) => new Date(Date.UTC(2026, 9, 15, 8, minute)).toISOString();
 const row = (minute: number, rest: Record<string, unknown>) => ({ timestamp: at(minute), cwd: REPO, sessionId: 's1', ...rest });
-const attachment = (minute: number, body: Record<string, unknown>) => row(minute, { type: 'attachment', attachment: body });
+const attachment = (minute: number, body: Record<string, unknown>) => ({ ...row(minute, { type: 'attachment' }), attachment: body });
 
 // One fixture per transcript shape observed in Claude Code 2.1 transcripts. The values are invented.
 const SUCCESS = attachment(0, {

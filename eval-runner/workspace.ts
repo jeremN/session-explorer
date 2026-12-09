@@ -11,7 +11,7 @@ import type { Config, Edit, Spec } from './spec.ts';
 // `localMd` becomes CLAUDE.local.md: Claude Code reads it with the CLAUDE.md of the project, as a user CLAUDE.md.
 // `remove` is deleted first, so a claudeMd or a skill of the config can take the place of a removed file. `edits` come
 // after `remove` and `files`, so an edit of a file that `files` wrote sees the new text.
-type Setup = { claudeMd: Config['claudeMd']; localMd?: Config['claudeMd']; skills: string[]; instructionFile?: string; remove?: string[]; files?: Config['files']; edits?: Edit[] };
+export type Setup = { claudeMd: Config['claudeMd']; localMd?: Config['claudeMd']; skills: string[]; instructionFile?: string; remove?: string[]; files?: Config['files']; edits?: Edit[] };
 
 const AUTHOR = ['-c', 'user.name=eval-runner', '-c', 'user.email=eval-runner@localhost', '-c', 'commit.gpgsign=false'];
 // No git auto maintenance: after a commit it runs in the background and rewrites .git while the runner copies it.

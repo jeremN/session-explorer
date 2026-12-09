@@ -1,0 +1,12 @@
+// Types for the TypeScript files that import adapt.mjs. The module is plain JavaScript: its exports are untyped.
+export declare const AGENT_NAMES: any;
+export declare const agentOf: any;
+export declare const wasteText: any;
+export declare const known: any;
+export declare const costText: any;
+export declare const ruleNames: any;
+export declare const failedRules: any;
+export declare const rulesText: any;
+export declare const esc: any;
+export declare const packLanes: any;
+export declare const adapt: (...args: any[]) => { [key: string]: any; llms: any[]; subs: any[] };

@@ -113,12 +113,12 @@ test('opencodeOutcome: the cost is the sum of the steps, and a shell exit code o
 
 test('opencodeOutcome: opencode 2 names the file `path`, and a cost of 0 for billed tokens is an unknown cost', () => {
 	const v2 = opencodeEvents.map((event) => (event.type === 'step_finish' ? { ...event, part: { ...event.part, cost: 0 } } : event));
-	v2.splice(1, 0, { type: 'tool_use', timestamp: START + 500, part: { id: 'p9', callID: 'c9', tool: 'write', state: { status: 'completed', input: { path: '/clone/b.txt', content: 'ok' }, output: '' } } } as (typeof opencodeEvents)[number]);
+	v2.splice(1, 0, { type: 'tool_use', timestamp: START + 500, part: { id: 'p9', callID: 'c9', tool: 'write', state: { status: 'completed', input: { path: '/clone/b.txt', content: 'ok' }, output: '' } } } as unknown as (typeof opencodeEvents)[number]);
 	const outcome = opencodeOutcome(lines(v2), { prompt: 'x', start: START });
 	assert.equal(outcome.costUsd, null);
 	assert.match(outcome.note ?? '', /cost of 0 for billed tokens/);
 	assert.equal(outcome.isError, false);
-	const write = outcome.entries.flatMap((row) => ((row as { message?: { content?: unknown[] } }).message?.content ?? []) as { name?: string; input?: { file_path?: string } }[]).filter((part) => part.name === 'Write');
+	const write = (outcome.entries ?? []).flatMap((row) => ((row as { message?: { content?: unknown[] } }).message?.content ?? []) as { name?: string; input?: { file_path?: string } }[]).filter((part) => part.name === 'Write');
 	assert.ok(write.some((part) => part.input?.file_path === '/clone/b.txt'));
 });
 

@@ -49,7 +49,8 @@ export function buildMatrix(evals: SavedEval[], matrixRoutes: Record<string, str
 	const seen = new Set<string>(excluded);
 	const tasks = new Map<string, TaskRow>();
 	// Runs per category and route, for the medians.
-	const samples = new Map<string, { passed: number; n: number; costs: number[]; walls: number[]; shares: Map<string, number[]>; tasks: Set<string> }>();
+	type Sample = { passed: number; n: number; costs: number[]; walls: number[]; shares: Map<string, number[]>; tasks: Set<string> };
+	const samples = new Map<string, Sample>();
 	let errors = 0;
 	let infra = 0;
 	let experiments = 0;
@@ -94,7 +95,7 @@ export function buildMatrix(evals: SavedEval[], matrixRoutes: Record<string, str
 			if (seen.has(id) || verdict === 'out' || !config || EXPERIMENT_FIELDS.some((field) => config[field] !== undefined)) continue;
 			seen.add(id);
 			const slot = `${task.category}\0${routeOf(config)}`;
-			const sample = samples.get(slot) ?? { passed: 0, n: 0, costs: [], walls: [], shares: new Map(), tasks: new Set() };
+			const sample: Sample = samples.get(slot) ?? { passed: 0, n: 0, costs: [], walls: [], shares: new Map(), tasks: new Set() };
 			sample.n++;
 			if (verdict === 'pass') sample.passed++;
 			if (typeof run.metrics?.cost === 'number') sample.costs.push(run.metrics.cost);
