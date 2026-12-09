@@ -576,12 +576,13 @@ function expectationsOf(value: unknown, at: string): RawExpectation[] {
 }
 
 // The container mounts the spec folder. The folders are compared by identity: two spellings, or a link, can be one folder.
-function checkSpecFolder(dir: string) {
+// `at`: the field that mounts the folder, for the message. A calibration file (calibration.ts) mounts its folder too.
+export function checkSpecFolder(dir: string, at = 'spec.task.container') {
 	const folder = statSync(dir, { throwIfNoEntry: false });
 	for (const [name, start] of [['home folder', homedir()], ['temporary folder', tmpdir()]]) {
 		for (let path = realpathSync(start); folder; path = dirname(path)) {
 			const parent = statSync(path);
-			if (parent.dev === folder.dev && parent.ino === folder.ino) throw new SpecError(`spec.task.container: the spec folder holds the ${name}, and the container mounts it: move the spec to a folder of its own`);
+			if (parent.dev === folder.dev && parent.ino === folder.ino) throw new SpecError(`${at}: the folder of the file holds the ${name}, and the container mounts it: move the file to a folder of its own`);
 			if (path === dirname(path)) break;
 		}
 	}

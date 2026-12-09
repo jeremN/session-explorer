@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 
 import { parseOrThrow } from '../core/zod.ts';
-import { specParts } from './spec.ts';
+import { checkSpecFolder, specParts } from './spec.ts';
 import { expandVars, runnerConfig, specVars } from './vars.ts';
 import type { CheckContainer, Grader } from './spec.ts';
 import type { Finding, Grade } from './stats.ts';
@@ -61,8 +61,11 @@ const calibrationSchema = (dir: string) =>
 			})
 		);
 
+// The check container mounts the folder of the file, as for a spec: the folder must not hold the home or the temporary folder.
 export function parseCalibration(raw: unknown, dir: string): Calibration {
-	return parseOrThrow(calibrationSchema(dir), raw, 'calibration');
+	const calibration = parseOrThrow(calibrationSchema(dir), raw, 'calibration');
+	if (calibration.task.container) checkSpecFolder(dir, 'calibration.task.container');
+	return calibration;
 }
 
 // Reads and checks the file, with the `${NAME}` variables of a spec (vars.ts): `${EVAL_RUNNER}` names the graders.

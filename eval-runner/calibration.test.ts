@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 import { loadCalibration, matches, parseCalibration, renderCalibration, scoreGrader, wilson } from './calibration.ts';
@@ -152,4 +152,11 @@ test('render: one block per grader with the counts, the intervals and a line per
 	assert.match(text, /\n {2}clean-b +clean, flagged, false findings 1/);
 	assert.match(text, /\n {2}broken +timeout/);
 	assert.match(text, /fewer than 30 bugs/);
+});
+
+test('task.container: the folder of the calibration file cannot hold the home or the temporary folder', () => {
+	const withContainer = { ...valid(), task: { ...valid().task, container: { image: 'app' } } };
+	for (const dir of [homedir(), dirname(homedir()), tmpdir()]) assert.throws(() => parseCalibration(withContainer, dir), /calibration\.task\.container: the folder of the file holds the (home|temporary) folder/);
+	assert.doesNotThrow(() => parseCalibration(valid(), homedir()));
+	assert.doesNotThrow(() => parseCalibration(withContainer, join(homedir(), 'no-such-suite')));
 });
