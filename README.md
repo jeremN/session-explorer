@@ -781,6 +781,7 @@ For each config, against the reference: one cell per spec and one pooled cell. T
 | Grader findings | For each grader: the share of runs flagged among the runs with an `ok` grade, a Fisher p-value on the counts, and a stratified bootstrap interval of the difference of shares. |
 | Grader findings per run | For each grader: the mean count of findings per run with an `ok` grade. With samples, the count of a run is its findings over its `ok` samples. A stratified permutation test on the difference of means gives the p-value, and a stratified bootstrap gives the interval. Use it when the verdict of a spec is always yes or always no: the share of flagged runs cannot move there, the count can. |
 | Consistency | For the pooled line: the specs where every run of a config passes (pass^k), and the specs where at least one run passes (pass@k), for each side. Only the specs with at least 2 judged runs on both sides count. A high pass rate with a low pass^k means a config that passes often but not reliably. |
+| Cost per passing run | For the pooled line: the cost of all the counted runs of a config, failures and infra failures included, over its runs that pass. "no pass" when no run passes. |
 | Power | The runs per config for 80 % power at alpha 0.05. For each n from 2 up, it draws 1000 pairs of binomial counts with the observed rates, and counts the pairs where Fisher gives p below 0.05. The first n that reaches 80 % wins. It shows "over 200 runs" when no n up to 200 does. With equal observed rates it shows "no observed difference". |
 
 Details:
