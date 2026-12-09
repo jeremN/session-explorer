@@ -10,7 +10,8 @@
   },
   "packageManager": "pnpm@11.8.0",
   "scripts": {
-    "check": "pnpm typecheck && pnpm deps && pnpm test",
+    "check": "pnpm typecheck && pnpm deps && pnpm knip && pnpm test",
+    "knip": "knip --no-progress",
     "typecheck": "tsc -p .",
     "deps": "depcruise --config .dependency-cruiser.cjs --ignore-known .dependency-cruiser-known-violations.json cache-warn context-tracer core eval-runner hook-heartbeat readers session-explorer",
     "deps:baseline": "depcruise-baseline --config .dependency-cruiser.cjs --output-to .dependency-cruiser-known-violations.json cache-warn context-tracer core eval-runner hook-heartbeat readers session-explorer",
@@ -35,6 +36,7 @@
   "devDependencies": {
     "@types/node": "26.6.10",
     "dependency-cruiser": "18.9.0",
+    "knip": "6.48.0",
     "typescript": "6.0.3"
   },
   "dependencies": {
