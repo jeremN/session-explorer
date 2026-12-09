@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-import type { CommandPatterns } from '../context-tracer/tracer.ts';
+import type { CommandPatterns } from '../core/config.ts';
 import { parseExpectations } from '../session-explorer/expect.ts';
 import type { RawExpectation } from '../session-explorer/expect.ts';
 import { rulesOf, verdictsOf } from './expectations.ts';
