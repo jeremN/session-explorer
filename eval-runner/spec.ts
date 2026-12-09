@@ -3,8 +3,8 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 
-import { loadConfig } from '../context-tracer/tracer.ts';
-import type { CommandPatterns } from '../context-tracer/tracer.ts';
+import { readConfig } from '../core/config.ts';
+import type { CommandPatterns } from '../core/config.ts';
 import { parseExpectations } from '../session-explorer/expect.ts';
 import type { RawExpectation } from '../session-explorer/expect.ts';
 import { expandVars, specVars } from './vars.ts';
@@ -604,7 +604,7 @@ export function loadSpec(path: string): Spec {
 		const code = (error as NodeJS.ErrnoException).code;
 		throw new SpecError(`${path}: ${code ? `cannot read the file (${code})` : 'not valid JSON'}`);
 	}
-	const config = loadConfig();
+	const config = readConfig();
 	const spec = validateSpec(expandVars(raw, specVars(config), path), dirname(resolve(path)));
 	// The rules of the config file go into the spec, so eval.json keeps them and a recompute never reads the file again.
 	if (config.expectations !== undefined) {

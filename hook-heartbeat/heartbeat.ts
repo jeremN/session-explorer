@@ -17,7 +17,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { isUserPrompt, loadConfig } from '../context-tracer/tracer.ts';
+import { isUserPrompt } from '../context-tracer/tracer.ts';
+import { readConfig } from '../core/config.ts';
 import { listJsonl } from '../readers/claude.ts';
 import { text } from '../core/guards.ts';
 import { harnessHead } from '../core/schema.ts';
@@ -308,7 +309,7 @@ function main() {
 	};
 	const days = Number(argument('--days') ?? 14);
 	const baselineDays = Number(argument('--baseline-days') ?? 60);
-	const config = loadConfig() as ReturnType<typeof loadConfig> & { heartbeat?: { projects?: string[] } };
+	const config = readConfig() as ReturnType<typeof readConfig> & { heartbeat?: { projects?: string[] } };
 	const projects = new RegExp(argument('--projects') ?? config.projects ?? '.');
 	const projectDirs = [
 		...new Set([...process.argv.flatMap((flag, index) => (flag === '--project' ? [process.argv[index + 1]] : [])), ...(config.heartbeat?.projects ?? [])])

@@ -7,7 +7,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Config } from '../context-tracer/tracer.ts';
+import type { Config } from '../core/config.ts';
 import { SpecError } from './spec.ts';
 
 const NAME = /\$?\$\{([A-Z_][A-Z0-9_]*)\}/g;

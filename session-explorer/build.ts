@@ -9,6 +9,7 @@ import { basename, extname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { loadConfig, traceTasks } from '../context-tracer/tracer.ts';
+import { readConfig } from '../core/config.ts';
 import type { TaskSpan } from '../context-tracer/tracer.ts';
 import { READERS, agentsOf, chosenAgents } from '../readers/index.ts';
 import type { AgentName, Reader, Unknown } from '../readers/reader.ts';
@@ -139,7 +140,7 @@ export function createApp({ viewerDir, outDir, evalDir, launcher, suites, token 
 
 function serve(viewerDir: string, outDir: string, evalDir: string, port: number) {
 	// The config and the specs are read at each request: an edit shows without a restart.
-	const suites = () => listSuites(loadConfig(), evalDir);
+	const suites = () => listSuites(readConfig(), evalDir);
 	const launcher = createLauncher({ suites, outDir: evalDir });
 	const server = createApp({ viewerDir, outDir, evalDir, launcher, suites, token: randomBytes(32).toString('hex') });
 	server.on('error', (error: NodeJS.ErrnoException) => {

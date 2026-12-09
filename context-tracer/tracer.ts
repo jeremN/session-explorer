@@ -2,13 +2,12 @@
 // One verdict per task. A task opens at a user prompt and closes at the first prompt that
 // follows an edit, so "plan, then go" is one task.
 // Usage: node tracer.ts [--days 30] [--projects <regex>] [--agent <names>] [--json]
-import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { READERS, chosenAgents } from '../readers/index.ts';
 import type { AgentName, Reader } from '../readers/reader.ts';
+import { readConfig } from '../core/config.ts';
+import type { CommandPatterns, Config } from '../core/config.ts';
 import { text } from '../core/guards.ts';
 import { harnessHead } from '../core/schema.ts';
 
@@ -20,31 +19,6 @@ export type TaskSpan = TaskTrace & { end: string; editAt: string; brainAt?: stri
 type EventKind = 'brain' | 'memory' | 'edit' | 'verify';
 type Counts = { tasks: number; before: number; after: number; never: number; memory: number };
 
-// The knowledge base ("brain") is set in the config file. Without it, only an unscoped qmd search counts as a brain search.
-export type Config = {
-	projects?: string;
-	// Trajectory expectations (session-explorer/expect.ts), checked by expect.ts where they are used.
-	expectations?: unknown;
-	brain?: { paths?: string[]; repositories?: string[]; collections?: string[]; wikiDirectories?: string[] };
-	memory?: { collections?: string[] };
-	commands?: CommandPatterns;
-	// eval-runner: the folders of the eval suites, and the values of the `${NAME}` variables of their specs.
-	suites?: string[];
-	vars?: Record<string, string>;
-	// session-explorer: the agents to read, and the prices of the models that have no public Anthropic price.
-	agents?: unknown;
-	prices?: unknown;
-};
-// Regular expressions that add to the default patterns of a command class. Each one is tested on every segment of a shell call.
-export type CommandPatterns = { test?: string[]; types?: string[]; lint?: string[]; build?: string[] };
-export function mergeCommands(...sources: Array<CommandPatterns | undefined>): CommandPatterns {
-	const merged: CommandPatterns = {};
-	for (const name of ['test', 'types', 'lint', 'build'] as const) {
-		const patterns = sources.flatMap((source) => source?.[name] ?? []);
-		if (patterns.length) merged[name] = patterns;
-	}
-	return merged;
-}
 const NEVER = /(?!)/;
 const anyOf = (patterns: string[]) => (patterns.length === 0 ? NEVER : new RegExp(patterns.join('|')));
 function compile(config: Config) {
@@ -75,10 +49,11 @@ let knowledge = compile({});
 export function configureKnowledge(config: Config) {
 	knowledge = compile(config);
 }
-// Read from `$SESSION_EXPLORER_CONFIG`, else `~/.config/session-explorer/config.json`. A missing file gives the defaults.
+// Reads the config file (core/config.ts) and sets the brain and command patterns that the classification uses. A module
+// that only needs the values of the config calls readConfig instead.
+// Deprecated with configureKnowledge: the classification will take its patterns as an argument.
 export function loadConfig(): Config {
-	const path = process.env.SESSION_EXPLORER_CONFIG ?? join(homedir(), '.config', 'session-explorer', 'config.json');
-	const config: Config = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
+	const config = readConfig();
 	configureKnowledge(config);
 	return config;
 }

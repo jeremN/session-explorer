@@ -1,10 +1,12 @@
 // Scores the transcript of one run with the session-explorer pipeline. No metric is computed here.
 import { join } from 'node:path';
 
-import { configureKnowledge, loadConfig, mergeCommands, traceTasks } from '../context-tracer/tracer.ts';
+import { configureKnowledge, loadConfig, traceTasks } from '../context-tracer/tracer.ts';
 import { listJsonl, readAgentMeta, readLines } from '../readers/claude.ts';
 import type { AgentMeta } from '../readers/reader.ts';
-import type { CommandPatterns, TaskSpan } from '../context-tracer/tracer.ts';
+import type { TaskSpan } from '../context-tracer/tracer.ts';
+import { mergeCommands } from '../core/config.ts';
+import type { CommandPatterns } from '../core/config.ts';
 import { behaviorOf, skillLoads } from '../session-explorer/behavior.ts';
 import type { Step } from '../session-explorer/behavior.ts';
 import { priceEvents, summarizeSession } from '../session-explorer/build.ts';

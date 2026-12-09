@@ -7,7 +7,7 @@ import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, rea
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 
-import type { Config } from '../context-tracer/tracer.ts';
+import type { Config } from '../core/config.ts';
 import { loadSpec } from '../eval-runner/spec.ts';
 import type { Spec } from '../eval-runner/spec.ts';
 import { median } from '../eval-runner/stats.ts';

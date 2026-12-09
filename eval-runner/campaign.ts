@@ -16,7 +16,7 @@ import { prepareEval, runOne, saveEval, spentBy, startEval } from './run.ts';
 import type { Options, Prepared } from './run.ts';
 import { schedule } from './schedule.ts';
 import type { Job } from './schedule.ts';
-import { loadConfig } from '../context-tracer/tracer.ts';
+import { readConfig } from '../core/config.ts';
 import { SpecError, loadSpec } from './spec.ts';
 import { specVars, usedVars } from './vars.ts';
 import type { Spec } from './spec.ts';
@@ -276,7 +276,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 			}
 		} else raw = previous!.file;
 		campaign = validateCampaign(raw, cli.file ? dirname(resolve(cli.file)) : cli.resume!);
-		const values = specVars(loadConfig());
+		const values = specVars(readConfig());
 		for (const { path } of campaign.specs) Object.assign(vars, usedVars(readFileSync(path, 'utf8'), values));
 		if (previous) {
 			for (const [name, value] of Object.entries(previous.vars ?? {})) if (values[name] !== value) throw new SpecError(`--resume: vars.${name} changed since the campaign started. Put its value back, or start a new campaign.`);
