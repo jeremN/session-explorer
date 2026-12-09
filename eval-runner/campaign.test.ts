@@ -259,8 +259,27 @@ test('interleaved runs start in plan order, and grouped runs in spec order', asy
 });
 
 test('never more runs at once than the concurrency', async () => {
+	// A barrier, not a fixed wait: each agent waits until 3 agents ran at once. The setup of a run (a git clone) can
+	// take longer than a fixed wait on a busy machine, and then the runs do not overlap. The time limit stops a scheduler
+	// that never runs 3 agents at once: the peak then stays below 3 and the test fails.
+	let inside = 0;
+	let open = false;
+	const opened: Array<() => void> = [];
 	const probe = spy(async (_number, options) => {
-		await wait(150);
+		inside += 1;
+		if (inside >= 3 && !open) {
+			open = true;
+			for (const wake of opened.splice(0)) wake();
+		}
+		if (!open) {
+			let timer: NodeJS.Timeout | undefined;
+			await new Promise<void>((wake) => {
+				opened.push(wake);
+				timer = setTimeout(wake, 10_000);
+			});
+			clearTimeout(timer);
+		}
+		inside -= 1;
 		return options;
 	});
 	const { result } = await quiet(() => runCampaign(argv(campaignFile('conc', { concurrency: 3 }), join(root, 'out-conc')), probe.exec));
