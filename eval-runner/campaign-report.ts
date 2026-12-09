@@ -1,6 +1,6 @@
 // The report of a campaign: each config against the reference, per spec and pooled over the specs. A pure function of
 // the runs of the evals. The statistics are in inference.ts, and README.md names each method.
-// Usage: node eval-runner/campaign-report.ts <evalDir>... --reference <config> [--resamples N] [--seed N] [--json]
+// Usage: node eval-runner/campaign-report.ts <evalDir>... --reference <config> [--resamples N] [--seed N] [--json] [--gate [--max-drop P]]
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -316,23 +316,46 @@ export function renderReport(report: Report): string {
 	return lines.join('\n');
 }
 
+// The gate of a CI job: a config fails when the whole 95 % interval of its pooled difference is below -maxDrop, for the
+// pass rate or for an expectation. A drop that the interval does not confirm passes: the gate stops sure regressions only.
+export type GateFailure = { config: string; measure: string; diff: number; ci: [number, number] };
+export function gateOf(report: Report, maxDrop = 0): GateFailure[] {
+	const failures: GateFailure[] = [];
+	for (const config of report.configs) {
+		const measures: [string, { diff: number; ci: [number, number] }][] = [['pass rate', config.pooled.pass], ...Object.entries(config.pooled.expectations ?? {}).map(([name, stat]): [string, ExpectStat] => [`expectation ${name}`, stat])];
+		for (const [measure, stat] of measures) if (stat.ci[1] < -maxDrop) failures.push({ config: config.name, measure, diff: stat.diff, ci: stat.ci });
+	}
+	return failures;
+}
+
+export function renderGate(failures: GateFailure[], reference: string, maxDrop: number): string {
+	const limit = maxDrop === 0 ? 'below 0' : `below -${Math.round(maxDrop * 100)} pts`;
+	if (!failures.length) return `Gate: pass. No config has a pooled 95 % interval ${limit} against ${reference}.`;
+	return [`Gate: fail. ${failures.length} ${failures.length === 1 ? 'measure has' : 'measures have'} a pooled 95 % interval ${limit} against ${reference}:`, ...failures.map((failure) => `  ${failure.config}, ${failure.measure}: ${points(failure.diff)} [${points(failure.ci[0])}, ${points(failure.ci[1])}]`)].join('\n');
+}
+
 function main(argv: string[]): number {
 	const dirs: string[] = [];
 	let reference: string | undefined;
 	let resamples: number | undefined;
 	let seed: number | undefined;
 	let json = false;
+	let gate = false;
+	let maxDrop: number | undefined;
 	for (let index = 0; index < argv.length; index++) {
 		const flag = argv[index];
 		if (flag === '--reference') reference = argv[++index];
 		else if (flag === '--resamples') resamples = Number(argv[++index]);
 		else if (flag === '--seed') seed = Number(argv[++index]);
 		else if (flag === '--json') json = true;
+		else if (flag === '--gate') gate = true;
+		else if (flag === '--max-drop') maxDrop = Number(argv[++index]);
 		else if (flag.startsWith('-')) return usage(`${flag}: unknown option`);
 		else dirs.push(resolve(flag));
 	}
 	if (!dirs.length || !reference) return usage('<evalDir>... and --reference <config>: required');
 	if ((resamples !== undefined && !(resamples >= 100)) || (seed !== undefined && !Number.isInteger(seed))) return usage('--resamples: integer from 100. --seed: integer');
+	if (maxDrop !== undefined && (!gate || !(maxDrop >= 0 && maxDrop <= 100))) return usage('--max-drop: points from 0 to 100, with --gate');
 	const evals: ReportEval[] = [];
 	for (const dir of dirs) {
 		try {
@@ -345,8 +368,14 @@ function main(argv: string[]): number {
 	}
 	try {
 		const report = buildReport(evals, { reference, resamples, seed });
-		console.log(json ? JSON.stringify(report, null, 2) : renderReport(report));
-		return 0;
+		if (!gate) {
+			console.log(json ? JSON.stringify(report, null, 2) : renderReport(report));
+			return 0;
+		}
+		const drop = (maxDrop ?? 0) / 100;
+		const failures = gateOf(report, drop);
+		console.log(json ? JSON.stringify({ ...report, gate: { maxDrop: drop, failures } }, null, 2) : `${renderReport(report)}\n\n${renderGate(failures, reference, drop)}`);
+		return failures.length ? 1 : 0;
 	} catch (error) {
 		console.error((error as Error).message);
 		return 2;
@@ -354,7 +383,7 @@ function main(argv: string[]): number {
 }
 
 function usage(problem: string) {
-	console.error(`${problem}\n\nUsage: node eval-runner/campaign-report.ts <evalDir>... --reference <config> [--resamples N] [--seed N] [--json]\n  Compares each config with the reference over the evals: per eval and pooled. It runs no agent.`);
+	console.error(`${problem}\n\nUsage: node eval-runner/campaign-report.ts <evalDir>... --reference <config> [--resamples N] [--seed N] [--json] [--gate [--max-drop P]]\n  Compares each config with the reference over the evals: per eval and pooled. It runs no agent.\n  --gate: exit code 1 when a config has a pooled 95 % interval wholly below -P points (default 0) for the pass rate or an expectation.`);
 	return 2;
 }
 

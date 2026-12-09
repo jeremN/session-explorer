@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { buildReport, renderReport } from './campaign-report.ts';
+import { buildReport, gateOf, renderGate, renderReport } from './campaign-report.ts';
 import type { ReportEval } from './campaign-report.ts';
 import type { RunRecord } from './stats.ts';
 
@@ -269,4 +273,52 @@ test('cost per passing run: the cost of every counted run over the runs that pas
 	assert.match(renderReport(none), /base no pass\./);
 	const free: ReportEval = { name: 'one', runs: [run('tested', 1, true), run('base', 1, false)] };
 	assert.equal(buildReport([free], options).configs[0].pooled.pass.costPerPass, undefined);
+});
+
+test('gate: a config fails only when its whole pooled interval is below -maxDrop', () => {
+	// worse: passes 1, 1 and 1 of 6 where base passes 6, 6 and 6.
+	const worse = buildReport([spec('one', 1, 6), spec('two', 1, 6, 5), spec('three', 1, 6, 10)], options);
+	const failures = gateOf(worse);
+	assert.deepEqual(failures.map((failure) => [failure.config, failure.measure]), [['tested', 'pass rate']]);
+	assert.ok(failures[0].ci[1] < 0);
+	assert.match(renderGate(failures, 'base', 0), /^Gate: fail\. 1 measure has a pooled 95 % interval below 0 against base:\n {2}tested, pass rate: -83 pts \[/);
+	// A drop of 83 points is inside a tolerance of 90 points.
+	assert.deepEqual(gateOf(worse, 0.9), []);
+	assert.equal(renderGate([], 'base', 0.05), 'Gate: pass. No config has a pooled 95 % interval below -5 pts against base.');
+	// A better config, and a drop that the interval does not confirm, pass.
+	assert.deepEqual(gateOf(buildReport(evals, options)), []);
+	assert.deepEqual(gateOf(buildReport([spec('one', 3, 4)], options)), []);
+});
+
+test('gate: an expectation with a sure drop fails the gate too', () => {
+	const verdict = (pass: boolean): Partial<RunRecord> => ({ expectations: { tested: { pass, reason: 'r', origin: 'spec' } } });
+	const data: ReportEval[] = [{ name: 'one', runs: [...Array.from({ length: 10 }, (_, index) => run('tested', index, true, verdict(false))), ...Array.from({ length: 10 }, (_, index) => run('base', index, true, verdict(true)))] }];
+	assert.deepEqual(gateOf(buildReport(data, options)).map((failure) => failure.measure), ['expectation tested']);
+});
+
+test('gate: the command prints the verdict and exits 1 on a sure drop, 0 else, 2 on a wrong option', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'gate-'));
+	try {
+		const write = (name: string, entry: ReportEval) => {
+			mkdirSync(join(dir, name));
+			writeFileSync(join(dir, name, 'eval.json'), JSON.stringify(entry));
+			return join(dir, name);
+		};
+		const worse = [write('a', spec('one', 1, 6)), write('b', spec('two', 1, 6, 5))];
+		const cli = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, 'campaign-report.ts'), ...args, '--resamples', '500'], { encoding: 'utf8' });
+		const failed = cli(...worse, '--reference', 'base', '--gate');
+		assert.equal(failed.status, 1, failed.stderr);
+		assert.match(failed.stdout, /Gate: fail\. 1 measure has/);
+		const tolerated = cli(...worse, '--reference', 'base', '--gate', '--max-drop', '95');
+		assert.equal(tolerated.status, 0, tolerated.stderr);
+		assert.match(tolerated.stdout, /Gate: pass\. No config has a pooled 95 % interval below -95 pts against base\./);
+		const json = JSON.parse(cli(...worse, '--reference', 'base', '--gate', '--json').stdout);
+		assert.equal(json.gate.failures.length, 1);
+		assert.equal(cli(...worse, '--reference', 'base', '--max-drop', '5').status, 2);
+		assert.equal(cli(...worse, '--reference', 'base', '--gate', '--max-drop', '-1').status, 2);
+		// Without --gate, a drop exits 0 as before.
+		assert.equal(cli(...worse, '--reference', 'base').status, 0);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

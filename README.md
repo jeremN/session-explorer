@@ -783,6 +783,12 @@ A run that fails for a transient reason runs again, up to `retries` times, after
 
 For each config, against the reference: one cell per spec and one pooled cell. The runner prints it, saves it in `campaign.json`, and the "Évaluations" view shows it. `pnpm eval:campaign-report <evalDir>... --reference <config> [--resamples N] [--seed N] [--json]` computes it from finished evals, with no run. Two eval folders of the same spec (two campaigns) keep a row each: the second gets the name `<spec> (2)`. If the two eval.json files differ in what the runs measure (base commit, prompt, acceptance, setup, hidden tests, services, container, graders, expectations), the report starts with a warning that names the fields: the pooled cell mixes two measurements. The configs are not compared, because a campaign can add or remove one. A `skipped` or `interrupted` run is no sample.
 
+**Gate for a CI job.** `pnpm eval:campaign-report <evalDir>... --reference <config> --gate [--max-drop P]` prints the report, then one gate line. The exit code is 1 when a config has a pooled 95 % interval wholly below -P points, for the pass rate or for an expectation. P is 0 by default. A drop that the interval does not confirm passes: the gate stops sure regressions only, so give it enough runs. With `--json`, the output gets a `gate` field with the failures.
+
+```bash
+pnpm eval:campaign-report eval-runner/out/<evalA> eval-runner/out/<evalB> --reference main --gate --max-drop 5
+```
+
 | Statistic | Method |
 |---|---|
 | Pass rate difference | The weighted difference of the rates of the two configs. |
