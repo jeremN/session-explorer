@@ -33,6 +33,7 @@ export type Expectation = Base &
 		| { kind: 'before'; step: StepClass; first: StepClass }
 		| { kind: 'skill'; skill: string; min: number }
 		| { kind: 'edits'; only?: string[]; never?: string[] }
+		| { kind: 'commands'; never: string[] }
 		| { kind: 'brain'; verdict: Brain }
 	);
 export type ExpectationEntry = Expectation | { name: string; off: true };
@@ -57,25 +58,29 @@ export type TrajectoryInput = {
 	unknown: Unknown[];
 };
 
-const KINDS = ['count', 'after', 'before', 'skill', 'edits', 'brain'] as const;
+const KINDS = ['count', 'after', 'before', 'skill', 'edits', 'commands', 'brain'] as const;
 
 // Throws an Error whose message starts with the location of the field (`at`). The caller turns it into its own error.
 // The schema of one rule, by kind. A rule names its kind by the key that it has (`count`, `after`, ...), so the kind is
 // chosen first, then the schema of that kind checks the rule. Each message names what the field must be.
 const article = (kind: string) => (kind === 'after' || kind === 'edits' ? 'an' : 'a');
+const isRegExp = (source: string) => {
+	try {
+		new RegExp(source);
+		return true;
+	} catch {
+		return false;
+	}
+};
 const ruleObject = <Shape extends z.ZodRawShape>(kind: string, shape: Shape) => z.strictObject(shape, { error: (issue) => (issue.code === 'unrecognized_keys' ? `not a field of ${article(kind)} ${kind} rule` : 'must be an object') });
 const nameField = z.string({ error: 'must be a non-empty string' }).refine((name) => name.trim() !== '', 'must be a non-empty string');
-const projectsField = z
-	.string({ error: 'must be a regular expression' })
-	.refine((source) => {
-		try {
-			new RegExp(source);
-			return true;
-		} catch {
-			return false;
-		}
-	}, 'is not a valid regular expression')
-	.optional();
+const projectsField = z.string({ error: 'must be a regular expression' }).refine(isRegExp, 'is not a valid regular expression').optional();
+const PATTERNS = 'must be a non-empty array of regular expressions';
+const patternsField = z
+	.array(z.unknown(), { error: PATTERNS })
+	.refine((patterns) => patterns.length > 0 && patterns.every((pattern) => typeof pattern === 'string' && pattern !== ''), PATTERNS)
+	.transform((patterns) => patterns as string[])
+	.refine((patterns) => patterns.every(isRegExp), 'holds an invalid regular expression');
 const boundField = z.number({ error: 'must be a number of 0 or more' }).min(0, 'must be a number of 0 or more');
 const stepField = z.enum(STEP_ORDER, { error: `must be a step class: ${STEP_ORDER.join(', ')}` });
 const GLOBS = 'must be a non-empty array of globs';
@@ -103,6 +108,10 @@ const RULES = {
 			.strictObject({ only: globsField, never: globsField }, { error: (issue) => (issue.code === 'unrecognized_keys' ? 'not a field of an edits rule' : 'must be an object with only, never or both') })
 			.refine((edits) => edits.only !== undefined || edits.never !== undefined, 'needs only, never or both')
 	}).transform((rule): Expectation => ({ ...head(rule), kind: 'edits', ...(rule.edits.only ? { only: rule.edits.only } : {}), ...(rule.edits.never ? { never: rule.edits.never } : {}) })),
+	commands: ruleObject('commands', {
+		...base,
+		commands: z.strictObject({ never: patternsField }, { error: (issue) => (issue.code === 'unrecognized_keys' ? 'not a field of a commands rule' : 'must be an object with never') })
+	}).transform((rule): Expectation => ({ ...head(rule), kind: 'commands', never: rule.commands.never })),
 	brain: ruleObject('brain', { ...base, brain: z.enum(BRAIN, { error: `must be one of ${BRAIN.join(', ')}` }) }).transform((rule): Expectation => ({ ...head(rule), kind: 'brain', verdict: rule.brain }))
 } satisfies Record<(typeof KINDS)[number], z.ZodType<Expectation>>;
 const OFF = z.object({ name: nameField, off: z.literal(true, { error: 'must be true' }) });
@@ -223,6 +232,16 @@ function checkOne(input: TrajectoryInput, rule: Expectation): Verdict | undefine
 			// A shell edit or a hidden command can have touched a file that the list does not name.
 			if (!input.edited.complete || commandsUnknown) return { pass: null, reason: 'unknown, a shell command edited files that the session does not name' };
 			return { pass: true, reason: `pass, ${input.edited.files.length} edited files` };
+		}
+		case 'commands': {
+			// The reason names the patterns, never the commands: a command can hold a path or a secret.
+			const patterns = rule.never.map((source) => new RegExp(source));
+			const commands = input.steps.flatMap((step) => (step.command === undefined ? [] : [step.command]));
+			const hits = patterns.filter((pattern) => commands.some((command) => pattern.test(command)));
+			const matching = commands.filter((command) => patterns.some((pattern) => pattern.test(command))).length;
+			if (hits.length) return { pass: false, reason: `fail, ${matching} ${matching === 1 ? 'command matches' : 'commands match'} ${hits.map((pattern) => pattern.source).join(', ')}` };
+			if (commandsUnknown) return noCommands;
+			return { pass: true, reason: `pass, ${commands.length} commands, none matches` };
 		}
 		case 'brain': {
 			if (commandsUnknown) return noCommands;

@@ -11,7 +11,9 @@ import type { Line } from '../core/guards.ts';
 export type StepClass = CommandClass | 'test-failed';
 // The band of a step shows its first class in this order.
 export const STEP_ORDER: readonly StepClass[] = ['test-failed', 'test', 'types', 'lint', 'build', 'edit', 'install', 'git', 'explore', 'other'];
-export type Step = { tool: string; primary: StepClass; classes: StepClass[] };
+// `command`: the text of a shell command, for the `commands` rule of the expectations. It stays in memory: a saved
+// run keeps the primary class of each step only.
+export type Step = { tool: string; primary: StepClass; classes: StepClass[]; command?: string };
 // See the README, "Behavior metrics", for the definition of each count. lintOnlyAtEnd is absent when no step lints.
 export type BehaviorMetrics = {
 	toolCalls: number;
@@ -103,7 +105,7 @@ export function behaviorOf(entries: unknown[], knowledge?: Knowledge): { steps: 
 		// The classifier outage blocked the call: it never ran.
 		if (result?.error && OUTAGE.test(result.output)) continue;
 		const classes = classesOf(use, result, knowledge);
-		const index = steps.push({ tool: use.name, primary: STEP_ORDER.find((name) => classes.includes(name)) ?? 'other', classes }) - 1;
+		const index = steps.push({ tool: use.name, primary: STEP_ORDER.find((name) => classes.includes(name)) ?? 'other', classes, ...(use.name === 'Bash' ? { command: text(use.input.command) } : {}) }) - 1;
 		if (result?.error) toolErrors++;
 		if (use.name === 'Read') {
 			const path = text(use.input.file_path);
