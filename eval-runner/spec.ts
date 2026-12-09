@@ -8,7 +8,10 @@ import type { CommandPatterns } from '../core/config.ts';
 import { parseExpectations } from '../session-explorer/expect.ts';
 import type { RawExpectation } from '../session-explorer/expect.ts';
 import { expandVars, specVars } from './vars.ts';
+import { z } from 'zod';
+
 import { isObject } from '../core/guards.ts';
+import { dispatch, parseOrThrow } from '../core/zod.ts';
 import { SpecError } from './spec-error.ts';
 
 export const PERMISSION_MODES = ['acceptEdits', 'auto', 'dontAsk', 'plan'] as const;
@@ -112,198 +115,13 @@ export type Grader = CommandGrader | PatternGrader;
 // The container has no capability but those of `capAdd`, and a read-only root: `tmpfs` lists where it writes.
 export type Service = { name: string; image: string; port: number; env?: Record<string, string>; tmpfs?: string[]; capAdd?: string[]; ready: string[]; agentEnv: Record<string, string> };
 
-type Obj = Record<string, unknown>;
-const fail = (field: string, problem: string): never => {
-	throw new SpecError(`${field}: ${problem}`);
-};
-
-function object(value: unknown, field: string, known: string[]): Obj {
-	if (!isObject(value)) return fail(field, 'required object');
-	for (const key of Object.keys(value)) if (!known.includes(key)) fail(`${field}.${key}`, 'unknown field');
-	return value;
-}
-function string(value: unknown, field: string): string {
-	return typeof value === 'string' && value !== '' ? value : fail(field, 'required string');
-}
-// A description is a non-empty string, kept only when set, so a spec without one gives the same object as before.
-function descriptionOf(value: unknown, field: string): { description?: string } {
-	return value === undefined || value === null ? {} : { description: string(value, field) };
-}
-function optional<T>(value: unknown, field: string, read: (value: unknown, field: string) => T): T | undefined {
-	return value === undefined || value === null ? undefined : read(value, field);
-}
-function number(value: unknown, field: string, min: number, max = Infinity, integer = false): number {
-	if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value))) {
-		return fail(field, `required ${integer ? 'integer' : 'number'}${max === Infinity ? ` above ${min}` : ` from ${min} to ${max}`}`);
-	}
-	return value;
-}
-function strings(value: unknown, field: string): string[] {
-	if (!Array.isArray(value)) return fail(field, 'required array of strings');
-	return value.map((item, index) => string(item, `${field}[${index}]`));
-}
-
-// A command that prepares the clone before the agent starts, for example `pnpm install --frozen-lockfile`.
-function setupOf(value: unknown, at = 'spec.task.setup') {
-	const setup = object(value, at, ['command', 'timeoutSec']);
-	return { command: string(setup.command, `${at}.command`), timeoutSec: optional(setup.timeoutSec, `${at}.timeoutSec`, (entry, field) => number(entry, field, 1)) ?? 600 };
-}
-
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // The runner sets these for the agent: a service must not replace them.
 const RESERVED_ENV = new Set(['PATH', 'HOME', 'PWD', 'USER', 'TMPDIR', 'XDG_CONFIG_HOME', 'CODEX_HOME', 'HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy', 'NO_PROXY', 'no_proxy']);
 
-function envOf(value: unknown, field: string, reserved: boolean): Record<string, string> {
-	const entries = Object.entries(object(value, field, Object.keys(isObject(value) ? value : {})));
-	for (const [key, entry] of entries) {
-		if (!ENV_NAME.test(key)) fail(`${field}.${key}`, 'must be a variable name');
-		if (reserved && RESERVED_ENV.has(key)) fail(`${field}.${key}`, 'the runner sets this variable');
-		if (typeof entry !== 'string') fail(`${field}.${key}`, 'required string');
-	}
-	return Object.fromEntries(entries) as Record<string, string>;
-}
-
-function servicesOf(value: unknown): Service[] {
-	if (!Array.isArray(value) || value.length === 0) return fail('spec.task.services', 'required non-empty array');
-	const names = new Set<string>();
-	return value.map((raw, index) => {
-		const field = `spec.task.services[${index}]`;
-		const service = object(raw, field, ['name', 'image', 'port', 'env', 'tmpfs', 'capAdd', 'ready', 'agentEnv']);
-		const name = string(service.name, `${field}.name`);
-		// The name is the network alias of the service in a container run: one DNS label.
-		if (!/^[a-z][a-z0-9-]{0,30}$/.test(name)) fail(`${field}.name`, 'must match [a-z][a-z0-9-]{0,30}');
-		if (name === 'eval-proxy' || names.has(name)) fail(`${field}.name`, `${name} is taken`);
-		names.add(name);
-		const ready = strings(service.ready, `${field}.ready`);
-		if (ready.length === 0) fail(`${field}.ready`, 'required non-empty array: the command that succeeds once the service answers');
-		const agentEnv = envOf(service.agentEnv, `${field}.agentEnv`, true);
-		if (Object.keys(agentEnv).length === 0) fail(`${field}.agentEnv`, 'required non-empty object');
-		const tmpfs = optional(service.tmpfs, `${field}.tmpfs`, strings);
-		for (const path of tmpfs ?? []) if (!path.startsWith('/')) fail(`${field}.tmpfs`, `${path} must be an absolute path`);
-		const env = optional(service.env, `${field}.env`, (entry, at) => envOf(entry, at, false));
-		const capAdd = optional(service.capAdd, `${field}.capAdd`, strings);
-		for (const cap of capAdd ?? []) if (!/^[A-Z_]+$/.test(cap) || cap === 'ALL' || cap === 'SYS_ADMIN' || cap === 'NET_ADMIN') fail(`${field}.capAdd`, `${cap}: name one capability, not ALL, SYS_ADMIN or NET_ADMIN`);
-		return { name, image: string(service.image, `${field}.image`), port: number(service.port, `${field}.port`, 1, 65535, true), ...(env ? { env } : {}), ...(tmpfs ? { tmpfs } : {}), ...(capAdd ? { capAdd } : {}), ready, agentEnv };
-	});
-}
-
-// The exit code by which the acceptance command says that it failed before it judged the agent. 0 and 1 are taken.
-function infraExitCodeOf(value: unknown): { infraExitCode?: number } {
-	if (value === undefined || value === null) return {};
-	if (!Number.isInteger(value) || (value as number) < 2 || (value as number) > 255) fail('spec.task.acceptance.infraExitCode', 'an integer from 2 to 255');
-	return { infraExitCode: value as number };
-}
-
-// Names of host variables that the command gets besides HOST_ENV (exec.ts). Kept only when set: an older spec keeps its keys.
-function passEnvOf(value: unknown, field: string): { passEnv?: string[] } {
-	const names = optional(value, field, strings);
-	for (const name of names ?? []) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) fail(field, `${name} is not a variable name`);
-	return names ? { passEnv: names } : {};
-}
-
-// The container of the acceptance command and of the graders with `container: true` (check-container.ts). `setup`
-// replaces task.setup for their clone: it can install the binaries of Linux.
 export type CheckContainer = { image: string; memory: string; cpus: number; env: Record<string, string>; setup?: { command: string; timeoutSec: number } };
 
-function checkContainerOf(value: unknown, dir: string): CheckContainer {
-	const at = 'spec.task.container';
-	const container = object(value, at, ['image', 'memory', 'cpus', 'env', 'setup']);
-	const image = string(container.image, `${at}.image`);
-	if (!/^[A-Za-z0-9]/.test(image)) fail(`${at}.image`, `${image} is not an image name`);
-	const memory = optional(container.memory, `${at}.memory`, string) ?? '4g';
-	if (!/^[1-9][0-9]*[mg]$/.test(memory)) fail(`${at}.memory`, 'a number of megabytes or gigabytes, such as 512m or 4g');
-	const cpus = optional(container.cpus, `${at}.cpus`, (entry, field) => number(entry, field, 0.01)) ?? 2;
-	const env: Record<string, string> = {};
-	for (const [name, text] of Object.entries(isObject(container.env ?? {}) ? ((container.env ?? {}) as Record<string, unknown>) : fail(`${at}.env`, 'required object'))) {
-		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) fail(`${at}.env`, `${name} is not a variable name`);
-		// The client reads each value from its own environment: these names would change the client or the runner.
-		if (/^(PATH|HOME|EVAL_.*|DOCKER_.*)$/.test(name)) fail(`${at}.env`, `${name} belongs to the runner`);
-		env[name] = typeof text === 'string' ? text : fail(`${at}.env.${name}`, 'required string');
-	}
-	// The container mounts the spec folder. The folders are compared by identity: two spellings, or a link, can be one folder.
-	const folder = statSync(dir, { throwIfNoEntry: false });
-	for (const [name, start] of [['home folder', homedir()], ['temporary folder', tmpdir()]]) {
-		for (let path = realpathSync(start); folder; path = dirname(path)) {
-			const parent = statSync(path);
-			if (parent.dev === folder.dev && parent.ino === folder.ino) fail(at, `the spec folder holds the ${name}, and the container mounts it: move the spec to a folder of its own`);
-			if (path === dirname(path)) break;
-		}
-	}
-	const setup = optional(container.setup, `${at}.setup`, (entry, field) => setupOf(entry, field));
-	return { image, memory, cpus, env, ...(setup ? { setup } : {}) };
-}
-
 const SLUG = /^[a-z0-9-]+$/;
-
-function regex(value: unknown, field: string): string {
-	const source = string(value, field);
-	try {
-		new RegExp(source);
-	} catch {
-		fail(field, `${source} is not a valid regular expression`);
-	}
-	return source;
-}
-
-// The regex that finds the names of the failing tests in the output of the check. Kept only when set: an older spec keeps its keys.
-function failedPatternOf(value: unknown): { failedPattern?: string } {
-	const failedPattern = optional(value, 'spec.task.acceptance.failedPattern', regex);
-	if (failedPattern === undefined) return {};
-	// The alternative with nothing always matches, so the match tells the number of groups.
-	if (new RegExp(`${failedPattern}|`).exec('')!.length < 2) fail('spec.task.acceptance.failedPattern', 'needs a group: it is the name of the test');
-	return { failedPattern };
-}
-
-// Names unique in their list, each a slug.
-function slugOf(value: unknown, field: string, seen: Set<string>): string {
-	const name = string(value, field);
-	if (!SLUG.test(name)) fail(field, 'must match [a-z0-9-]+');
-	if (seen.has(name)) fail(field, `duplicate name "${name}"`);
-	seen.add(name);
-	return name;
-}
-
-function gradersOf(value: unknown, hasContainer: boolean): Grader[] {
-	if (!Array.isArray(value) || value.length === 0) return fail('spec.graders', 'required non-empty array');
-	const names = new Set<string>();
-	return value.map((raw, index): Grader => {
-		const at = `spec.graders[${index}]`;
-		const kind = isObject(raw) ? raw.kind : undefined;
-		if (kind !== 'command' && kind !== 'pattern') return fail(`${at}.kind`, 'must be one of command, pattern');
-		if (kind === 'command') {
-			const grader = object(raw, at, ['name', 'description', 'kind', 'command', 'timeoutSec', 'blind', 'samples', 'merge', 'passEnv', 'container', 'agentContainer']);
-			const name = slugOf(grader.name, `${at}.name`, names);
-			if (grader.blind !== undefined && grader.blind !== null && typeof grader.blind !== 'boolean') fail(`${at}.blind`, 'required boolean');
-			const timeoutSec = optional(grader.timeoutSec, `${at}.timeoutSec`, (entry, field) => number(entry, field, 1)) ?? 1800;
-			const samples = optional(grader.samples, `${at}.samples`, (entry, field) => number(entry, field, 1, 5, true));
-			const merge = optional(grader.merge, `${at}.merge`, (entry, field) => (entry === 'majority' || entry === 'union' ? entry : fail(field, 'must be one of majority, union')));
-			if (grader.container !== undefined && grader.container !== null && typeof grader.container !== 'boolean') fail(`${at}.container`, 'required boolean');
-			if (grader.container && !hasContainer) fail(`${at}.container`, 'needs spec.task.container');
-			if (grader.container && grader.passEnv) fail(`${at}.passEnv`, 'no host variable enters a container: use spec.task.container.env');
-			const agentContainer = optional(grader.agentContainer, `${at}.agentContainer`, (entry, field) => (entry === 'claude' || entry === 'codex' ? entry : fail(field, 'must be one of claude, codex')));
-			if (agentContainer && grader.container) fail(`${at}.agentContainer`, 'a grader runs in one container: remove container or agentContainer');
-			if (agentContainer && grader.passEnv) fail(`${at}.passEnv`, 'no host variable enters a container: the runner gives the login of the agent');
-			return { name, ...descriptionOf(grader.description, `${at}.description`), kind, command: string(grader.command, `${at}.command`), timeoutSec, blind: grader.blind !== false, ...(samples === undefined ? {} : { samples }), ...(merge === undefined ? {} : { merge }), ...passEnvOf(grader.passEnv, `${at}.passEnv`), ...(grader.container ? { container: true as const } : {}), ...(agentContainer ? { agentContainer } : {}) };
-		}
-		const grader = object(raw, at, ['name', 'description', 'kind', 'rules', 'require']);
-		const name = slugOf(grader.name, `${at}.name`, names);
-		const list = (entry: unknown, field: string) => (Array.isArray(entry) ? entry : fail(field, 'required array'));
-		const ruleNames = new Set<string>();
-		const rules = (optional(grader.rules, `${at}.rules`, list) ?? []).map((entry, position) => {
-			const field = `${at}.rules[${position}]`;
-			const rule = object(entry, field, ['name', 'pattern', 'paths', 'severity']);
-			const paths = optional(rule.paths, `${field}.paths`, regex);
-			return { name: slugOf(rule.name, `${field}.name`, ruleNames), pattern: regex(rule.pattern, `${field}.pattern`), ...(paths === undefined ? {} : { paths }), severity: string(rule.severity, `${field}.severity`) };
-		});
-		const required = (optional(grader.require, `${at}.require`, list) ?? []).map((entry, position) => {
-			const field = `${at}.require[${position}]`;
-			const rule = object(entry, field, ['name', 'paths', 'severity']);
-			return { name: slugOf(rule.name, `${field}.name`, ruleNames), paths: regex(rule.paths, `${field}.paths`), severity: string(rule.severity, `${field}.severity`) };
-		});
-		if (rules.length === 0 && required.length === 0) fail(at, 'a pattern grader needs at least one entry in rules or require');
-		return { name, ...descriptionOf(grader.description, `${at}.description`), kind, rules, require: required };
-	});
-}
 
 // A heading written /source/flags is a regular expression. Any other heading is a text. Throws on a bad expression.
 export function headingRegex(heading: string): RegExp | undefined {
@@ -313,73 +131,429 @@ export function headingRegex(heading: string): RegExp | undefined {
 	return new RegExp(match[1], match[2]);
 }
 
-const EDIT_FIELDS: Record<(typeof EDIT_KINDS)[number], string[]> = {
-	replace: ['file', 'replace', 'with', 'flags', 'count'],
-	moveSection: ['file', 'moveSection', 'after', 'before', 'pointer'],
-	removeSection: ['file', 'removeSection', 'pointer'],
-	append: ['file', 'append', 'create'],
-	prepend: ['file', 'prepend', 'create']
+// The schemas of a spec. Every message names what the field must be. A value that is null counts as absent, as before.
+const say = (context: z.RefinementCtx, path: PropertyKey[], message: string) => context.addIssue({ code: 'custom', path, message });
+const object = <Shape extends z.ZodRawShape>(shape: Shape) => z.strictObject(shape, { error: (issue) => (issue.code === 'unrecognized_keys' ? 'unknown field' : 'required object') });
+const opt = <Schema extends z.ZodType>(schema: Schema) => schema.nullish();
+const str = z.string({ error: 'required string' }).min(1, 'required string');
+const bool = z.boolean({ error: 'required boolean' });
+const num = (min: number, max = Infinity, integer = false) => {
+	const message = `required ${integer ? 'integer' : 'number'}${max === Infinity ? ` above ${min}` : ` from ${min} to ${max}`}`;
+	return z.number({ error: message }).refine((value) => Number.isFinite(value) && value >= min && value <= max && (!integer || Number.isInteger(value)), message);
 };
-
-function editsOf(value: unknown, at: string, insideClone: (path: string, field: string) => void): Edit[] {
-	if (!Array.isArray(value) || value.length === 0) return fail(at, 'required non-empty array');
-	return value.map((raw, index): Edit => {
-		const field = `${at}[${index}]`;
-		if (!isObject(raw)) return fail(field, 'required object');
-		const kinds = EDIT_KINDS.filter((kind) => raw[kind] !== undefined && raw[kind] !== null);
-		if (kinds.length !== 1) return fail(field, `set exactly one of ${EDIT_KINDS.join(', ')}`);
-		const kind = kinds[0];
-		const edit = object(raw, field, EDIT_FIELDS[kind]);
-		const file = string(edit.file, `${field}.file`);
-		insideClone(file, `${field}.file`);
-		const heading = (entry: unknown, name: string) => {
-			const text = string(entry, name);
-			try {
-				headingRegex(text);
-			} catch {
-				fail(name, `${text} is not a valid regular expression`);
-			}
-			return text;
-		};
-		const pointer = optional(edit.pointer, `${field}.pointer`, string);
-		const withPointer = pointer === undefined ? {} : { pointer };
-		if (kind === 'replace') {
-			const flags = optional(edit.flags, `${field}.flags`, string);
-			if (flags !== undefined && (!/^[msi]+$/.test(flags) || new Set(flags).size !== flags.length)) fail(`${field}.flags`, 'a combination of m, s and i');
-			const pattern = string(edit.replace, `${field}.replace`);
-			try {
-				new RegExp(pattern, flags);
-			} catch {
-				fail(`${field}.replace`, `${pattern} is not a valid regular expression`);
-			}
-			// An empty `with` deletes the match.
-			if (typeof edit.with !== 'string') fail(`${field}.with`, 'required string');
-			const count = optional(edit.count, `${field}.count`, (entry, name) => number(entry, name, 1, 1000, true));
-			return { file, replace: pattern, with: edit.with as string, ...(flags === undefined ? {} : { flags }), ...(count === undefined ? {} : { count }) };
-		}
-		if (kind === 'moveSection') {
-			const after = optional(edit.after, `${field}.after`, heading);
-			const before = optional(edit.before, `${field}.before`, heading);
-			if ((after === undefined) === (before === undefined)) fail(field, 'set exactly one of after and before');
-			return { file, moveSection: heading(edit.moveSection, `${field}.moveSection`), ...(after === undefined ? { before } : { after }), ...withPointer };
-		}
-		if (kind === 'removeSection') return { file, removeSection: heading(edit.removeSection, `${field}.removeSection`), ...withPointer };
-		const text = string(edit[kind], `${field}.${kind}`);
-		if (edit.create !== undefined && edit.create !== null && typeof edit.create !== 'boolean') fail(`${field}.create`, 'required boolean');
-		const create = edit.create === true ? { create: true } : {};
-		return kind === 'append' ? { file, append: text, ...create } : { file, prepend: text, ...create };
-	});
-}
-
-function commandsOf(value: unknown): CommandPatterns {
-	const commands = object(value, 'spec.commands', ['test', 'types', 'lint', 'build']);
-	const result: CommandPatterns = {};
-	for (const name of ['test', 'types', 'lint', 'build'] as const) {
-		const patterns = optional(commands[name], `spec.commands.${name}`, strings);
-		if (patterns) result[name] = patterns.map((pattern, index) => regex(pattern, `spec.commands.${name}[${index}]`));
+const strs = z.array(str, { error: 'required array of strings' });
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const variables = strs.superRefine((names, context) => {
+	const bad = names.find((name) => !VARIABLE.test(name));
+	if (bad !== undefined) say(context, [], `${bad} is not a variable name`);
+});
+const validRegex = (source: string, flags?: string) => {
+	try {
+		new RegExp(source, flags);
+		return true;
+	} catch {
+		return false;
 	}
+};
+const regex = str.superRefine((source, context) => {
+	if (!validRegex(source)) say(context, [], `${source} is not a valid regular expression`);
+});
+const slug = str.regex(SLUG, 'must match [a-z0-9-]+');
+// The names of a list are unique: the message names the duplicate.
+const uniqueNames = (message: (name: string) => string) => (entries: { name: string }[], context: z.RefinementCtx) => {
+	const seen = new Set<string>();
+	entries.forEach((entry, index) => {
+		if (seen.has(entry.name)) say(context, [index, 'name'], message(entry.name));
+		seen.add(entry.name);
+	});
+};
+const nonEmpty = <Item extends z.ZodType>(item: Item, message: string) => z.array(item, { error: message }).min(1, message);
+
+// A command that prepares the clone before the agent starts, for example `pnpm install --frozen-lockfile`.
+const setupSchema = object({ command: str, timeoutSec: opt(num(1)) }).transform((setup) => ({ command: setup.command, timeoutSec: setup.timeoutSec ?? 600 }));
+
+const envSchema = (reserved: boolean) =>
+	z
+		.record(z.string(), z.unknown(), { error: 'required object' })
+		.superRefine((env, context) => {
+			for (const [key, value] of Object.entries(env)) {
+				if (!ENV_NAME.test(key)) return say(context, [key], 'must be a variable name');
+				if (reserved && RESERVED_ENV.has(key)) return say(context, [key], 'the runner sets this variable');
+				if (typeof value !== 'string') return say(context, [key], 'required string');
+			}
+		})
+		.transform((env) => env as Record<string, string>);
+
+const serviceSchema = object({
+	// The name is the network alias of the service in a container run: one DNS label.
+	name: str.regex(/^[a-z][a-z0-9-]{0,30}$/, 'must match [a-z][a-z0-9-]{0,30}'),
+	ready: strs.refine((ready) => ready.length > 0, 'required non-empty array: the command that succeeds once the service answers'),
+	agentEnv: envSchema(true).refine((env) => Object.keys(env).length > 0, 'required non-empty object'),
+	tmpfs: opt(
+		strs.superRefine((paths, context) => {
+			const bad = paths.find((path) => !path.startsWith('/'));
+			if (bad !== undefined) say(context, [], `${bad} must be an absolute path`);
+		})
+	),
+	env: opt(envSchema(false)),
+	capAdd: opt(
+		strs.superRefine((caps, context) => {
+			const bad = caps.find((cap) => !/^[A-Z_]+$/.test(cap) || cap === 'ALL' || cap === 'SYS_ADMIN' || cap === 'NET_ADMIN');
+			if (bad !== undefined) say(context, [], `${bad}: name one capability, not ALL, SYS_ADMIN or NET_ADMIN`);
+		})
+	),
+	image: str,
+	port: num(1, 65535, true)
+}).transform(({ name, image, port, env, tmpfs, capAdd, ready, agentEnv }): Service => ({ name, image, port, ...(env ? { env } : {}), ...(tmpfs ? { tmpfs } : {}), ...(capAdd ? { capAdd } : {}), ready, agentEnv }));
+const servicesSchema = nonEmpty(serviceSchema, 'required non-empty array').superRefine(uniqueNames((name) => `${name} is taken`)).superRefine((services, context) => {
+	services.forEach((service, index) => {
+		if (service.name === 'eval-proxy') say(context, [index, 'name'], `${service.name} is taken`);
+	});
+});
+
+const acceptanceSchema = object({
+	command: str,
+	timeoutSec: opt(num(1)),
+	// The exit code by which the acceptance command says that it failed before it judged the agent. 0 and 1 are taken.
+	infraExitCode: opt(z.unknown().refine((code) => Number.isInteger(code) && (code as number) >= 2 && (code as number) <= 255, 'an integer from 2 to 255')),
+	// Names of host variables that the command gets besides HOST_ENV (exec.ts).
+	passEnv: opt(variables),
+	// The regex that finds the names of the failing tests in the output of the check. The alternative with nothing always
+	// matches, so the match tells the number of groups.
+	failedPattern: opt(
+		str.superRefine((source, context) => {
+			if (!validRegex(source)) say(context, [], `${source} is not a valid regular expression`);
+			else if (new RegExp(`${source}|`).exec('')!.length < 2) say(context, [], 'needs a group: it is the name of the test');
+		})
+	)
+}).transform(({ command, timeoutSec, infraExitCode, passEnv, failedPattern }) => ({
+	command,
+	timeoutSec: timeoutSec ?? 300,
+	...(infraExitCode === undefined || infraExitCode === null ? {} : { infraExitCode: infraExitCode as number }),
+	...(passEnv ? { passEnv } : {}),
+	...(failedPattern ? { failedPattern } : {})
+}));
+
+// The container of the acceptance command and of the graders with `container: true` (check-container.ts). `setup`
+// replaces task.setup for their clone: it can install the binaries of Linux.
+const checkContainerSchema = object({
+	image: str.superRefine((image, context) => {
+		if (!/^[A-Za-z0-9]/.test(image)) say(context, [], `${image} is not an image name`);
+	}),
+	memory: opt(str.regex(/^[1-9][0-9]*[mg]$/, 'a number of megabytes or gigabytes, such as 512m or 4g')),
+	cpus: opt(num(0.01)),
+	env: opt(
+		z.record(z.string(), z.unknown(), { error: 'required object' }).superRefine((env, context) => {
+			for (const [name, text] of Object.entries(env)) {
+				if (!VARIABLE.test(name)) return say(context, [], `${name} is not a variable name`);
+				// The client reads each value from its own environment: these names would change the client or the runner.
+				if (/^(PATH|HOME|EVAL_.*|DOCKER_.*)$/.test(name)) return say(context, [], `${name} belongs to the runner`);
+				if (typeof text !== 'string') return say(context, [name], 'required string');
+			}
+		})
+	),
+	setup: opt(setupSchema)
+}).transform(({ image, memory, cpus, env, setup }): CheckContainer => ({ image, memory: memory ?? '4g', cpus: cpus ?? 2, env: (env ?? {}) as Record<string, string>, ...(setup ? { setup } : {}) }));
+
+// A hidden test is written into the clone: it must stay inside it, and out of the git dir.
+const hiddenTestsSchema = object({
+	paths: strs.refine((paths) => paths.length > 0, 'required non-empty array').superRefine((paths, context) => {
+		const bad = paths.find((path) => {
+			const parts = path.split('/');
+			return path.startsWith('/') || parts.includes('..') || parts.includes('') || parts[0] === '.git';
+		});
+		if (bad !== undefined) say(context, [], `${bad} must be a relative path inside the clone, outside .git`);
+	}),
+	commit: str
+}).transform(({ commit, paths }) => ({ commit, paths }));
+
+// A path that the runner writes or removes in the clone.
+const outsideClone = (path: string) => {
+	const parts = path.split('/');
+	return path.startsWith('/') || parts.includes('..') || parts.includes('') || parts.includes('.') || parts[0] === '.git';
+};
+const clonePath = str.superRefine((path, context) => {
+	if (outsideClone(path)) say(context, [], `${path} must be a relative path inside the clone, outside .git`);
+});
+const clonePaths = strs.superRefine((paths, context) => {
+	const bad = paths.find(outsideClone);
+	if (bad !== undefined) say(context, [], `${bad} must be a relative path inside the clone, outside .git`);
+});
+
+const heading = str.superRefine((text, context) => {
+	try {
+		headingRegex(text);
+	} catch {
+		say(context, [], `${text} is not a valid regular expression`);
+	}
+});
+const EDIT_SCHEMAS = {
+	replace: object({
+		file: clonePath,
+		flags: opt(
+			str.refine((flags) => /^[msi]+$/.test(flags) && new Set(flags).size === flags.length, 'a combination of m, s and i')
+		),
+		replace: str,
+		// An empty `with` deletes the match.
+		with: z.string({ error: 'required string' }),
+		count: opt(num(1, 1000, true))
+	})
+		.superRefine((edit, context) => {
+			if (!validRegex(edit.replace, edit.flags ?? undefined)) say(context, ['replace'], `${edit.replace} is not a valid regular expression`);
+		})
+		.transform(({ file, replace, with: text, flags, count }): Edit => ({ file, replace, with: text, ...(flags === undefined || flags === null ? {} : { flags }), ...(count === undefined || count === null ? {} : { count }) })),
+	moveSection: object({ file: clonePath, pointer: opt(str), after: opt(heading), before: opt(heading), moveSection: heading })
+		.superRefine((edit, context) => {
+			if ((edit.after == null) === (edit.before == null)) say(context, [], 'set exactly one of after and before');
+		})
+		.transform(({ file, moveSection, after, before, pointer }): Edit => ({ file, moveSection, ...(after == null ? { before: before! } : { after }), ...(pointer == null ? {} : { pointer }) })),
+	removeSection: object({ file: clonePath, pointer: opt(str), removeSection: heading }).transform(({ file, removeSection, pointer }): Edit => ({ file, removeSection, ...(pointer == null ? {} : { pointer }) })),
+	append: object({ file: clonePath, append: str, create: opt(bool) }).transform(({ file, append, create }): Edit => ({ file, append, ...(create === true ? { create: true } : {}) })),
+	prepend: object({ file: clonePath, prepend: str, create: opt(bool) }).transform(({ file, prepend, create }): Edit => ({ file, prepend, ...(create === true ? { create: true } : {}) }))
+} satisfies Record<(typeof EDIT_KINDS)[number], z.ZodType<Edit>>;
+const editSchema = dispatch<Edit>((value) => {
+	if (!isObject(value)) return 'required object';
+	const kinds = EDIT_KINDS.filter((kind) => value[kind] !== undefined && value[kind] !== null);
+	return kinds.length === 1 ? EDIT_SCHEMAS[kinds[0]] : `set exactly one of ${EDIT_KINDS.join(', ')}`;
+});
+
+const commandGraderSchema = object({
+	name: slug,
+	blind: opt(bool),
+	timeoutSec: opt(num(1)),
+	samples: opt(num(1, 5, true)),
+	merge: opt(z.enum(['majority', 'union'], { error: 'must be one of majority, union' })),
+	container: opt(bool),
+	passEnv: opt(variables),
+	agentContainer: opt(z.enum(['claude', 'codex'], { error: 'must be one of claude, codex' })),
+	description: opt(str),
+	kind: z.literal('command'),
+	command: str
+})
+	.superRefine((grader, context) => {
+		if (grader.container && grader.passEnv) say(context, ['passEnv'], 'no host variable enters a container: use spec.task.container.env');
+		if (grader.agentContainer && grader.container) say(context, ['agentContainer'], 'a grader runs in one container: remove container or agentContainer');
+		if (grader.agentContainer && grader.passEnv) say(context, ['passEnv'], 'no host variable enters a container: the runner gives the login of the agent');
+	})
+	.transform(
+		(grader): Grader => ({
+			name: grader.name,
+			...(grader.description == null ? {} : { description: grader.description }),
+			kind: 'command',
+			command: grader.command,
+			timeoutSec: grader.timeoutSec ?? 1800,
+			blind: grader.blind !== false,
+			...(grader.samples == null ? {} : { samples: grader.samples }),
+			...(grader.merge == null ? {} : { merge: grader.merge }),
+			...(grader.passEnv ? { passEnv: grader.passEnv } : {}),
+			...(grader.container ? { container: true as const } : {}),
+			...(grader.agentContainer ? { agentContainer: grader.agentContainer } : {})
+		})
+	);
+const patternRuleSchema = object({ paths: opt(regex), name: slug, pattern: regex, severity: str }).transform(({ name, pattern, paths, severity }): PatternRule => ({ name, pattern, ...(paths == null ? {} : { paths }), severity }));
+const requiredPathSchema = object({ name: slug, paths: regex, severity: str }).transform(({ name, paths, severity }): RequiredPath => ({ name, paths, severity }));
+const patternGraderSchema = object({ name: slug, description: opt(str), kind: z.literal('pattern'), rules: opt(z.array(patternRuleSchema, { error: 'required array' })), require: opt(z.array(requiredPathSchema, { error: 'required array' })) })
+	.superRefine((grader, context) => {
+		// The rules and the required paths share their names.
+		const seen = new Set<string>();
+		for (const list of ['rules', 'require'] as const) {
+			(grader[list] ?? []).forEach((entry, index) => {
+				if (seen.has(entry.name)) say(context, [list, index, 'name'], `duplicate name "${entry.name}"`);
+				seen.add(entry.name);
+			});
+		}
+		if (!grader.rules?.length && !grader.require?.length) say(context, [], 'a pattern grader needs at least one entry in rules or require');
+	})
+	.transform((grader): Grader => ({ name: grader.name, ...(grader.description == null ? {} : { description: grader.description }), kind: 'pattern', rules: grader.rules ?? [], require: grader.require ?? [] }));
+const graderSchema = dispatch<Grader>((value) => {
+	const kind = isObject(value) ? value.kind : undefined;
+	if (kind === 'command') return commandGraderSchema;
+	if (kind === 'pattern') return patternGraderSchema;
+	return z.unknown().superRefine((_, context) => say(context, ['kind'], 'must be one of command, pattern')) as unknown as z.ZodType<Grader>;
+});
+
+const commandsSchema = object({ test: opt(z.array(regex, { error: 'required array of strings' })), types: opt(z.array(regex, { error: 'required array of strings' })), lint: opt(z.array(regex, { error: 'required array of strings' })), build: opt(z.array(regex, { error: 'required array of strings' })) }).transform((commands) => {
+	const result: CommandPatterns = {};
+	for (const name of ['test', 'types', 'lint', 'build'] as const) if (commands[name]) result[name] = commands[name];
 	return result;
-}
+});
+
+const instructionSchema = object({ text: str.optional(), file: str.optional() }).superRefine((md, context) => {
+	if ((md.text === undefined) === (md.file === undefined)) say(context, [], 'set exactly one of text and file');
+});
+const objectOrPath = z.unknown().superRefine((value, context) => {
+	if (value === undefined || value === null) return;
+	if (typeof value === 'string') {
+		if (value === '') say(context, [], 'required string');
+	} else if (!isObject(value)) say(context, [], 'required object or file path');
+});
+
+// One config of a spec. `dir` resolves its file paths.
+const configSchema = (dir: string) =>
+	object({
+		name: slug,
+		description: opt(str),
+		model: opt(str),
+		claudeMd: opt(instructionSchema),
+		userClaudeMd: opt(instructionSchema),
+		appendSystemPrompt: opt(str),
+		settings: objectOrPath.optional(),
+		mcpConfig: objectOrPath.optional(),
+		skills: opt(strs),
+		plugins: opt(strs),
+		remove: opt(clonePaths),
+		files: opt(
+			z.record(z.string(), instructionSchema, { error: 'required object of path to { text } or { file }' }).superRefine((files, context) => {
+				const bad = Object.keys(files).find(outsideClone);
+				if (bad !== undefined) say(context, [], `${bad} must be a relative path inside the clone, outside .git`);
+			})
+		),
+		edits: opt(nonEmpty(editSchema, 'required non-empty array')),
+		allowedTools: opt(strs),
+		disallowedTools: opt(strs),
+		permissionMode: opt(z.enum(PERMISSION_MODES, { error: `must be one of ${PERMISSION_MODES.join(', ')}` })),
+		bare: opt(bool),
+		sandbox: opt(bool),
+		agent: opt(z.enum(AGENT_NAMES, { error: `must be one of ${AGENT_NAMES.join(', ')}` })),
+		price: opt(object({ input: num(0), output: num(0), cacheRead: opt(num(0, 1)) })),
+		container: opt(bool),
+		containerEnv: opt(variables),
+		containerAllow: opt(
+			strs.superRefine((hosts, context) => {
+				const bad = hosts.find((host) => !/^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host));
+				if (bad !== undefined) say(context, [], `${bad} is not a host name or *.domain`);
+			})
+		),
+		effort: z.unknown().optional(),
+		expectations: z.unknown().optional()
+	})
+		.transform((config, context): Config => {
+			const result: Config = { name: config.name, ...(config.description == null ? {} : { description: config.description }) };
+			if (config.model != null) result.model = config.model;
+			for (const key of ['claudeMd', 'userClaudeMd'] as const) {
+				const md = config[key];
+				if (md) result[key] = md.text !== undefined ? { text: md.text } : { file: resolve(dir, md.file!) };
+			}
+			if (config.appendSystemPrompt != null) result.appendSystemPrompt = config.appendSystemPrompt;
+			for (const key of ['settings', 'mcpConfig'] as const) {
+				const value = config[key];
+				if (value === undefined || value === null) continue;
+				result[key] = typeof value === 'string' ? resolve(dir, value) : (value as Record<string, unknown>);
+			}
+			for (const key of ['skills', 'plugins'] as const) if (config[key]) result[key] = config[key].map((path) => resolve(dir, path));
+			if (config.remove) result.remove = config.remove;
+			if (config.files) result.files = Object.fromEntries(Object.entries(config.files).map(([path, entry]) => [path, entry.text !== undefined ? { text: entry.text } : { file: resolve(dir, entry.file!) }]));
+			if (config.edits) result.edits = config.edits;
+			for (const key of ['allowedTools', 'disallowedTools'] as const) if (config[key]) result[key] = config[key];
+			if (config.permissionMode != null) result.permissionMode = config.permissionMode;
+			if (config.bare != null) result.bare = config.bare;
+			if (config.sandbox != null) result.sandbox = config.sandbox;
+			if (config.agent != null && config.agent !== 'claude') result.agent = config.agent;
+			if (config.price) result.price = { input: config.price.input, output: config.price.output, ...(config.price.cacheRead == null ? {} : { cacheRead: config.price.cacheRead }) };
+			if (config.container) result.container = true;
+			if (config.containerEnv) {
+				if (!result.container) say(context, ['containerEnv'], 'only for a config with container: true');
+				result.containerEnv = config.containerEnv;
+			}
+			if (config.containerAllow) {
+				if (!result.container) say(context, ['containerAllow'], 'only for a config with container: true');
+				result.containerAllow = config.containerAllow;
+			}
+			if (config.effort !== undefined && config.effort !== null) {
+				const agent = result.agent ?? 'claude';
+				if (agent === 'opencode') say(context, ['effort'], 'opencode has no effort flag: name a variant in the model, provider/model#variant');
+				else if (!(EFFORTS[agent] as readonly unknown[]).includes(config.effort)) say(context, ['effort'], `must be one of ${EFFORTS[agent].join(', ')} for ${agent}`);
+				else result.effort = config.effort as Effort;
+			}
+			// Claude Code in a container: the container is the boundary. Its Linux sandbox needs bubblewrap, which a container
+			// with no privilege does not give. A plugin folder is on this machine, out of the container.
+			if (result.container && !result.agent) {
+				if (result.sandbox) say(context, ['sandbox'], 'a Claude config in a container has no sandbox: the container is the boundary');
+				if (result.plugins?.length) say(context, ['plugins'], 'a plugin folder is on this machine, and the container does not see it');
+			}
+			if (result.price && result.agent !== 'codex') say(context, ['price'], 'only codex needs a price: the other agents give their cost');
+			if (result.agent) {
+				for (const key of CLAUDE_ONLY) if (result[key] !== undefined) say(context, [key], `a Claude Code option: agent ${result.agent} has none`);
+				// Codex always runs its shell in its workspace-write sandbox. opencode has no sandbox: the spec must say it knows.
+				if (result.agent === 'codex' && result.sandbox === false) say(context, ['sandbox'], 'codex always runs in its workspace-write sandbox');
+				// Grok runs in its `workspace` sandbox profile, on this machine only: the image holds no Grok.
+				if (result.agent === 'grok' && result.sandbox === false) say(context, ['sandbox'], 'grok always runs in its workspace sandbox profile');
+				if (result.agent === 'grok' && result.container) say(context, ['container'], 'grok does not run in a container: the image holds no Grok');
+				if (result.agent === 'opencode' && !result.container && result.sandbox !== false) say(context, ['sandbox'], 'opencode has no sandbox: its shell runs on this machine, outside the clone. Set container: true, or sandbox: false to accept that');
+				// Without a model, opencode takes the last model of the user (~/.local/state/opencode/model.json).
+				if (result.agent === 'opencode' && !result.model) say(context, ['model'], 'opencode needs a model, as provider/model');
+			}
+			if (config.expectations !== undefined) result.expectations = config.expectations as RawExpectation[];
+			return result;
+		});
+
+const specSchema = (dir: string) =>
+	object({
+		name: slug,
+		task: object({
+			prompt: opt(str),
+			promptFile: opt(str),
+			mirror: opt(z.boolean({ error: 'true or false' })),
+			acceptance: acceptanceSchema,
+			container: opt(checkContainerSchema),
+			hiddenTests: opt(hiddenTestsSchema),
+			repo: str,
+			base: opt(str),
+			category: opt(str),
+			summary: opt(str),
+			timeoutSec: opt(num(1)),
+			setup: opt(setupSchema),
+			services: opt(servicesSchema)
+		})
+			.superRefine((task, context) => {
+				if ((task.prompt == null) === (task.promptFile == null)) say(context, ['prompt'], 'set exactly one of prompt and promptFile');
+				if (task.container && task.acceptance.passEnv) say(context, ['acceptance', 'passEnv'], 'no host variable enters a container: use spec.task.container.env');
+			})
+			.transform((task): Spec['task'] => ({
+				repo: resolve(dir, task.repo),
+				base: task.base ?? 'HEAD',
+				...(task.category == null ? {} : { category: task.category }),
+				...(task.summary == null ? {} : { summary: task.summary }),
+				...(task.prompt == null ? {} : { prompt: task.prompt }),
+				...(task.promptFile == null ? {} : { promptFile: resolve(dir, task.promptFile) }),
+				timeoutSec: task.timeoutSec ?? 900,
+				...(task.setup ? { setup: task.setup } : {}),
+				acceptance: task.acceptance,
+				...(task.container ? { container: task.container } : {}),
+				...(task.hiddenTests ? { hiddenTests: task.hiddenTests } : {}),
+				...(task.services ? { services: task.services } : {}),
+				// Only the opt-out is kept: the mirror is the default.
+				...(task.mirror === false ? { mirror: false as const } : {})
+			})),
+		budget: object({ perRunUsd: num(0.000001), perEvalUsd: num(0.000001), gradersUsd: opt(num(0.000001)) }).transform(({ perRunUsd, perEvalUsd, gradersUsd }) => ({ perRunUsd, perEvalUsd, ...(gradersUsd == null ? {} : { gradersUsd }) })),
+		graders: opt(nonEmpty(graderSchema, 'required non-empty array').superRefine(uniqueNames((name) => `duplicate name "${name}"`))),
+		runs: opt(num(1, 20, true)),
+		configs: z
+			.array(configSchema(dir), { error: 'required array of 1 to 8 configs' })
+			.min(1, 'required array of 1 to 8 configs')
+			.max(8, 'required array of 1 to 8 configs')
+			.superRefine(uniqueNames((name) => `duplicate config name "${name}"`)),
+		commands: opt(commandsSchema),
+		expectations: z.unknown().optional()
+	})
+		.superRefine((spec, context) => {
+			spec.graders?.forEach((grader, index) => {
+				if (grader.kind === 'command' && grader.container && !spec.task.container) say(context, ['graders', index, 'container'], 'needs spec.task.container');
+			});
+		})
+		.transform(
+			(spec): Spec => ({
+				name: spec.name,
+				dir,
+				task: spec.task,
+				budget: spec.budget,
+				runs: spec.runs ?? 3,
+				configs: spec.configs,
+				...(spec.graders ? { graders: spec.graders } : {}),
+				...(spec.commands ? { commands: spec.commands } : {}),
+				...(spec.expectations === undefined ? {} : { expectations: spec.expectations as RawExpectation[] })
+			})
+		);
 
 // The expectations of a spec or of one of its configs. `projects` belongs to the config file: a spec has one project.
 // The rules stay as written: a spec saved in eval.json or written again by eval diff validates again.
@@ -391,205 +565,38 @@ function expectationsOf(value: unknown, at: string): RawExpectation[] {
 	}
 	const entries = value as RawExpectation[];
 	entries.forEach((entry, index) => {
-		if ('projects' in entry) fail(`${at}[${index}].projects`, 'only the config file filters rules by project');
+		if ('projects' in entry) throw new SpecError(`${at}[${index}].projects: only the config file filters rules by project`);
 	});
 	return entries;
 }
 
-export function validateSpec(raw: unknown, dir: string): Spec {
-	const spec = object(raw, 'spec', ['name', 'task', 'budget', 'runs', 'configs', 'graders', 'commands', 'expectations']);
-	const name = string(spec.name, 'spec.name');
-	if (!/^[a-z0-9-]+$/.test(name)) fail('spec.name', 'must match [a-z0-9-]+');
-
-	const task = object(spec.task, 'spec.task', ['repo', 'base', 'category', 'summary', 'prompt', 'promptFile', 'timeoutSec', 'setup', 'acceptance', 'hiddenTests', 'services', 'mirror', 'container']);
-	const prompt = optional(task.prompt, 'spec.task.prompt', string);
-	const promptFile = optional(task.promptFile, 'spec.task.promptFile', string);
-	if ((prompt === undefined) === (promptFile === undefined)) fail('spec.task.prompt', 'set exactly one of prompt and promptFile');
-	const mirror = task.mirror ?? true;
-	if (typeof mirror !== 'boolean') fail('spec.task.mirror', 'true or false');
-	const acceptance = object(task.acceptance, 'spec.task.acceptance', ['command', 'timeoutSec', 'infraExitCode', 'passEnv', 'failedPattern']);
-	const container = optional(task.container, 'spec.task.container', (value) => checkContainerOf(value, dir));
-	if (container && acceptance.passEnv) fail('spec.task.acceptance.passEnv', 'no host variable enters a container: use spec.task.container.env');
-	let hiddenTests: { commit: string; paths: string[] } | undefined;
-	if (task.hiddenTests !== undefined && task.hiddenTests !== null) {
-		const hidden = object(task.hiddenTests, 'spec.task.hiddenTests', ['commit', 'paths']);
-		const paths = strings(hidden.paths, 'spec.task.hiddenTests.paths');
-		if (paths.length === 0) fail('spec.task.hiddenTests.paths', 'required non-empty array');
-		// A hidden test is written into the clone: it must stay inside it, and out of the git dir.
-		for (const path of paths) {
-			const parts = path.split('/');
-			if (path.startsWith('/') || parts.includes('..') || parts.includes('') || parts[0] === '.git') fail('spec.task.hiddenTests.paths', `${path} must be a relative path inside the clone, outside .git`);
+// The container mounts the spec folder. The folders are compared by identity: two spellings, or a link, can be one folder.
+function checkSpecFolder(dir: string) {
+	const folder = statSync(dir, { throwIfNoEntry: false });
+	for (const [name, start] of [['home folder', homedir()], ['temporary folder', tmpdir()]]) {
+		for (let path = realpathSync(start); folder; path = dirname(path)) {
+			const parent = statSync(path);
+			if (parent.dev === folder.dev && parent.ino === folder.ino) throw new SpecError(`spec.task.container: the spec folder holds the ${name}, and the container mounts it: move the spec to a folder of its own`);
+			if (path === dirname(path)) break;
 		}
-		hiddenTests = { commit: string(hidden.commit, 'spec.task.hiddenTests.commit'), paths };
 	}
+}
 
-	const budget = object(spec.budget, 'spec.budget', ['perRunUsd', 'perEvalUsd', 'gradersUsd']);
-	const gradersUsd = optional(budget.gradersUsd, 'spec.budget.gradersUsd', (value, field) => number(value, field, 0.000001));
-	const graders = optional(spec.graders, 'spec.graders', (value) => gradersOf(value, container !== undefined));
-	const runs = optional(spec.runs, 'spec.runs', (value, field) => number(value, field, 1, 20, true)) ?? 3;
-
-	if (!Array.isArray(spec.configs) || spec.configs.length < 1 || spec.configs.length > 8) fail('spec.configs', 'required array of 1 to 8 configs');
-	const seen = new Set<string>();
-	const configs = (spec.configs as unknown[]).map((entry, index) => {
+export function validateSpec(raw: unknown, dir: string): Spec {
+	const spec = parseOrThrow(specSchema(dir), raw, 'spec', (message) => new SpecError(message));
+	if (spec.task.container) checkSpecFolder(dir);
+	spec.configs.forEach((config, index) => {
 		const at = `spec.configs[${index}]`;
-		const config = object(entry, at, ['name', 'description', 'model', 'effort', 'claudeMd', 'userClaudeMd', 'appendSystemPrompt', 'settings', 'skills', 'remove', 'files', 'edits', 'plugins', 'permissionMode', 'allowedTools', 'disallowedTools', 'mcpConfig', 'bare', 'sandbox', 'agent', 'price', 'container', 'containerEnv', 'containerAllow', 'expectations']);
-		const configName = string(config.name, `${at}.name`);
-		if (!/^[a-z0-9-]+$/.test(configName)) fail(`${at}.name`, 'must match [a-z0-9-]+');
-		if (seen.has(configName)) fail(`${at}.name`, `duplicate config name "${configName}"`);
-		seen.add(configName);
-		const result: Config = { name: configName, ...descriptionOf(config.description, `${at}.description`) };
-		const model = optional(config.model, `${at}.model`, string);
-		if (model !== undefined) result.model = model;
-		for (const key of ['claudeMd', 'userClaudeMd'] as const) {
-			if (config[key] === undefined || config[key] === null) continue;
-			const md = object(config[key], `${at}.${key}`, ['text', 'file']);
-			if ((md.text === undefined) === (md.file === undefined)) fail(`${at}.${key}`, 'set exactly one of text and file');
-			result[key] = md.text !== undefined ? { text: string(md.text, `${at}.${key}.text`) } : { file: resolve(dir, string(md.file, `${at}.${key}.file`)) };
-		}
-		const append = optional(config.appendSystemPrompt, `${at}.appendSystemPrompt`, string);
-		if (append !== undefined) result.appendSystemPrompt = append;
-		for (const key of ['settings', 'mcpConfig'] as const) {
-			const value = config[key];
-			if (value === undefined || value === null) continue;
-			result[key] = typeof value === 'string' ? resolve(dir, string(value, `${at}.${key}`)) : isObject(value) ? value : fail(`${at}.${key}`, 'required object or file path');
-		}
-		for (const key of ['skills', 'plugins'] as const) {
-			const value = optional(config[key], `${at}.${key}`, strings);
-			if (value) result[key] = value.map((path) => resolve(dir, path));
-		}
-		const insideClone = (path: string, field: string) => {
-			const parts = path.split('/');
-			if (path.startsWith('/') || parts.includes('..') || parts.includes('') || parts.includes('.') || parts[0] === '.git') fail(field, `${path} must be a relative path inside the clone, outside .git`);
-		};
-		const remove = optional(config.remove, `${at}.remove`, strings);
-		if (remove) {
-			for (const path of remove) insideClone(path, `${at}.remove`);
-			result.remove = remove;
-		}
-		if (config.files !== undefined && config.files !== null) {
-			if (!isObject(config.files)) fail(`${at}.files`, 'required object of path to { text } or { file }');
-			result.files = {};
-			for (const [path, value] of Object.entries(config.files as Record<string, unknown>)) {
-				insideClone(path, `${at}.files`);
-				const entry = object(value, `${at}.files.${path}`, ['text', 'file']);
-				if ((entry.text === undefined) === (entry.file === undefined)) fail(`${at}.files.${path}`, 'set exactly one of text and file');
-				result.files[path] = entry.text !== undefined ? { text: string(entry.text, `${at}.files.${path}.text`) } : { file: resolve(dir, string(entry.file, `${at}.files.${path}.file`)) };
-			}
-		}
-		const edits = optional(config.edits, `${at}.edits`, (value, field) => editsOf(value, field, insideClone));
-		if (edits) result.edits = edits;
-		for (const key of ['allowedTools', 'disallowedTools'] as const) {
-			const value = optional(config[key], `${at}.${key}`, strings);
-			if (value) result[key] = value;
-		}
-		if (config.permissionMode !== undefined && config.permissionMode !== null) {
-			if (!(PERMISSION_MODES as readonly unknown[]).includes(config.permissionMode)) fail(`${at}.permissionMode`, `must be one of ${PERMISSION_MODES.join(', ')}`);
-			result.permissionMode = config.permissionMode as PermissionMode;
-		}
-		if (config.bare !== undefined && config.bare !== null) {
-			if (typeof config.bare !== 'boolean') fail(`${at}.bare`, 'required boolean');
-			result.bare = config.bare as boolean;
-		}
-		if (config.sandbox !== undefined && config.sandbox !== null) {
-			if (typeof config.sandbox !== 'boolean') fail(`${at}.sandbox`, 'required boolean');
-			result.sandbox = config.sandbox as boolean;
-		}
-		if (config.agent !== undefined && config.agent !== null) {
-			if (!(AGENT_NAMES as readonly unknown[]).includes(config.agent)) fail(`${at}.agent`, `must be one of ${AGENT_NAMES.join(', ')}`);
-			if (config.agent !== 'claude') result.agent = config.agent as AgentName;
-		}
-		if (config.price !== undefined && config.price !== null) {
-			const price = object(config.price, `${at}.price`, ['input', 'output', 'cacheRead']);
-			result.price = { input: number(price.input, `${at}.price.input`, 0), output: number(price.output, `${at}.price.output`, 0) };
-			const cacheRead = optional(price.cacheRead, `${at}.price.cacheRead`, (value, field) => number(value, field, 0, 1));
-			if (cacheRead !== undefined) result.price.cacheRead = cacheRead;
-		}
-		if (config.container !== undefined && config.container !== null) {
-			if (typeof config.container !== 'boolean') fail(`${at}.container`, 'required boolean');
-			if (config.container) result.container = true;
-		}
-		const containerEnv = optional(config.containerEnv, `${at}.containerEnv`, strings);
-		if (containerEnv) {
-			if (!result.container) fail(`${at}.containerEnv`, 'only for a config with container: true');
-			for (const name of containerEnv) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) fail(`${at}.containerEnv`, `${name} is not a variable name`);
-			result.containerEnv = containerEnv;
-		}
-		const containerAllow = optional(config.containerAllow, `${at}.containerAllow`, strings);
-		if (containerAllow) {
-			if (!result.container) fail(`${at}.containerAllow`, 'only for a config with container: true');
-			for (const host of containerAllow) if (!/^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host)) fail(`${at}.containerAllow`, `${host} is not a host name or *.domain`);
-			result.containerAllow = containerAllow;
-		}
-		if (config.effort !== undefined && config.effort !== null) {
-			const agent = result.agent ?? 'claude';
-			const levels: readonly string[] = agent === 'opencode' ? fail(`${at}.effort`, 'opencode has no effort flag: name a variant in the model, provider/model#variant') : EFFORTS[agent];
-			if (!levels.includes(config.effort as string)) fail(`${at}.effort`, `must be one of ${levels.join(', ')} for ${agent}`);
-			result.effort = config.effort as Effort;
-		}
-		// Claude Code in a container: the container is the boundary. Its Linux sandbox needs bubblewrap, which a container
-		// with no privilege does not give. A plugin folder is on this machine, out of the container.
-		if (result.container && !result.agent) {
-			if (result.sandbox) fail(`${at}.sandbox`, 'a Claude config in a container has no sandbox: the container is the boundary');
-			if (result.plugins?.length) fail(`${at}.plugins`, 'a plugin folder is on this machine, and the container does not see it');
-		}
-		if (result.price && result.agent !== 'codex') fail(`${at}.price`, 'only codex needs a price: the other agents give their cost');
-		if (result.agent) {
-			for (const key of CLAUDE_ONLY) if (result[key] !== undefined) fail(`${at}.${key}`, `a Claude Code option: agent ${result.agent} has none`);
-			// Codex always runs its shell in its workspace-write sandbox. opencode has no sandbox: the spec must say it knows.
-			if (result.agent === 'codex' && result.sandbox === false) fail(`${at}.sandbox`, 'codex always runs in its workspace-write sandbox');
-			// Grok runs in its `workspace` sandbox profile, on this machine only: the image holds no Grok.
-			if (result.agent === 'grok' && result.sandbox === false) fail(`${at}.sandbox`, 'grok always runs in its workspace sandbox profile');
-			if (result.agent === 'grok' && result.container) fail(`${at}.container`, 'grok does not run in a container: the image holds no Grok');
-			if (result.agent === 'opencode' && !result.container && result.sandbox !== false) fail(`${at}.sandbox`, 'opencode has no sandbox: its shell runs on this machine, outside the clone. Set container: true, or sandbox: false to accept that');
-			// Without a model, opencode takes the last model of the user (~/.local/state/opencode/model.json).
-			if (result.agent === 'opencode' && !result.model) fail(`${at}.model`, 'opencode needs a model, as provider/model');
-		}
-		if (config.expectations !== undefined) result.expectations = expectationsOf(config.expectations, `${at}.expectations`);
+		if (config.expectations !== undefined) config.expectations = expectationsOf(config.expectations, `${at}.expectations`);
 		// The runner writes these files after the edits, so an edit of one of them would be lost.
-		const later = [...(result.claudeMd ? [result.agent ? 'AGENTS.md' : 'CLAUDE.md'] : []), ...(result.userClaudeMd ? ['CLAUDE.local.md'] : [])];
-		const skillDirs = (result.skills ?? []).map((skill) => `.claude/skills/${basename(skill)}`);
-		for (const [index, edit] of (result.edits ?? []).entries()) {
-			if (later.includes(edit.file) || skillDirs.some((target) => edit.file === target || edit.file.startsWith(`${target}/`))) fail(`${at}.edits[${index}].file`, `the runner writes ${edit.file} after the edits (claudeMd, userClaudeMd or skills): edit it there`);
+		const later = [...(config.claudeMd ? [config.agent ? 'AGENTS.md' : 'CLAUDE.md'] : []), ...(config.userClaudeMd ? ['CLAUDE.local.md'] : [])];
+		const skillDirs = (config.skills ?? []).map((skill) => `.claude/skills/${basename(skill)}`);
+		for (const [position, edit] of (config.edits ?? []).entries()) {
+			if (later.includes(edit.file) || skillDirs.some((target) => edit.file === target || edit.file.startsWith(`${target}/`))) throw new SpecError(`${at}.edits[${position}].file: the runner writes ${edit.file} after the edits (claudeMd, userClaudeMd or skills): edit it there`);
 		}
-		return result;
 	});
-
-	return {
-		name,
-		dir,
-		task: {
-			repo: resolve(dir, string(task.repo, 'spec.task.repo')),
-			base: optional(task.base, 'spec.task.base', string) ?? 'HEAD',
-			...(task.category === undefined || task.category === null ? {} : { category: string(task.category, 'spec.task.category') }),
-			...(task.summary === undefined || task.summary === null ? {} : { summary: string(task.summary, 'spec.task.summary') }),
-			...(prompt === undefined ? {} : { prompt }),
-			...(promptFile === undefined ? {} : { promptFile: resolve(dir, promptFile) }),
-			timeoutSec: optional(task.timeoutSec, 'spec.task.timeoutSec', (value, field) => number(value, field, 1)) ?? 900,
-			...(task.setup === undefined || task.setup === null ? {} : { setup: setupOf(task.setup) }),
-			acceptance: {
-				command: string(acceptance.command, 'spec.task.acceptance.command'),
-				timeoutSec: optional(acceptance.timeoutSec, 'spec.task.acceptance.timeoutSec', (value, field) => number(value, field, 1)) ?? 300,
-				...infraExitCodeOf(acceptance.infraExitCode),
-				...passEnvOf(acceptance.passEnv, 'spec.task.acceptance.passEnv'),
-				...failedPatternOf(acceptance.failedPattern)
-			},
-			...(container === undefined ? {} : { container }),
-			...(hiddenTests === undefined ? {} : { hiddenTests }),
-			...(task.services === undefined || task.services === null ? {} : { services: servicesOf(task.services) }),
-			// Only the opt-out is kept: the mirror is the default.
-			...(mirror === false ? { mirror } : {})
-		},
-		budget: {
-			perRunUsd: number(budget.perRunUsd, 'spec.budget.perRunUsd', 0.000001),
-			perEvalUsd: number(budget.perEvalUsd, 'spec.budget.perEvalUsd', 0.000001),
-			...(gradersUsd === undefined ? {} : { gradersUsd })
-		},
-		runs,
-		configs,
-		...(graders === undefined ? {} : { graders }),
-		...(spec.commands === undefined || spec.commands === null ? {} : { commands: commandsOf(spec.commands) }),
-		...(spec.expectations === undefined ? {} : { expectations: expectationsOf(spec.expectations, 'spec.expectations') })
-	};
+	if (spec.expectations !== undefined) spec.expectations = expectationsOf(spec.expectations, 'spec.expectations');
+	return spec;
 }
 
 // Reads the file, expands its `${NAME}` variables (vars.ts), validates it and loads the prompt text. The prompt is then always in `task.prompt`.
