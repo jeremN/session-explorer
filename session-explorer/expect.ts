@@ -6,6 +6,7 @@ import { matchesGlob } from 'node:path';
 import type { Unknown } from '../readers/reader.ts';
 import { STEP_ORDER } from './behavior.ts';
 import type { Step, StepClass } from './behavior.ts';
+import { isObject } from '../core/guards.ts';
 
 // The metrics that a `count` rule can name: the behavior counts, then the metrics of an eval run. A real session has
 // the behavior counts only, so a rule on a run metric gives unknown there.
@@ -54,7 +55,6 @@ export type TrajectoryInput = {
 };
 
 const KINDS = ['count', 'after', 'before', 'skill', 'edits', 'brain'] as const;
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // Throws an Error whose message starts with the location of the field (`at`). The caller turns it into its own error.
 export function parseExpectations(raw: unknown, at: string): ExpectationEntry[] {

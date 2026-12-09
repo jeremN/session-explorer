@@ -2,6 +2,7 @@
 import { OUTAGE, classify, isUserPrompt } from '../context-tracer/tracer.ts';
 import type { AgentMeta } from '../readers/reader.ts';
 import type { Tokens } from './price.ts';
+import { text } from '../core/guards.ts';
 
 export type Kind = 'prompt' | 'llm' | 'tool' | 'edit' | 'error' | 'subagent' | 'interrupt';
 export type SessionEvent = {
@@ -42,7 +43,6 @@ const USER_REFUSAL = /^The user doesn't want to (?:proceed|take this action)/;
 // The message can be cut at 200 characters, so only its start is matched.
 const SYSTEM_DENIAL = /^Permission (?:to use |for this (?:action|command|tool use) was denied)/;
 
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
 export const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
 
 function describeCall(name: string, input: Record<string, unknown>, cwd: string): Call {

@@ -30,6 +30,7 @@ import type { CommandGrader, Config, Grader, GraderAgent, GraderMerge, PatternGr
 import { gradeStats, median } from './stats.ts';
 import type { Finding, Grade, GradeSample, RunRecord } from './stats.ts';
 import { rebuildRun, removeWorkspace } from './workspace.ts';
+import { isObject } from '../core/guards.ts';
 
 const USAGE = 'Usage: node eval-runner/grade.ts <evalDir> [--graders <name>[,<name>]] [--runs <id>[,<id>]] [--spec <spec.json>] [--force] [--docker P]';
 // Bump it when a grader gets a different input for the same diff.
@@ -39,7 +40,6 @@ const GRADED: ReadonlySet<RunRecord['status']> = new Set(['ok', 'timeout']);
 const SUMMARY_MAX = 200;
 
 type Obj = Record<string, unknown>;
-const isObject = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const dollars = (value: number) => Math.round(value * 100) / 100;
 const micro = (value: number) => Math.round(value * 1_000_000) / 1_000_000;

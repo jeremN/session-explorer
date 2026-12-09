@@ -19,6 +19,7 @@ import { join } from 'node:path';
 
 import { isUserPrompt, loadConfig } from '../context-tracer/tracer.ts';
 import { listJsonl } from '../readers/claude.ts';
+import { text } from '../core/guards.ts';
 
 export type Hook = {
 	source: string;
@@ -50,7 +51,6 @@ const COMMAND_LIMIT = 70;
 // Events whose occurrences the transcript shows. Any other event has no denominator.
 const COUNTED = new Set(['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'Stop', 'SessionStart', 'PreCompact']);
 
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
 const isRecord = (value: unknown): value is Record<string, any> => typeof value === 'object' && value !== null && !Array.isArray(value);
 

@@ -7,6 +7,7 @@ import { basename, dirname, join } from 'node:path';
 
 import { projectOf } from './codex.ts';
 import type { Reader, Unknown } from './reader.ts';
+import { count, text } from '../core/guards.ts';
 
 export const grokSessions = () => join(process.env.GROK_HOME || join(homedir(), '.grok'), 'sessions');
 
@@ -19,8 +20,6 @@ const KNOWN = new Set(['user_message_chunk', 'agent_message_chunk', 'agent_thoug
 const TICKS_PER_USD = 1e10;
 
 type Row = Record<string, any>;
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
-const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
 const object = (value: unknown): Row => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Row) : {});
 const plain = (id: string) => /^[A-Za-z0-9_-]+$/.test(id);
 

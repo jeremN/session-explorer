@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 
 import { READERS, chosenAgents } from '../readers/index.ts';
 import type { AgentName, Reader } from '../readers/reader.ts';
+import { text } from '../core/guards.ts';
 
 export type TaskTrace = { start: string; brain: 'before' | 'after' | 'never'; memory: boolean };
 // `verified`: a test, build, lint or typecheck command ran after the last edit of the task.
@@ -240,7 +241,6 @@ export const OUTAGE = /^The server-side auto mode classifier gave no verdict/;
 export const TEST_FAILURE = /(?:^|\n)\s*(?:FAIL|✗|×)\s|\b[1-9]\d*\s+(?:failed|failing)\b|(?:^|\n)\s*(?:# fail|ℹ fail)\s+[1-9]/;
 export const FAILURE = new RegExp(`${TEST_FAILURE.source}|\\b[1-9]\\d*\\s+errors?\\b|\\berror TS\\d{4}\\b`);
 
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
 export const resultText = (content: unknown) =>
 	typeof content === 'string' ? content : Array.isArray(content) ? content.map((block) => text(block?.text)).join('\n') : '';
 

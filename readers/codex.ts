@@ -8,14 +8,13 @@ import { isAbsolute, join } from 'node:path';
 import { readLines } from './claude.ts';
 import { families } from './family.ts';
 import type { AgentMeta, Reader, SessionRef, Unknown } from './reader.ts';
+import { count, text } from '../core/guards.ts';
 
 export const codexSessions = () => join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions');
 
 type Row = Record<string, any>;
 // The rule that Claude Code uses for its folder names.
 export const projectOf = (cwd: string) => cwd.replace(/[^A-Za-z0-9]/g, '-');
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
-const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
 
 // Codex runs each command as `/bin/zsh -lc '<command>'`.
 export function unwrapShell(command: string) {
