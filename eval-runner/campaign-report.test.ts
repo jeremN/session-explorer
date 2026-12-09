@@ -241,3 +241,18 @@ test('two evals of the same spec that measure different things give a warning th
 	// An eval without its spec is no evidence of a change.
 	assert.equal(buildReport([measured(spec('one', 5, 3)), spec('one', 4, 2)], options).warnings, undefined);
 });
+
+test('consistency: the specs where every run passes (pass^k) and where one run passes (pass@k), per side', () => {
+	// one: tested 6/6, base 3/6. two: tested 4/6, base 0/6. three: tested 0/6, base 6/6.
+	const report = buildReport([spec('one', 6, 3), spec('two', 4, 0, 5), spec('three', 0, 6, 10)], options);
+	const pooled = report.configs[0].pooled.pass;
+	assert.deepEqual(pooled.consistency, { specs: 3, every: { config: 1, reference: 1 }, some: { config: 2, reference: 2 } });
+	assert.deepEqual(report.configs[0].perSpec.two.pass.consistency, { specs: 1, every: { config: 0, reference: 0 }, some: { config: 1, reference: 0 } });
+	assert.match(renderReport(report), /every run passes \(pass\^k\): tested on 1\/3 specs, base on 1\/3\. At least one passes \(pass@k\): 2\/3 and 2\/3\./);
+});
+
+test('consistency needs 2 runs on each side of a spec', () => {
+	const single: ReportEval = { name: 'one', runs: [run('tested', 1, true), run('base', 1, false)] };
+	assert.equal(buildReport([single], options).configs[0].pooled.pass.consistency, undefined);
+	assert.doesNotMatch(renderReport(buildReport([single], options)), /pass\^k/);
+});

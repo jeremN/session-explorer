@@ -19,7 +19,10 @@ type Pair = { config: number; reference: number };
 // `power`: the runs per config that would confirm the two rates. `visible`: the smallest difference from the rate of the
 // reference that the two samples can show. `infra`: the runs left out, because their check failed for an infra reason.
 // `ceiling`: the reference passed every run, so the config cannot show a gain there.
-export type PassStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; visible?: number; infra?: Pair; ceiling?: true };
+// `consistency`: per side, the specs where every run passes (pass^k) and where at least one run passes (pass@k), out of
+// the specs with at least 2 judged runs on both sides. Absent when no spec has them.
+export type Consistency = { specs: number; every: Pair; some: Pair };
+export type PassStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; visible?: number; infra?: Pair; ceiling?: true; consistency?: Consistency };
 // `config` and `reference`: the median of the values. `diff`: the stratified difference of the medians.
 export type MetricStat = { config: number; reference: number; n: Pair; diff: number; p: number; ci: [number, number] };
 // `findings`: the mean count of findings per run, a finer signal than the share of flagged runs when the verdict of a
@@ -81,6 +84,15 @@ const nOf = (strata: Stratum[]): Pair => ({ config: total(strata.map((stratum) =
 const all = (strata: Stratum[], side: 'a' | 'b') => strata.flatMap((stratum) => stratum[side]);
 const rate = (counts: { n: number }, hits: number) => (counts.n === 0 ? 0 : hits / counts.n);
 
+// pass^k and pass@k per spec. One run per side says nothing about consistency, so such a spec is left out.
+function consistencyOf(pairs: Pairing[]): { consistency?: Consistency } {
+	const repeated = pairs.filter((pair) => pair.config.length >= 2 && pair.reference.length >= 2);
+	if (!repeated.length) return {};
+	const passes = (runs: RunRecord[]) => runs.filter((run) => run.acceptance?.passed).length;
+	const count = (test: (runs: RunRecord[]) => boolean): Pair => ({ config: repeated.filter((pair) => test(pair.config)).length, reference: repeated.filter((pair) => test(pair.reference)).length });
+	return { consistency: { specs: repeated.length, every: count((runs) => passes(runs) === runs.length), some: count((runs) => passes(runs) > 0) } };
+}
+
 function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resamples: number; seed: number }): Cell | undefined {
 	const draws = (what: string, stat: Stat) => ({ stat, resamples, seed: seedOf(seed, `${label}|${what}`) });
 	// An infra failure says nothing about the agent. Its cost and its diff still do: the metrics and the grades keep the run.
@@ -105,7 +117,8 @@ function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resample
 		power: powerRuns(rates.config, rates.reference, { seed: seedOf(seed, `${label}|pass|power`), simulations: 1000 }),
 		...(visible === undefined ? {} : { visible }),
 		...(infra.config + infra.reference === 0 ? {} : { infra }),
-		...(passed.reference === n.reference ? { ceiling: true as const } : {})
+		...(passed.reference === n.reference ? { ceiling: true as const } : {}),
+		...consistencyOf(kept)
 	};
 
 	const metrics: Record<string, MetricStat> = {};
@@ -241,6 +254,11 @@ export function renderReport(report: Report): string {
 			lines.push(`    ${label.padEnd(width)}${`${pass.config.passed}/${pass.config.n}`.padStart(6)} ${percent(rate(pass.config, pass.config.passed)).padStart(6)} vs ${`${pass.reference.passed}/${pass.reference.n}`.padStart(5)} ${percent(rate(pass.reference, pass.reference.passed)).padStart(6)}   ${points(pass.diff)} [${points(pass.ci[0])}, ${points(pass.ci[1])}]  Fisher ${pText(pass.p)}  ${powerText(pass.power, pass.diff)}${pass.infra ? `  infra failures left out: ${pass.infra.config} and ${pass.infra.reference} (as failures: ${pass.config.passed}/${pass.config.n + pass.infra.config} vs ${pass.reference.passed}/${pass.reference.n + pass.infra.reference})` : ''}`);
 		}
 		lines.push(...ceilingLine(report.reference, rows.map(([label, cell]) => [label, cell.pass.ceiling ? cell.pass.reference : undefined])));
+		const consistency = config.pooled.pass.consistency;
+		if (consistency) {
+			const { specs, every, some } = consistency;
+			lines.push(`    every run passes (pass^k): ${config.name} on ${every.config}/${specs} specs, ${report.reference} on ${every.reference}/${specs}. At least one passes (pass@k): ${some.config}/${specs} and ${some.reference}/${specs}.`);
+		}
 		const keys = [...new Set(rows.flatMap(([, cell]) => Object.keys(cell.metrics)))];
 		for (const key of keys) {
 			lines.push(`  ${key} (median)`);
