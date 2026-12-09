@@ -544,6 +544,7 @@ The login of Claude Code on a Mac is in the keychain, which a Linux container ca
 1. Run `claude setup-token` once. It opens your browser and prints a token that is valid for one year.
 2. Keep the token in a file that only you can read, for example `~/.config/eval-runner/claude-oauth-token` (mode 600).
 3. Give the token to one command only: `CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/eval-runner/claude-oauth-token)" pnpm eval <spec.json>`.
+4. For the campaign launcher of the viewer, give the token to the server: `CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/eval-runner/claude-oauth-token)" pnpm serve`. The server passes it to the campaign it starts. Without it, the plan of the launcher refuses a campaign with a Claude container config and shows the message below.
 
 > **Warning:** Do not export `CLAUDE_CODE_OAUTH_TOKEN` in your shell profile. Every `claude` on your Mac would then log in with the token instead of your usual login, this session included.
 
