@@ -12,6 +12,8 @@ export const EVAL = 'eval-runner/v1';
 export const CAMPAIGN = 'eval-runner/campaign/v1';
 // The index of the campaigns.
 export const CAMPAIGNS = 'eval-runner/campaigns/v1';
+// calibration.json of a grader calibration (eval-runner/calibrate.ts).
+export const CALIBRATION = 'eval-runner/calibration/v1';
 
 export type HarnessTool = 'context-tracer' | 'hook-heartbeat' | 'session-explorer';
 

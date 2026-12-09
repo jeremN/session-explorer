@@ -1,0 +1,18 @@
+diff --git a/src/config.js b/src/config.js
+index 3d97b5a..ff94ec1 100644
+--- a/src/config.js
++++ b/src/config.js
+@@ -1,11 +1,13 @@
+ // The settings of the stock client, with their defaults.
+ const DEFAULTS = { retries: 3, timeoutSec: 10, region: 'eu' };
++export const REGIONS = ['eu', 'us'];
+ 
+ export function readConfig(file) {
+ 	const settings = { ...DEFAULTS };
+ 	for (const key of Object.keys(DEFAULTS)) {
+ 		if (file[key] !== undefined) settings[key] = file[key];
+ 	}
++	if (!REGIONS.includes(settings.region)) throw new Error(`region must be one of ${REGIONS.join(', ')}`);
+ 	return settings;
+ }
+ 

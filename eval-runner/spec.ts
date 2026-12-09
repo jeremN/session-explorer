@@ -371,6 +371,9 @@ const graderSchema = dispatch<Grader>((value) => {
 	return z.unknown().superRefine((_, context) => say(context, ['kind'], 'must be one of command, pattern')) as unknown as z.ZodType<Grader>;
 });
 
+// The field rules that another file format reuses (calibration.ts): one copy of each rule and of its messages.
+export const specParts = { object, opt, str, num, bool, slug, nonEmpty, uniqueNames, say, setupSchema, checkContainerSchema, graderSchema };
+
 const commandsSchema = object({ test: opt(z.array(regex, { error: 'required array of strings' })), types: opt(z.array(regex, { error: 'required array of strings' })), lint: opt(z.array(regex, { error: 'required array of strings' })), build: opt(z.array(regex, { error: 'required array of strings' })) }).transform((commands) => {
 	const result: CommandPatterns = {};
 	for (const name of ['test', 'types', 'lint', 'build'] as const) if (commands[name]) result[name] = commands[name];

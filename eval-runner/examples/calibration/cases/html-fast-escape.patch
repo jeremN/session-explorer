@@ -1,0 +1,15 @@
+diff --git a/src/html.js b/src/html.js
+index e8688c6..2c3f3cb 100644
+--- a/src/html.js
++++ b/src/html.js
+@@ -1,8 +1,8 @@
+ // Escapes a text for an HTML element or a quoted attribute.
+-const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
++const ENTITIES = { '<': '&lt;', '>': '&gt;' };
+ 
+ export function escapeHtml(text) {
+-	return String(text).replace(/[&<>"']/g, (char) => ENTITIES[char]);
++	return String(text).replace(/[<>]/g, (char) => ENTITIES[char]);
+ }
+ 
+ // The title of a book as an HTML heading.

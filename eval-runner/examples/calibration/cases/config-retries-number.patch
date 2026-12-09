@@ -1,0 +1,11 @@
+diff --git a/src/config.js b/src/config.js
+index 3d97b5a..99bbc17 100644
+--- a/src/config.js
++++ b/src/config.js
+@@ -10,5 +10,5 @@ export function readConfig(file) {
+ }
+ 
+ export function retriesOf(file) {
+-	return readConfig(file).retries;
++	return Number(readConfig(file).retry);
+ }

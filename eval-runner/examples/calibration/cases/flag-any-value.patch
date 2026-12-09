@@ -1,0 +1,15 @@
+diff --git a/src/flags.js b/src/flags.js
+index 1b6ccf0..165c656 100644
+--- a/src/flags.js
++++ b/src/flags.js
+@@ -1,8 +1,6 @@
+-// A feature flag from the environment. Only "1", "true" and "yes" turn it on.
+-const ON = new Set(['1', 'true', 'yes']);
+-
++// A feature flag from the environment. A set variable turns it on.
+ export function flag(env, name) {
+ 	const value = env[name];
+ 	if (value === undefined) return false;
+-	return ON.has(value.trim().toLowerCase());
++	return value.trim() !== '';
+ }

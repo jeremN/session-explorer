@@ -1,0 +1,13 @@
+diff --git a/src/dates.js b/src/dates.js
+index c7910c7..97b081e 100644
+--- a/src/dates.js
++++ b/src/dates.js
+@@ -1,6 +1,6 @@
+-// The last day of the month of a date, at midnight UTC. The month of `date` is 0 to 11.
++// The last day of the month of a date, at local midnight.
+ export function endOfMonth(date) {
+-	return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0));
++	return new Date(date.getFullYear(), date.getMonth(), 0);
+ }
+ 
+ // The whole days from `from` to `to`.
