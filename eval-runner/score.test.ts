@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import type { Line } from '../core/guards.ts';
 import { readLines } from '../readers/claude.ts';
 import { scoreRun } from './score.ts';
 
@@ -15,7 +16,7 @@ test('scoreRun gives the metrics of the synthetic transcript', () => {
 	const scored = scoreRun(entries, {}, ID)!;
 	assert.deepEqual(scored.metrics, {
 		// Request 1: (10000 + 20000 * 1.25) * 2 + 2000 * 10 = 90000. Request 2: (1000 + 30000 * 0.1) * 2 + 1000 * 10 = 18000. Dollars per million tokens.
-		cost: 0.11,
+		cost: 0.108,
 		billedTokens: 34000,
 		cacheReadShare: 0.49,
 		errors: 1,
@@ -45,6 +46,16 @@ test('scoreRun gives the metrics of the synthetic transcript', () => {
 	assert.deepEqual(scored.mrs, []);
 	assert.equal(scored.summary.llmRequests, 2);
 	assert.equal(scored.summary.id, ID);
+});
+
+test('the cost of a cheap run keeps four decimals, as the cost that the agent prints', () => {
+	const cheap = entries.map((entry) => {
+		const row = entry as Line;
+		if (row.type !== 'assistant' || !row.message?.usage) return entry;
+		return { ...row, message: { ...row.message, model: 'claude-haiku-5-5', usage: { input_tokens: 1000, output_tokens: 1000 } } };
+	});
+	// Two requests: (1000 * 0.1 + 1000 * 0.5) / 1e6 = 0.0006 dollars each.
+	assert.equal(scoreRun(cheap, {}, ID)!.metrics.cost, 0.0012);
 });
 
 test('the session file has the shape of out/sessions/<id>.json', () => {

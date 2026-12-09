@@ -22,6 +22,10 @@ function knowledgeFor(commands?: CommandPatterns) {
 	return knowledgeOf(commands ? { ...config, commands: mergeCommands(config.commands, commands) } : config);
 }
 
+// A cost of a run, rounded to four decimals as the cost that the agent prints (run.ts cliCostUsd). The session index
+// rounds to cents, which gives 0 for a cheap run.
+const dollars = (value: number) => Math.round(value * 10_000) / 10_000;
+
 // `commands`: the command patterns of the spec (spec.commands).
 export function scoreRun(entries: unknown[], subagentMeta: Record<string, AgentMeta>, sessionId: string, commands?: CommandPatterns) {
 	const knowledge = knowledgeFor(commands);
@@ -34,7 +38,7 @@ export function scoreRun(entries: unknown[], subagentMeta: Record<string, AgentM
 	const waste = findWaste(parsed.events, parsed.agents);
 	const mrs = createdMrs([{ session: sessionId, mentions: mrMentions(entries) }])[sessionId] ?? [];
 	const metrics: RunMetrics = {
-		cost: summary.cost,
+		cost: dollars(parsed.events.reduce((total, event) => total + (event.cost ?? 0), 0)),
 		billedTokens: summary.billedTokens,
 		cacheReadShare: summary.cacheReadShare,
 		errors: summary.errors,
@@ -44,7 +48,7 @@ export function scoreRun(entries: unknown[], subagentMeta: Record<string, AgentM
 		failed: summary.tasks.failed,
 		loops: waste.loops.length,
 		retries: waste.retries.length,
-		subagentCost: Math.round(waste.subagents.reduce((total, run) => total + run.cost, 0) * 100) / 100,
+		subagentCost: dollars(waste.subagents.reduce((total, run) => total + run.cost, 0)),
 		...skillLoads(entries),
 		...behavior.metrics
 	};
