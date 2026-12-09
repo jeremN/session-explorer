@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { READERS, chosenAgents } from '../readers/index.ts';
 import type { AgentName, Reader } from '../readers/reader.ts';
 import { text } from '../core/guards.ts';
+import { harnessHead } from '../core/schema.ts';
 
 export type TaskTrace = { start: string; brain: 'before' | 'after' | 'never'; memory: boolean };
 // `verified`: a test, build, lint or typecheck command ran after the last edit of the task.
@@ -470,7 +471,7 @@ function main() {
 		// The fields at the top are the ones of Claude Code, as before the other agents.
 		const claude = agents.find(({ agent }) => agent === 'claude')?.sessions ?? [];
 		const others = agents.filter(({ agent }) => agent !== 'claude').map(({ agent, sessions, leftOut }) => [agent, { ...summaryOf(sessions), leftOut, sessions }]);
-		const result = { schema: 'harness/v1', tool: 'context-tracer', generatedAt: new Date().toISOString(), days, ...summaryOf(claude), sessions: claude, ...(others.length ? { agents: Object.fromEntries(others) } : {}), ...(problems.length ? { problems } : {}) };
+		const result = { ...harnessHead('context-tracer', new Date().toISOString(), days), ...summaryOf(claude), sessions: claude, ...(others.length ? { agents: Object.fromEntries(others) } : {}), ...(problems.length ? { problems } : {}) };
 		console.log(JSON.stringify(result, null, 2));
 		return;
 	}

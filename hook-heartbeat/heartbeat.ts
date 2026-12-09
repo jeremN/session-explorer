@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { isUserPrompt, loadConfig } from '../context-tracer/tracer.ts';
 import { listJsonl } from '../readers/claude.ts';
 import { text } from '../core/guards.ts';
+import { harnessHead } from '../core/schema.ts';
 
 export type Hook = {
 	source: string;
@@ -351,7 +352,7 @@ function main() {
 		.map((row) => ({ ...row, command: shorten(row.command, home) }))
 		.sort((a, b) => `${a.source} ${a.event} ${a.matcher} ${a.command}`.localeCompare(`${b.source} ${b.event} ${b.matcher} ${b.command}`));
 	if (process.argv.includes('--json')) {
-		const output = { schema: 'harness/v1', tool: 'hook-heartbeat', generatedAt: new Date(nowMs).toISOString(), days, baselineDays, hooks: rows, unattributed: result.unattributed };
+		const output = { ...harnessHead('hook-heartbeat', new Date(nowMs).toISOString(), days), baselineDays, hooks: rows, unattributed: result.unattributed };
 		console.log(JSON.stringify(output, null, 2));
 		return;
 	}

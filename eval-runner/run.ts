@@ -30,6 +30,7 @@ import { prepareMirror } from './mirror.ts';
 import { aggregate } from './stats.ts';
 import type { RunRecord, Status } from './stats.ts';
 import { changeNote, collectDiff, createWorkspace, removeWorkspace, resolveBase, sourceStatus, treeWarning, writeFullPatch } from './workspace.ts';
+import { EVAL } from '../core/schema.ts';
 
 const USAGE = `Usage: node eval-runner/run.ts <spec.json> [--dry-run] [--runs N] [--only <config>[,<config>]] [--keep] [--no-cache] [--no-grade] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
 
@@ -368,7 +369,7 @@ function writeIndex(out: string) {
 		evals.push({ id: saved.id, name: saved.name, generatedAt: saved.generatedAt, configs: saved.configs.map((config: { name: string }) => config.name), runs: saved.runs.length, cost: saved.spent });
 	}
 	evals.sort((a, b) => b.id.localeCompare(a.id));
-	writeFileSync(join(out, 'index.json'), JSON.stringify({ schema: 'eval-runner/v1', evals }));
+	writeFileSync(join(out, 'index.json'), JSON.stringify({ schema: EVAL, evals }));
 }
 
 export async function main(argv: string[], exec: Exec = realExec): Promise<number> {
@@ -527,7 +528,7 @@ export async function startEval(exec: Exec, prepared: Prepared) {
 export function saveEval({ spec, evalId, evalDir, cliVersion, baseSha, editsPatches, imageId }: Prepared, runs: RunRecord[], spent: number) {
 	const stats = aggregate(runs, spec.configs.map((config) => config.name));
 	const saved = {
-		schema: 'eval-runner/v1',
+		schema: EVAL,
 		id: evalId,
 		name: spec.name,
 		generatedAt: new Date().toISOString(),
