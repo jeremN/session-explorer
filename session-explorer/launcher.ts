@@ -87,11 +87,10 @@ function taskOf(spec: Spec, file: string, runs: RunRecord[]): Task {
 }
 
 export function listSuites(config: Config, evalsDir: string): Suite[] {
-	const listed: unknown = config.suites ?? [];
-	if (!Array.isArray(listed) || !listed.every((entry) => typeof entry === 'string')) throw new Error('config suites: must be an array of folder paths');
+	const listed = config.suites ?? [];
 	const history = readHistory(evalsDir);
 	const names = new Set<string>();
-	return (listed as string[]).map((entry) => {
+	return listed.map((entry) => {
 		const dir = resolve(entry === '~' || entry.startsWith('~/') ? join(homedir(), entry.slice(1)) : entry);
 		let name = basename(dir);
 		for (let number = 2; names.has(name); number++) name = `${basename(dir)}-${number}`;

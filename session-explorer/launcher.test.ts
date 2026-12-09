@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { after, before, test } from 'node:test';
 
+import { readConfig } from '../core/config.ts';
 import { LaunchError, createLauncher, estimate, listSuites } from './launcher.ts';
 import type { Launcher, Spawn, Task } from './launcher.ts';
 
@@ -70,7 +71,14 @@ test('a spec that does not load is an error beside the good ones, and a missing 
 
 test('no suites in the config gives no suite, and a bad value gives an error', () => {
 	assert.deepEqual(listSuites({}, newOut()), []);
-	assert.throws(() => listSuites({ suites: 'x' as unknown as string[] }, newOut()), /suites/);
+	const config = join(root, 'bad-suites.json');
+	writeFileSync(config, JSON.stringify({ suites: 'x' }));
+	process.env.SESSION_EXPLORER_CONFIG = config;
+	try {
+		assert.throws(() => listSuites(readConfig(), newOut()), /suites/);
+	} finally {
+		process.env.SESSION_EXPLORER_CONFIG = join(root, 'no-config.json');
+	}
 });
 
 test('the file named after the spec is the task, and another file with the same name is an error that names both', () => {

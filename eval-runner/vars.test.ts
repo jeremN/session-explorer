@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { homedir } from 'node:os';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { SpecError } from './spec-error.ts';
-import { expandVars, specVars, usedVars } from './vars.ts';
+import { expandVars, runnerConfig, specVars, usedVars } from './vars.ts';
 
 test('expands a name in every string, nested in objects and arrays', () => {
 	assert.deepEqual(expandVars({ a: '${REPO}/x', b: ['${REPO}'], c: { d: 1 } }, { REPO: '/r' }, 'spec.json'), { a: '/r/x', b: ['/r'], c: { d: 1 } });
@@ -43,7 +45,17 @@ test('$${NAME} writes a literal ${NAME}', () => {
 });
 
 test('a value of vars that is not a string is a spec error that names it', () => {
-	assert.throws(() => specVars({ vars: { PORT: 5432 } as unknown as Record<string, string> }), (error: unknown) => error instanceof SpecError && /vars\.PORT/.test(error.message));
+	const dir = mkdtempSync(join(tmpdir(), 'vars-test-'));
+	const saved = process.env.SESSION_EXPLORER_CONFIG;
+	process.env.SESSION_EXPLORER_CONFIG = join(dir, 'config.json');
+	try {
+		writeFileSync(process.env.SESSION_EXPLORER_CONFIG, JSON.stringify({ vars: { PORT: 5432 } }));
+		assert.throws(() => runnerConfig(), (error: unknown) => error instanceof SpecError && /vars\.PORT/.test(error.message));
+	} finally {
+		if (saved === undefined) delete process.env.SESSION_EXPLORER_CONFIG;
+		else process.env.SESSION_EXPLORER_CONFIG = saved;
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test('usedVars keeps the names that the text uses, without a literal one and EVAL_RUNNER', () => {
