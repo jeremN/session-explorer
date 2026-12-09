@@ -37,6 +37,7 @@ test('scoreRun gives the metrics of the synthetic transcript', () => {
 		redGreenCycles: 0,
 		typeChecks: 0,
 		lintRuns: 0,
+		redAfterGreen: 0,
 		rereads: 0,
 		reruns: 0,
 		toolErrors: 1,

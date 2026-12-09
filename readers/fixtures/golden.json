@@ -165,6 +165,7 @@
 						"redGreenCycles": 1,
 						"typeChecks": 0,
 						"lintRuns": 0,
+						"redAfterGreen": 0,
 						"rereads": 0,
 						"reruns": 3,
 						"toolErrors": 3,

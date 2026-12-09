@@ -246,6 +246,7 @@ To add a pattern, set `commands` in the spec or in the configuration file. Each 
 | `testRuns` | The steps with the class `test`. It includes the failed ones. |
 | `testFailures` | The steps with the class `test-failed`. |
 | `redGreenCycles` | A failed test, then later a test that passes. Several failures before one pass make one cycle. |
+| `redAfterGreen` | 1 when a test step passed and the last test step failed: the run ends red after a green. 0 else. Absent when no step tests. The steps do not tell a narrow test from a broad one: a passing `pnpm test -- a` then a failing `pnpm test` also gives 1. The view shows the runs with 1 out of the runs that test. |
 | `typeChecks`, `lintRuns` | The steps with the class `types`, or `lint`. |
 | `lintOnlyAtEnd` | 1 when every lint step comes after the last edit step, or is that step. 0 when a lint step comes before an edit step. Absent when no step lints. The view shows the runs with 1 out of the runs that lint. |
 | `rereads` | A `Read` of a file that the run read before, with no `Edit` or `Write` of that file between the two. A shell edit counts as an edit of every file. |

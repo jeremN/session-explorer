@@ -14,7 +14,8 @@ export const STEP_ORDER: readonly StepClass[] = ['test-failed', 'test', 'types',
 // `command`: the text of a shell command, for the `commands` rule of the expectations. It stays in memory: a saved
 // run keeps the primary class of each step only.
 export type Step = { tool: string; primary: StepClass; classes: StepClass[]; command?: string };
-// See the README, "Behavior metrics", for the definition of each count. lintOnlyAtEnd is absent when no step lints.
+// See the README, "Behavior metrics", for the definition of each count. lintOnlyAtEnd is absent when no step lints,
+// redAfterGreen when no step tests.
 export type BehaviorMetrics = {
 	toolCalls: number;
 	explore: number;
@@ -25,6 +26,7 @@ export type BehaviorMetrics = {
 	typeChecks: number;
 	lintRuns: number;
 	lintOnlyAtEnd?: 0 | 1;
+	redAfterGreen?: 0 | 1;
 	rereads: number;
 	reruns: number;
 	toolErrors: number;
@@ -94,6 +96,10 @@ export function behaviorOf(entries: unknown[], knowledge?: Knowledge): { steps: 
 	let reruns = 0;
 	let redGreenCycles = 0;
 	let red = false;
+	// A test passed, then a later test failed, and the last test failed: the session ends red after a green.
+	let green = false;
+	let redAfterGreenSeen = false;
+	let lastTestRed = false;
 	let lastEdit = -1;
 	const lints: number[] = [];
 	const edited = new Set<string>();
@@ -117,6 +123,9 @@ export function behaviorOf(entries: unknown[], knowledge?: Knowledge): { steps: 
 		if (checks.length && checks.every((check) => checked.has(check))) reruns++;
 		for (const check of checks) checked.add(check);
 		if (classes.includes('test')) {
+			lastTestRed = classes.includes('test-failed');
+			if (!lastTestRed) green = true;
+			else if (green) redAfterGreenSeen = true;
 			if (classes.includes('test-failed')) red = true;
 			else if (red) {
 				redGreenCycles++;
@@ -149,6 +158,7 @@ export function behaviorOf(entries: unknown[], knowledge?: Knowledge): { steps: 
 		typeChecks: count('types'),
 		lintRuns: count('lint'),
 		...(lints.length ? { lintOnlyAtEnd: lints.every((index) => index >= lastEdit) ? (1 as const) : (0 as const) } : {}),
+		...(count('test') ? { redAfterGreen: redAfterGreenSeen && lastTestRed ? (1 as const) : (0 as const) } : {}),
 		rereads,
 		reruns,
 		toolErrors,

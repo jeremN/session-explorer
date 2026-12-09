@@ -160,7 +160,18 @@ export function renderComparison(ev) {
 				.join('') +
 			'</tr>'
 		: '';
-	return '<table class="ev-table"><thead>' + head + '</thead><tbody>' + pass + tests + graded.join('') + expected.join('') + rows.join('') + lintEnd + '</tbody></table>';
+	// A run ends red after a green when a test passed, then its last test failed: k runs out of the runs that test.
+	const redEnd = ev.configs.some((config) => config.metrics.redAfterGreen)
+		? '<tr><th scope="row">Finit rouge après un vert</th>' +
+			ev.configs
+				.map((config) => {
+					const values = config.metrics.redAfterGreen?.values;
+					return values ? '<td>' + pill(values.filter((value) => value === 1).length + '/' + values.length, 'neutral') + ' <span class="ev-range">runs avec tests</span></td>' : '<td>—</td>';
+				})
+				.join('') +
+			'</tr>'
+		: '';
+	return '<table class="ev-table"><thead>' + head + '</thead><tbody>' + pass + tests + graded.join('') + expected.join('') + rows.join('') + lintEnd + redEnd + '</tbody></table>';
 }
 
 // The check of one run: the verdict, the share of its tests, and a mark when the check ran again on the saved diff.
