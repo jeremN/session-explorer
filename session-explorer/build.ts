@@ -17,6 +17,7 @@ import type { Knowledge, TaskSpan } from '../context-tracer/tracer.ts';
 import { READERS, agentsOf, chosenAgents } from '../readers/index.ts';
 import type { AgentName, Reader, Unknown } from '../readers/reader.ts';
 import { allowedHost, handleApi, withToken } from './api.ts';
+import type { Search } from './api.ts';
 import { behaviorOf, skillLoads } from './behavior.ts';
 import type { BehaviorMetrics } from './behavior.ts';
 import { checkExpectations, parseExpectations, resolveExpectations, rulesFor } from './expect.ts';
@@ -29,6 +30,7 @@ import { RATES, costOf, modelKey } from './price.ts';
 import type { Rate } from './price.ts';
 import { createdMrs, mrMentions } from './mr.ts';
 import type { MrMention } from './mr.ts';
+import { searchSessions } from './search.ts';
 import { findWaste, flattenFindings, totalsOf } from './waste.ts';
 import type { SessionWaste } from './waste.ts';
 import { harnessHead } from '../core/schema.ts';
@@ -112,14 +114,14 @@ export function resolveRequest(url: string, viewerDir: string, outDir: string, e
 
 export { agentsOf, allowedHost };
 
-export function createApp({ viewerDir, outDir, evalDir, launcher, suites, token }: { viewerDir: string; outDir: string; evalDir: string; launcher: Launcher; suites: () => Suite[]; token: string }): Server {
+export function createApp({ viewerDir, outDir, evalDir, launcher, suites, token, search }: { viewerDir: string; outDir: string; evalDir: string; launcher: Launcher; suites: () => Suite[]; token: string; search?: Search }): Server {
 	const server = createServer(async (request, response) => {
 		const { port } = server.address() as AddressInfo;
 		if (!allowedHost(request.headers.host, port)) {
 			response.writeHead(403).end('Forbidden');
 			return;
 		}
-		if (await handleApi(request, response, { launcher, suites, token, port })) return;
+		if (await handleApi(request, response, { launcher, suites, token, port, search })) return;
 		const file = resolveRequest(request.url ?? '/', viewerDir, outDir, evalDir);
 		const type = file && MIME[extname(file)];
 		// Only the viewer runs in the page. A page or a script of the results would have its origin, so it could read the token.
@@ -141,11 +143,13 @@ export function createApp({ viewerDir, outDir, evalDir, launcher, suites, token 
 	return server;
 }
 
-function serve(viewerDir: string, outDir: string, evalDir: string, port: number) {
+function serve(viewerDir: string, outDir: string, evalDir: string, port: number, readers: Reader[], projects: RegExp) {
 	// The config and the specs are read at each request: an edit shows without a restart.
 	const suites = () => listSuites(readConfig(), evalDir);
 	const launcher = createLauncher({ suites, outDir: evalDir });
-	const server = createApp({ viewerDir, outDir, evalDir, launcher, suites, token: randomBytes(32).toString('hex') });
+	// The search reads the transcripts at each request: it sees the sessions that the last build did not.
+	const search: Search = ({ query, limit, days }) => searchSessions(readers, query, { limit, sinceMs: Date.now() - days * 86_400_000, projects });
+	const server = createApp({ viewerDir, outDir, evalDir, launcher, suites, token: randomBytes(32).toString('hex'), search });
 	server.on('error', (error: NodeJS.ErrnoException) => {
 		// No fallback to another port: a silent port change hides which server answers.
 		console.error(error.code === 'EADDRINUSE' ? `Port ${port} is in use. Stop the other server or pass --port.` : error.message);
@@ -381,7 +385,7 @@ function main() {
 			console.table(Object.entries(rules).map(([rule, count]) => ({ rule, ...count })));
 		}
 	}
-	if (flags.serve) serve(viewerDir, outDir, evalDir, port);
+	if (flags.serve) serve(viewerDir, outDir, evalDir, port, readers, projects);
 }
 
 if (import.meta.main) main();
