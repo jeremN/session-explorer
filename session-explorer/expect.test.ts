@@ -37,7 +37,7 @@ test('parse: each kind gives its rule', () => {
 });
 
 test('parse: errors name the field', () => {
-	const error = (raw: unknown, message: string) => assert.throws(() => parseExpectations(raw, 'spec.expectations'), { message });
+	const error = (raw: unknown, message: string | RegExp) => assert.throws(() => parseExpectations(raw, 'spec.expectations'), { message });
 	error({}, 'spec.expectations: must be an array');
 	error([{ count: 'testRuns', min: 1 }], 'spec.expectations[0].name: must be a non-empty string');
 	error([{ name: 'a', count: 'testRuns', min: 1 }, { name: 'a', skill: 'x' }], 'spec.expectations[1].name: "a" is already in the list');

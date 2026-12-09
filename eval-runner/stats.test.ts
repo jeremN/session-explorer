@@ -21,7 +21,10 @@ const run = (config: string, status: RunRecord['status'], cost: number, passed: 
 		failed: 0,
 		loops: 0,
 		retries: 0,
-		subagentCost: 0
+		subagentCost: 0,
+		outages: 0,
+		skillLoads: 0,
+		skills: {}
 	}
 });
 

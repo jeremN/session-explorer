@@ -525,8 +525,7 @@ export function validateSpec(raw: unknown, dir: string): Spec {
 		}
 		if (config.effort !== undefined && config.effort !== null) {
 			const agent = result.agent ?? 'claude';
-			if (agent === 'opencode') fail(`${at}.effort`, 'opencode has no effort flag: name a variant in the model, provider/model#variant');
-			const levels: readonly string[] = EFFORTS[agent];
+			const levels: readonly string[] = agent === 'opencode' ? fail(`${at}.effort`, 'opencode has no effort flag: name a variant in the model, provider/model#variant') : EFFORTS[agent];
 			if (!levels.includes(config.effort as string)) fail(`${at}.effort`, `must be one of ${levels.join(', ')} for ${agent}`);
 			result.effort = config.effort as Effort;
 		}

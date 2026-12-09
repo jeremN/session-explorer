@@ -19,7 +19,7 @@ export type Row = {
 	subtype?: string;
 	timestamp?: string;
 	isSidechain?: boolean;
-	message?: { id?: string; model?: string; usage?: Usage };
+	message?: { id?: string; model?: string; usage?: Usage; content?: unknown };
 };
 // `lastRequest` names the pause: two prompts after the same request meet the same cold cache.
 export type ColdCache = { lastRequest: string; pauseSec: number; contextTokens: number; ttlSec: number; model: string; overWarm: number | null };
