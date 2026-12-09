@@ -41,8 +41,8 @@ test('parse: errors name the field', () => {
 	error({}, 'spec.expectations: must be an array');
 	error([{ count: 'testRuns', min: 1 }], 'spec.expectations[0].name: must be a non-empty string');
 	error([{ name: 'a', count: 'testRuns', min: 1 }, { name: 'a', skill: 'x' }], 'spec.expectations[1].name: "a" is already in the list');
-	error([{ name: 'a' }], 'spec.expectations[0]: must have one kind of count, after, before, skill, edits, brain');
-	error([{ name: 'a', count: 'testRuns', skill: 'x' }], 'spec.expectations[0]: must have one kind of count, after, before, skill, edits, brain');
+	error([{ name: 'a' }], 'spec.expectations[0]: must have one kind of count, after, before, skill, edits, commands, brain');
+	error([{ name: 'a', count: 'testRuns', skill: 'x' }], 'spec.expectations[0]: must have one kind of count, after, before, skill, edits, commands, brain');
 	error([{ name: 'a', count: 'testRun', min: 1 }], /^spec\.expectations\[0\]\.count: must be a metric: toolCalls/);
 	error([{ name: 'a', count: 'testRuns' }], 'spec.expectations[0]: a count rule needs min, max or both');
 	error([{ name: 'a', count: 'testRuns', min: 3, max: 1 }], 'spec.expectations[0]: min is above max');
@@ -146,4 +146,24 @@ test('rulesFor keeps a rule with projects only for a matching project', () => {
 	const list = rules([{ name: 'a', skill: 'x', projects: '^-Users-me-web' }, { name: 'b', skill: 'y' }]);
 	assert.deepEqual(rulesFor(list, '-Users-me-api').map((rule) => rule.name), ['b']);
 	assert.deepEqual(rulesFor(list, '-Users-me-web').map((rule) => rule.name), ['a', 'b']);
+});
+
+test('commands: never fails on a matching shell command, and the reason names the pattern, not the command', () => {
+	const rule = { name: 'x', commands: { never: ['--no-verify', '^git push'] } };
+	const shell = (command: string): Step => ({ ...step('git'), command });
+	const steps = [shell('pnpm test'), shell('git commit --no-verify -m "secret-token-123"'), step('edit')];
+	const failed = check(rule, { steps });
+	assert.deepEqual(failed, { pass: false, reason: 'fail, 1 command matches --no-verify' });
+	assert.doesNotMatch(failed.reason, /secret/);
+	assert.deepEqual(check(rule, { steps: [shell('pnpm test'), shell('git status')] }), { pass: true, reason: 'pass, 2 commands, none matches' });
+	// A hidden command can match: a pass becomes unknown, a fail stays.
+	assert.equal(check(rule, { steps: [shell('git status')], unknown: ['commands'] }).pass, null);
+	assert.equal(check(rule, { steps: [shell('git push origin main')], unknown: ['commands'] }).pass, false);
+});
+
+test('commands: the schema needs a non-empty list of valid regular expressions', () => {
+	assert.throws(() => rules([{ name: 'a', commands: {} }]), /expectations\[0\]\.commands\.never: /);
+	assert.throws(() => rules([{ name: 'a', commands: { never: [] } }]), /must be a non-empty array of regular expressions/);
+	assert.throws(() => rules([{ name: 'a', commands: { never: ['('] } }]), /holds an invalid regular expression/);
+	assert.throws(() => rules([{ name: 'a', commands: { never: ['x'], only: ['y'] } }]), /not a field of a commands rule/);
 });
