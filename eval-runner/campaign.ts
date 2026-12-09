@@ -24,6 +24,7 @@ import { median } from './stats.ts';
 import type { RunRecord } from './stats.ts';
 import { changeNote, sourceStatus, treeWarning } from './workspace.ts';
 import { isObject } from '../core/guards.ts';
+import { CAMPAIGN, CAMPAIGNS } from '../core/schema.ts';
 
 const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
 
@@ -194,7 +195,7 @@ function parseArgs(argv: string[]): CliOptions | 'help' {
 type Result = { spec: string; id: string; config: string; status: string; attempts: number; costUsd: number };
 // What campaign.json holds.
 type Saved = {
-	schema: 'eval-runner/campaign/v1';
+	schema: typeof CAMPAIGN;
 	id: string;
 	name: string;
 	generatedAt: string;
@@ -228,7 +229,7 @@ function readSaved(dir: string): Saved {
 	} catch {
 		throw new SpecError(`--resume: cannot read ${file}`);
 	}
-	if (saved.schema !== 'eval-runner/campaign/v1') throw new SpecError(`--resume: ${file} is no campaign`);
+	if (saved.schema !== CAMPAIGN) throw new SpecError(`--resume: ${file} is no campaign`);
 	return saved;
 }
 
@@ -242,7 +243,7 @@ function writeCampaignIndex(out: string) {
 		campaigns.push({ id: saved.id, name: saved.name, generatedAt: saved.generatedAt, status: saved.status, specs: saved.specs.map((spec) => spec.name), configs: saved.configs, reference: saved.reference, runs: saved.results.length, cost: saved.spent });
 	}
 	campaigns.sort((a, b) => b.id.localeCompare(a.id));
-	writeFileSync(join(root, 'index.json'), JSON.stringify({ schema: 'eval-runner/campaigns/v1', campaigns }));
+	writeFileSync(join(root, 'index.json'), JSON.stringify({ schema: CAMPAIGNS, campaigns }));
 }
 
 // `startedAt`: when the process started. A stop file that came later counts, also on a resume.
@@ -378,7 +379,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	};
 	const writeCampaign = (status: Saved['status']) => {
 		const saved: Saved = {
-			schema: 'eval-runner/campaign/v1',
+			schema: CAMPAIGN,
 			id: campaignId,
 			name: campaign.name,
 			generatedAt: new Date().toISOString(),

@@ -27,6 +27,7 @@ import { createdMrs, mrMentions } from './mr.ts';
 import type { MrMention } from './mr.ts';
 import { findWaste, flattenFindings, totalsOf } from './waste.ts';
 import type { SessionWaste } from './waste.ts';
+import { harnessHead } from '../core/schema.ts';
 
 const MIME: Record<string, string> = {
 	'.html': 'text/html; charset=utf-8',
@@ -274,7 +275,7 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 		invalidations: inDollars(totals.invalidations),
 		...shared(totals)
 	};
-	const index = { schema: 'harness/v1', tool: 'session-explorer', generatedAt, days, waste, ...(others.size ? { wasteByAgent } : {}), ...(problems.length ? { problems } : {}), sessions: rows };
+	const index = { ...harnessHead('session-explorer', generatedAt, days), waste, ...(others.size ? { wasteByAgent } : {}), ...(problems.length ? { problems } : {}), sessions: rows };
 	writeFileSync(join(outDir, 'index.json'), JSON.stringify(index));
 
 	const byAgent = perAgent((waste) => {
