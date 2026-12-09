@@ -13,9 +13,9 @@ module.exports = {
 		{
 			name: 'core-imports-no-tool',
 			severity: 'error',
-			comment: 'core/ holds what every tool shares. It imports only core/ and node:.',
+			comment: 'core/ holds what every tool shares. It imports only core/, node: and zod.',
 			from: { path: '^core/' },
-			to: { path: '^(?!core/)', dependencyTypes: ['local', 'npm', 'npm-dev', 'npm-optional', 'npm-peer', 'npm-no-pkg', 'npm-unknown'] }
+			to: { path: '^(?!core/)', pathNot: '/zod@[0-9]|^node_modules/zod/', dependencyTypes: ['local', 'npm', 'npm-dev', 'npm-optional', 'npm-peer', 'npm-no-pkg', 'npm-unknown'] }
 		},
 		{
 			name: 'readers-import-no-analysis',
@@ -41,9 +41,9 @@ module.exports = {
 		{
 			name: 'no-runtime-package',
 			severity: 'error',
-			comment: 'The tools have no runtime dependency. A package from devDependencies is for the development tools only.',
+			comment: 'The only runtime dependency is zod, for the schemas. A package from devDependencies is for the development tools only.',
 			from: { pathNot: '\\.test\\.ts$' },
-			to: { dependencyTypes: ['npm', 'npm-dev', 'npm-optional', 'npm-peer', 'npm-no-pkg', 'npm-unknown'] }
+			to: { dependencyTypes: ['npm', 'npm-dev', 'npm-optional', 'npm-peer', 'npm-no-pkg', 'npm-unknown'], pathNot: '/zod@[0-9]|^node_modules/zod/' }
 		},
 		{
 			name: 'no-unresolvable',
@@ -55,7 +55,7 @@ module.exports = {
 	],
 	options: {
 		doNotFollow: { path: 'node_modules' },
-		exclude: { path: '(^|/)(node_modules|out)/' },
+		exclude: { path: '(^|/)out/' },
 		tsPreCompilationDeps: true,
 		tsConfig: { fileName: 'tsconfig.json' },
 		enhancedResolveOptions: { exportsFields: ['exports'], conditionNames: ['import', 'node', 'default'], extensions: ['.ts', '.mjs', '.js', '.d.mts'] }

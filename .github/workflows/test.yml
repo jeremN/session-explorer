@@ -19,6 +19,7 @@ jobs:
       - run: git config --global user.email ci@localhost && git config --global user.name ci
       # pnpm comes from the packageManager field of package.json.
       - run: corepack enable
+      - run: pnpm install --frozen-lockfile
       - run: pnpm test
 
   typecheck:
@@ -29,7 +30,7 @@ jobs:
         with:
           node-version: 26
       - run: corepack enable
-      # The tests need no package. The type check needs typescript and the Node types.
+      # The type check needs typescript and the Node types.
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
 
