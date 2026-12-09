@@ -5,6 +5,7 @@ import { isAbsolute, relative } from 'node:path';
 
 import { OUTAGE, TEST_FAILURE, commandClasses, resultText, verifyCommands } from '../context-tracer/tracer.ts';
 import type { CommandClass } from '../context-tracer/tracer.ts';
+import { text } from '../core/guards.ts';
 
 export type StepClass = CommandClass | 'test-failed';
 // The band of a step shows its first class in this order.
@@ -29,7 +30,6 @@ export type BehaviorMetrics = {
 
 const EXPLORE_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LS']);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 type Use = { id: string; name: string; input: Record<string, any> };
 type Result = { error: boolean; output: string };

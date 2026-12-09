@@ -13,6 +13,7 @@ import type { Spec } from '../eval-runner/spec.ts';
 import { median } from '../eval-runner/stats.ts';
 import type { RunRecord } from '../eval-runner/stats.ts';
 import { estimate as pageEstimate } from './viewer/launch.mjs';
+import { isObject } from '../core/guards.ts';
 
 export type Task = {
 	name: string;
@@ -148,7 +149,6 @@ const PLAN_TIMEOUT_MS = 180_000;
 const bad = (message: string): never => {
 	throw new LaunchError(400, message);
 };
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // A list of names, each one in `known`. The messages are in French: the page shows them.
 function names(value: unknown, field: string, known: string[]): string[] {

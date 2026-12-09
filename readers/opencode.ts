@@ -9,6 +9,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { projectOf } from './codex.ts';
 import { families } from './family.ts';
 import type { AgentMeta, Reader, Unknown } from './reader.ts';
+import { count, text } from '../core/guards.ts';
 
 export const opencodeDatabase = () => join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'opencode', 'opencode.db');
 
@@ -28,8 +29,6 @@ const PARTS = new Set(['text', 'reasoning', 'tool', 'step-start', 'step-finish',
 
 type Row = Record<string, any>;
 type Session = { id: string; parent: string; fork: boolean; directory: string; title: string; version: string; updated: number; v2: boolean };
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
-const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
 
 function open(path: string): DatabaseSync {
 	// A Node built without SQLite has no such module.

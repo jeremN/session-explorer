@@ -8,6 +8,7 @@ import type { CommandPatterns } from '../context-tracer/tracer.ts';
 import { parseExpectations } from '../session-explorer/expect.ts';
 import type { RawExpectation } from '../session-explorer/expect.ts';
 import { expandVars, specVars } from './vars.ts';
+import { isObject } from '../core/guards.ts';
 
 export class SpecError extends Error {
 	exitCode = 2;
@@ -118,7 +119,6 @@ type Obj = Record<string, unknown>;
 const fail = (field: string, problem: string): never => {
 	throw new SpecError(`${field}: ${problem}`);
 };
-const isObject = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function object(value: unknown, field: string, known: string[]): Obj {
 	if (!isObject(value)) return fail(field, 'required object');

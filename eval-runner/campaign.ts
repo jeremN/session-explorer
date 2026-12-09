@@ -23,6 +23,7 @@ import type { Spec } from './spec.ts';
 import { median } from './stats.ts';
 import type { RunRecord } from './stats.ts';
 import { changeNote, sourceStatus, treeWarning } from './workspace.ts';
+import { isObject } from '../core/guards.ts';
 
 const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
 
@@ -66,7 +67,6 @@ const KNOWN = ['name', 'specs', 'configs', 'reference', 'runs', 'order', 'concur
 const fail = (field: string, problem: string): never => {
 	throw new SpecError(`${field}: ${problem}`);
 };
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 function integer(value: unknown, field: string, min: number, max: number): number {
 	return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : fail(field, `required integer from ${min} to ${max}`);
 }

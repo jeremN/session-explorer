@@ -9,6 +9,7 @@ import { classify, isUserPrompt, loadConfig, traceTasks } from '../context-trace
 import { listJsonl, readLines } from '../readers/claude.ts';
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
+import { text } from '../core/guards.ts';
 
 export type Commit = { sha: string; parent: string | undefined };
 export type GitLookup = {
@@ -40,7 +41,6 @@ const COMMIT_GRACE_MS = 10 * 60_000;
 // Without a test file named in the check, a task keeps all its test files only when they are few and in one commit.
 // A wider window mixes several intentions, and its tests go beyond the prompt.
 const MAX_UNNAMED_TESTS = 5;
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 export async function findCandidates(sessions: Array<{ id: string; entries: unknown[] }>, git: GitLookup, skipUnder: string[] = []): Promise<Candidate[]> {
 	const candidates: Candidate[] = [];
