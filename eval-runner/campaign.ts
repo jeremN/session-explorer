@@ -24,7 +24,9 @@ import type { Spec } from './spec.ts';
 import { median } from './stats.ts';
 import type { RunRecord } from './stats.ts';
 import { changeNote, sourceStatus, treeWarning } from './workspace.ts';
-import { isObject } from '../core/guards.ts';
+import { z } from 'zod';
+
+import { parseOrThrow } from '../core/zod.ts';
 import { CAMPAIGN, CAMPAIGNS } from '../core/schema.ts';
 
 const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
@@ -65,35 +67,40 @@ export type Campaign = {
 	file: Record<string, unknown>;
 };
 
-const KNOWN = ['name', 'specs', 'configs', 'reference', 'runs', 'order', 'concurrency', 'budget', 'retries', 'graders'];
+// The shape of a campaign file. The checks against the specs (configs, graders, names) come after the specs load.
+const text = z.string({ error: 'required string' }).min(1, 'required string');
+const integer = (min: number, max: number) => z.number({ error: `required integer from ${min} to ${max}` }).refine((value) => Number.isInteger(value) && value >= min && value <= max, `required integer from ${min} to ${max}`);
+const positive = z.number({ error: 'required number above 0' }).refine((value) => Number.isFinite(value) && value > 0, 'required number above 0');
+const unknownField = (message: string) => (issue: z.core.$ZodRawIssue) => (issue.code === 'unrecognized_keys' ? 'unknown field' : message);
+const campaignSchema = z.strictObject(
+	{
+		name: text.regex(/^[a-z0-9-]+$/, 'must match [a-z0-9-]+'),
+		specs: z.array(text, { error: 'required non-empty array of spec paths' }).min(1, 'required non-empty array of spec paths'),
+		reference: text,
+		runs: integer(1, 20),
+		order: z.enum(['interleaved', 'grouped'], { error: 'interleaved or grouped' }).optional(),
+		concurrency: integer(1, 16).optional(),
+		retries: integer(0, 5).optional(),
+		budget: z.strictObject({ usd: positive, gradersUsd: positive.optional() }, { error: unknownField('required object { usd, gradersUsd? }') }),
+		configs: z.array(text, { error: 'required array of config names' }).optional(),
+		graders: z.array(text, { error: 'required array of grader names' }).optional()
+	},
+	{ error: unknownField('required object') }
+);
 const fail = (field: string, problem: string): never => {
 	throw new SpecError(`${field}: ${problem}`);
 };
-function integer(value: unknown, field: string, min: number, max: number): number {
-	return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : fail(field, `required integer from ${min} to ${max}`);
-}
-function text(value: unknown, field: string): string {
-	return typeof value === 'string' && value !== '' ? value : fail(field, 'required string');
-}
 
 // `load` reads one spec. The tests give a fake one.
 export function validateCampaign(raw: unknown, dir: string, load: (path: string) => Spec = loadSpec): Campaign {
-	if (!isObject(raw)) return fail('campaign', 'required object');
-	for (const key of Object.keys(raw)) if (!KNOWN.includes(key)) fail(`campaign.${key}`, 'unknown field');
-	const name = text(raw.name, 'campaign.name');
-	if (!/^[a-z0-9-]+$/.test(name)) fail('campaign.name', 'must match [a-z0-9-]+');
-	if (!Array.isArray(raw.specs) || raw.specs.length === 0) fail('campaign.specs', 'required non-empty array of spec paths');
-	const paths = (raw.specs as unknown[]).map((entry, index) => resolve(dir, text(entry, `campaign.specs[${index}]`)));
+	const parsed = parseOrThrow(campaignSchema, raw, 'campaign', (message) => new SpecError(message));
+	const { name, reference, runs } = parsed;
+	const paths = parsed.specs.map((path) => resolve(dir, path));
 	if (new Set(paths).size !== paths.length) fail('campaign.specs', 'duplicate spec path');
-	const reference = text(raw.reference, 'campaign.reference');
-	const runs = integer(raw.runs, 'campaign.runs', 1, 20);
-	const order = raw.order === undefined ? 'interleaved' : raw.order === 'interleaved' || raw.order === 'grouped' ? raw.order : fail('campaign.order', 'interleaved or grouped');
-	const concurrency = raw.concurrency === undefined ? 1 : integer(raw.concurrency, 'campaign.concurrency', 1, 16);
-	const retries = raw.retries === undefined ? 0 : integer(raw.retries, 'campaign.retries', 0, 5);
-	if (!isObject(raw.budget)) return fail('campaign.budget', 'required object { usd, gradersUsd? }');
-	for (const key of Object.keys(raw.budget)) if (!['usd', 'gradersUsd'].includes(key)) fail(`campaign.budget.${key}`, 'unknown field');
-	const positive = (value: unknown, field: string) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fail(field, 'required number above 0'));
-	const budget = { usd: positive(raw.budget.usd, 'campaign.budget.usd'), ...(raw.budget.gradersUsd === undefined ? {} : { gradersUsd: positive(raw.budget.gradersUsd, 'campaign.budget.gradersUsd') }) };
+	const order = parsed.order ?? 'interleaved';
+	const concurrency = parsed.concurrency ?? 1;
+	const retries = parsed.retries ?? 0;
+	const budget = { usd: parsed.budget.usd, ...(parsed.budget.gradersUsd === undefined ? {} : { gradersUsd: parsed.budget.gradersUsd }) };
 
 	const specs = paths.map((path) => ({ path, spec: load(path) }));
 	const names = specs.map(({ spec }) => spec.name);
@@ -101,7 +108,7 @@ export function validateCampaign(raw: unknown, dir: string, load: (path: string)
 	const namesOf = ({ spec }: { spec: Spec }) => spec.configs.map((config) => config.name);
 	const common = namesOf(specs[0]).filter((config) => specs.every((entry) => namesOf(entry).includes(config)));
 	let configs: string[];
-	if (raw.configs === undefined) {
+	if (parsed.configs === undefined) {
 		// Without `configs`, a config that one spec has and another lacks is an error: it names the common ones to keep.
 		for (const entry of specs) {
 			const odd = namesOf(entry).filter((config) => !common.includes(config));
@@ -109,8 +116,7 @@ export function validateCampaign(raw: unknown, dir: string, load: (path: string)
 		}
 		configs = common;
 	} else {
-		if (!Array.isArray(raw.configs)) return fail('campaign.configs', 'required array of config names');
-		configs = (raw.configs as unknown[]).map((entry, index) => text(entry, `campaign.configs[${index}]`));
+		configs = parsed.configs;
 		if (new Set(configs).size !== configs.length) fail('campaign.configs', 'duplicate config name');
 		for (const config of configs) {
 			const lacking = specs.filter((entry) => !namesOf(entry).includes(config));
@@ -120,9 +126,8 @@ export function validateCampaign(raw: unknown, dir: string, load: (path: string)
 	if (!configs.includes(reference)) fail('campaign.reference', `${reference} is not one of the configs: ${configs.join(', ')}`);
 	if (configs.length < 2) fail('campaign.configs', 'a campaign compares at least two configs');
 	// Without `graders`, every grader of each spec runs.
-	if (raw.graders !== undefined) {
-		if (!Array.isArray(raw.graders)) return fail('campaign.graders', 'required array of grader names');
-		const graders = (raw.graders as unknown[]).map((entry, index) => text(entry, `campaign.graders[${index}]`));
+	if (parsed.graders !== undefined) {
+		const graders = parsed.graders;
 		if (new Set(graders).size !== graders.length) fail('campaign.graders', 'duplicate grader name');
 		for (const grader of graders) if (!specs.some(({ spec }) => spec.graders?.some((entry) => entry.name === grader))) fail('campaign.graders', `no spec has the grader ${grader}`);
 		for (const { spec } of specs) {
@@ -136,7 +141,7 @@ export function validateCampaign(raw: unknown, dir: string, load: (path: string)
 		spec.configs = configs.map((config) => spec.configs.find((entry) => entry.name === config)!);
 		spec.runs = runs;
 	}
-	return { name, specs, configs, reference, runs, order, concurrency, budget, retries, file: { ...raw, specs: paths } };
+	return { name, specs, configs, reference, runs, order, concurrency, budget, retries, file: { ...(raw as Record<string, unknown>), specs: paths } };
 }
 
 export type PlannedJob = { key: string; spec: string; config: string; index: number; id: string };
