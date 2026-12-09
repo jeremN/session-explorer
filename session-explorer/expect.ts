@@ -14,7 +14,7 @@ import { parseOrThrow } from '../core/zod.ts';
 // The metrics that a `count` rule can name: the behavior counts, then the metrics of an eval run. A real session has
 // the behavior counts only, so a rule on a run metric gives unknown there.
 export const COUNT_METRICS = [
-	'toolCalls', 'explore', 'edits', 'testRuns', 'testFailures', 'redGreenCycles', 'typeChecks', 'lintRuns', 'lintOnlyAtEnd', 'rereads', 'reruns', 'toolErrors', 'firstContextTokens',
+	'toolCalls', 'explore', 'edits', 'testRuns', 'testFailures', 'redGreenCycles', 'typeChecks', 'lintRuns', 'lintOnlyAtEnd', 'redAfterGreen', 'rereads', 'reruns', 'toolErrors', 'firstContextTokens',
 	'cost', 'billedTokens', 'cacheReadShare', 'errors', 'denials', 'outages', 'verified', 'failed', 'loops', 'retries', 'subagentCost', 'skillLoads'
 ] as const;
 // What a hidden part of the session makes a minimum (readers/reader.ts). `requests`: the tokens and the cost. `commands`:

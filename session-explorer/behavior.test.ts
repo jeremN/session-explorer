@@ -160,3 +160,15 @@ test('edited: the paths are relative to the first directory, after a cd too', ()
 	const session = rows([call('a', 'Edit', { file_path: '/r/web/a.ts' }), call('b', 'Edit', { file_path: '/r/web/b.ts' })]).map((row, index) => ({ ...row, cwd: index < 2 ? '/r' : '/r/web' }));
 	assert.deepEqual(behaviorOf(session).edited.files, ['web/a.ts', 'web/b.ts']);
 });
+
+test('redAfterGreen: 1 when a test passed and the last test failed, 0 else, absent with no test', () => {
+	const of = (calls: Array<Call & { id: string }>) => behaviorOf(rows(calls)).metrics.redAfterGreen;
+	assert.equal(of([bash('a', 'pnpm test', 'Tests  4 passed'), call('b', 'Edit', { file_path: '/r/a.ts' }), bash('c', 'pnpm test', 'ℹ fail 2')]), 1);
+	// Red, then green at the end: a fix, not a regression.
+	assert.equal(of([bash('a', 'pnpm test', 'ℹ fail 2'), bash('b', 'pnpm test', 'Tests  4 passed')]), 0);
+	// Green, red, then green again: the session ends green.
+	assert.equal(of([bash('a', 'pnpm test', 'Tests  4 passed'), bash('b', 'pnpm test', 'ℹ fail 1'), bash('c', 'pnpm test', 'ℹ fail 0')]), 0);
+	// Red from the start: never green.
+	assert.equal(of([bash('a', 'pnpm test', 'ℹ fail 1'), bash('b', 'pnpm test', 'ℹ fail 1')]), 0);
+	assert.equal(of([call('a', 'Edit', { file_path: '/r/a.ts' })]), undefined);
+});

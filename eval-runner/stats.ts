@@ -23,7 +23,7 @@ export type RunMetrics = {
 	skills: Record<string, number>;
 	// The behavior counts (session-explorer/behavior.ts). A run of an older eval has none: `pnpm eval:metrics` adds them.
 } & Partial<BehaviorMetrics>;
-export const BEHAVIOR_KEYS = ['toolCalls', 'explore', 'edits', 'testRuns', 'testFailures', 'redGreenCycles', 'typeChecks', 'lintRuns', 'lintOnlyAtEnd', 'rereads', 'reruns', 'toolErrors', 'firstContextTokens'] as const satisfies ReadonlyArray<keyof BehaviorMetrics>;
+export const BEHAVIOR_KEYS = ['toolCalls', 'explore', 'edits', 'testRuns', 'testFailures', 'redGreenCycles', 'typeChecks', 'lintRuns', 'lintOnlyAtEnd', 'redAfterGreen', 'rereads', 'reruns', 'toolErrors', 'firstContextTokens'] as const satisfies ReadonlyArray<keyof BehaviorMetrics>;
 export type RunRecord = {
 	id: string;
 	config: string;
