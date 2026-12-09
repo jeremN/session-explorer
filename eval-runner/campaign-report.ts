@@ -10,7 +10,9 @@ import { verdictOf } from './matrix.ts';
 import { median } from './stats.ts';
 import type { RunRecord } from './stats.ts';
 
-export type ReportEval = { name: string; runs: RunRecord[] };
+// `spec` and `baseSha`: what the runs measured, from eval.json. Two evals of the same name that differ there get a warning.
+type MeasuredSpec = { task: Record<string, unknown>; graders?: unknown; expectations?: unknown; fileExpectations?: unknown };
+export type ReportEval = { name: string; runs: RunRecord[]; spec?: MeasuredSpec; baseSha?: string };
 export type ReportOptions = { reference: string; resamples?: number; seed?: number };
 
 type Pair = { config: number; reference: number };
@@ -29,7 +31,8 @@ export type ExpectStat = { config: { passed: number; n: number }; reference: { p
 // `expectations`: absent when no run of the cell has a verdict.
 export type Cell = { n: Pair; pass: PassStat; metrics: Record<string, MetricStat>; graders: Record<string, FlagStat>; expectations?: Record<string, ExpectStat> };
 export type ConfigReport = { name: string; perSpec: Record<string, Cell>; pooled: Cell };
-export type Report = { reference: string; resamples: number; seed: number; specs: string[]; configs: ConfigReport[] };
+// `warnings`: absent when there is none.
+export type Report = { reference: string; resamples: number; seed: number; specs: string[]; configs: ConfigReport[]; warnings?: string[] };
 
 // The metrics of the table. A metric that no run has stays out of the cell: `turns` has no source yet.
 const METRICS: { key: string; pick: (run: RunRecord) => number | undefined }[] = [
@@ -161,13 +164,37 @@ function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resample
 	return { n, pass, metrics, graders, ...(Object.keys(expectations).length ? { expectations } : {}) };
 }
 
+// The fields of a spec that change what a run measures. The configs are not here: a campaign can add or remove one.
+// The summary and the category are labels.
+const MEASURED: { field: string; pick: (entry: ReportEval) => unknown }[] = [
+	{ field: 'baseSha', pick: (entry) => entry.baseSha },
+	...['prompt', 'promptFile', 'timeoutSec', 'setup', 'acceptance', 'hiddenTests', 'services', 'container'].map((key) => ({ field: `task.${key}`, pick: (entry: ReportEval) => entry.spec?.task[key] })),
+	{ field: 'graders', pick: (entry) => entry.spec?.graders },
+	{ field: 'expectations', pick: (entry) => [entry.spec?.expectations, entry.spec?.fileExpectations] }
+];
+
+// The fields where an eval differs from the first eval of the same name. An eval without its spec (an old caller) is no evidence.
+function driftOf(first: ReportEval, entry: ReportEval) {
+	if (!first.spec || !entry.spec) return [];
+	return MEASURED.filter(({ pick }) => JSON.stringify(pick(first)) !== JSON.stringify(pick(entry))).map(({ field }) => field);
+}
+
 export function buildReport(evals: ReportEval[], { reference, resamples = RESAMPLES, seed = SEED }: ReportOptions): Report {
 	// Two evals of the same spec (two campaigns) keep a row each: the second name gets " (2)", the third " (3)".
 	const seen = new Map<string, number>();
+	const firsts = new Map<string, ReportEval>();
+	const warnings: string[] = [];
 	evals = evals.map((entry) => {
 		const count = (seen.get(entry.name) ?? 0) + 1;
 		seen.set(entry.name, count);
-		return count === 1 ? entry : { ...entry, name: `${entry.name} (${count})` };
+		if (count === 1) {
+			firsts.set(entry.name, entry);
+			return entry;
+		}
+		const name = `${entry.name} (${count})`;
+		const drift = driftOf(firsts.get(entry.name) as ReportEval, entry);
+		if (drift.length) warnings.push(`${name} and ${entry.name} differ in ${drift.join(', ')}: they measure different things, and the pooled cell mixes them.`);
+		return { ...entry, name };
 	});
 	const named = new Set(evals.flatMap((entry) => entry.runs.map((run) => run.config)));
 	if (!named.has(reference)) throw new Error(`reference: no run of the config "${reference}"`);
@@ -182,7 +209,7 @@ export function buildReport(evals: ReportEval[], { reference, resamples = RESAMP
 		const pooled = cellOf(pairs, `${name}|pooled`, { resamples, seed });
 		if (pooled) configs.push({ name, perSpec, pooled });
 	}
-	return { reference, resamples, seed, specs: evals.map((entry) => entry.name), configs };
+	return { reference, resamples, seed, specs: evals.map((entry) => entry.name), configs, ...(warnings.length ? { warnings } : {}) };
 }
 
 const signed = (value: number, digits = 2) => `${value >= 0 ? '+' : '-'}${Math.abs(value).toFixed(digits)}`;
@@ -203,6 +230,7 @@ function ceilingLine(reference: string, rows: [string, { passed: number; n: numb
 // The text table: for each config, one line per spec and one pooled line, for the pass rate, each metric and each grader.
 export function renderReport(report: Report): string {
 	const lines: string[] = [`Report: each config against ${report.reference}. ${report.resamples} resamples, seed ${report.seed}. Intervals are 95 %.`];
+	for (const warning of report.warnings ?? []) lines.push(`Warning: ${warning}`);
 	for (const config of report.configs) {
 		const rows: [string, Cell][] = [...Object.entries(config.perSpec), ['pooled', config.pooled]];
 		const width = Math.max(...rows.map(([label]) => label.length)) + 2;
@@ -272,8 +300,8 @@ function main(argv: string[]): number {
 	const evals: ReportEval[] = [];
 	for (const dir of dirs) {
 		try {
-			const saved = JSON.parse(readFileSync(join(dir, 'eval.json'), 'utf8')) as { name: string; runs: RunRecord[] };
-			evals.push({ name: saved.name, runs: saved.runs });
+			const saved = JSON.parse(readFileSync(join(dir, 'eval.json'), 'utf8')) as ReportEval;
+			evals.push({ name: saved.name, runs: saved.runs, ...(saved.spec ? { spec: saved.spec } : {}), ...(saved.baseSha ? { baseSha: saved.baseSha } : {}) });
 		} catch {
 			console.error(`${dir}: cannot read eval.json`);
 			return 1;

@@ -229,3 +229,15 @@ test('an expectation that the reference passes on every run is a ceiling too', (
 	assert.equal(report.configs[0].perSpec.one.expectations?.tested.ceiling, true);
 	assert.match(renderReport(report), /expectation tested: runs that pass\n(?: {4}(?:one|pooled)[^\n]*\n){2} {4}ceiling: base passed every run of one \(4\/4\), pooled \(4\/4\)\./);
 });
+
+test('two evals of the same spec that measure different things give a warning that names the fields', () => {
+	const task = { prompt: 'Fix the bug.', timeoutSec: 600, acceptance: { command: 'pnpm test', timeoutSec: 60 }, summary: 'a label' };
+	const measured = (entry: ReportEval, extra: Partial<ReportEval> = {}): ReportEval => ({ ...entry, spec: { task }, baseSha: 'a'.repeat(40), ...extra });
+	const same = buildReport([measured(spec('one', 5, 3)), measured(spec('one', 4, 2), { spec: { task: { ...task, summary: 'another label' } } })], options);
+	assert.equal(same.warnings, undefined);
+	const moved = buildReport([measured(spec('one', 5, 3)), measured(spec('one', 4, 2), { baseSha: 'b'.repeat(40), spec: { task: { ...task, acceptance: { command: 'pnpm test:all', timeoutSec: 60 } }, graders: [{ name: 'review' }] } })], options);
+	assert.deepEqual(moved.warnings, ['one (2) and one differ in baseSha, task.acceptance, graders: they measure different things, and the pooled cell mixes them.']);
+	assert.match(renderReport(moved), /^Report: [^\n]*\nWarning: one \(2\) and one differ in baseSha, task\.acceptance, graders/);
+	// An eval without its spec is no evidence of a change.
+	assert.equal(buildReport([measured(spec('one', 5, 3)), spec('one', 4, 2)], options).warnings, undefined);
+});
