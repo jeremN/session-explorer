@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { buildReport, gateOf, renderGate, renderReport } from './campaign-report.ts';
+import { buildReport, gateFails, gateOf, renderGate, renderReport } from './campaign-report.ts';
 import type { ReportEval } from './campaign-report.ts';
 import type { RunRecord } from './stats.ts';
 
@@ -281,10 +281,10 @@ test('gate: a config fails only when its whole pooled interval is below -maxDrop
 	const failures = gateOf(worse);
 	assert.deepEqual(failures.map((failure) => [failure.config, failure.measure]), [['tested', 'pass rate']]);
 	assert.ok(failures[0].ci[1] < 0);
-	assert.match(renderGate(failures, 'base', 0), /^Gate: fail\. 1 measure has a pooled 95 % interval below 0 against base:\n {2}tested, pass rate: -83 pts \[/);
+	assert.match(renderGate(worse, failures, 0), /^Gate: fail\. 1 measure has a pooled 95 % interval below 0 against base:\n {2}tested, pass rate: -83 pts \[/);
 	// A drop of 83 points is inside a tolerance of 90 points.
 	assert.deepEqual(gateOf(worse, 0.9), []);
-	assert.equal(renderGate([], 'base', 0.05), 'Gate: pass. No config has a pooled 95 % interval below -5 pts against base.');
+	assert.equal(renderGate(buildReport(evals, options), [], 0.05), 'Gate: pass. No config has a pooled 95 % interval below -5 pts against base.');
 	// A better config, and a drop that the interval does not confirm, pass.
 	assert.deepEqual(gateOf(buildReport(evals, options)), []);
 	assert.deepEqual(gateOf(buildReport([spec('one', 3, 4)], options)), []);
@@ -321,4 +321,16 @@ test('gate: the command prints the verdict and exits 1 on a sure drop, 0 else, 2
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test('gate: no compared config fails the gate, and the drift warnings come with the gate line', () => {
+	const onlyReference: ReportEval = { name: 'one', runs: [run('base', 1, true), run('base', 2, true), { ...run('tested', 1, true), status: 'skipped' }] };
+	const empty = buildReport([onlyReference], options);
+	assert.equal(empty.configs.length, 0);
+	assert.equal(gateFails(empty, gateOf(empty)), true);
+	assert.match(renderGate(empty, [], 0), /^Gate: fail\. No config was compared against base/);
+	const task = { prompt: 'Fix the bug.', acceptance: { command: 'pnpm test', timeoutSec: 60 } };
+	const drifted = buildReport([{ ...spec('one', 5, 3), spec: { task } }, { ...spec('one', 4, 2), spec: { task: { ...task, prompt: 'Another task.' } } }], options);
+	assert.equal(gateFails(drifted, gateOf(drifted)), false);
+	assert.match(renderGate(drifted, [], 0), /^Gate: pass\.[^\n]*\n {2}Warning: one \(2\) and one differ in task\.prompt/);
 });
