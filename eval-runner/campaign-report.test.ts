@@ -256,3 +256,17 @@ test('consistency needs 2 runs on each side of a spec', () => {
 	assert.equal(buildReport([single], options).configs[0].pooled.pass.consistency, undefined);
 	assert.doesNotMatch(renderReport(buildReport([single], options)), /pass\^k/);
 });
+
+test('cost per passing run: the cost of every counted run over the runs that pass, per side', () => {
+	// tested: 6 runs at 1.00 to 1.05 $, 5 pass. base: 6 runs at 2.00 to 2.05 $, 3 pass.
+	const report = buildReport([spec('one', 5, 3)], options);
+	const perPass = report.configs[0].pooled.pass.costPerPass;
+	near(perPass?.config ?? 0, 6.15 / 5, 1e-4);
+	near(perPass?.reference ?? 0, 12.15 / 3, 1e-4);
+	assert.match(renderReport(report), /cost per passing run: tested 1\.23 \$, base 4\.05 \$\./);
+	const none = buildReport([spec('one', 5, 0)], options);
+	assert.equal(none.configs[0].pooled.pass.costPerPass?.reference, null);
+	assert.match(renderReport(none), /base no pass\./);
+	const free: ReportEval = { name: 'one', runs: [run('tested', 1, true), run('base', 1, false)] };
+	assert.equal(buildReport([free], options).configs[0].pooled.pass.costPerPass, undefined);
+});

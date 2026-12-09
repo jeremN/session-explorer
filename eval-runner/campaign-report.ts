@@ -22,7 +22,10 @@ type Pair = { config: number; reference: number };
 // `consistency`: per side, the specs where every run passes (pass^k) and where at least one run passes (pass@k), out of
 // the specs with at least 2 judged runs on both sides. Absent when no spec has them.
 export type Consistency = { specs: number; every: Pair; some: Pair };
-export type PassStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; visible?: number; infra?: Pair; ceiling?: true; consistency?: Consistency };
+// `costPerPass`: per side, the cost of all the counted runs over the runs that pass. null: no run passes. Absent when no
+// run has a cost.
+export type CostPerPass = { config: number | null; reference: number | null };
+export type PassStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; visible?: number; infra?: Pair; ceiling?: true; consistency?: Consistency; costPerPass?: CostPerPass };
 // `config` and `reference`: the median of the values. `diff`: the stratified difference of the medians.
 export type MetricStat = { config: number; reference: number; n: Pair; diff: number; p: number; ci: [number, number] };
 // `findings`: the mean count of findings per run, a finer signal than the share of flagged runs when the verdict of a
@@ -93,6 +96,15 @@ function consistencyOf(pairs: Pairing[]): { consistency?: Consistency } {
 	return { consistency: { specs: repeated.length, every: count((runs) => passes(runs) === runs.length), some: count((runs) => passes(runs) > 0) } };
 }
 
+// A failed run costs too: the cost of a pass holds the cost of the failures around it. An infra failure costs as well.
+function costPerPassOf(pairs: Pairing[], passed: Pair): { costPerPass?: CostPerPass } {
+	const costs = (side: 'config' | 'reference') => pairs.flatMap((pair) => pair[side].map((run) => run.metrics?.cost).filter((cost): cost is number => typeof cost === 'number'));
+	const spent = { config: costs('config'), reference: costs('reference') };
+	if (!spent.config.length && !spent.reference.length) return {};
+	const per = (side: 'config' | 'reference') => (passed[side] === 0 ? null : Math.round((total(spent[side]) / passed[side]) * 10_000) / 10_000);
+	return { costPerPass: { config: per('config'), reference: per('reference') } };
+}
+
 function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resamples: number; seed: number }): Cell | undefined {
 	const draws = (what: string, stat: Stat) => ({ stat, resamples, seed: seedOf(seed, `${label}|${what}`) });
 	// An infra failure says nothing about the agent. Its cost and its diff still do: the metrics and the grades keep the run.
@@ -118,7 +130,8 @@ function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resample
 		...(visible === undefined ? {} : { visible }),
 		...(infra.config + infra.reference === 0 ? {} : { infra }),
 		...(passed.reference === n.reference ? { ceiling: true as const } : {}),
-		...consistencyOf(kept)
+		...consistencyOf(kept),
+		...costPerPassOf(pairs, passed)
 	};
 
 	const metrics: Record<string, MetricStat> = {};
@@ -254,6 +267,11 @@ export function renderReport(report: Report): string {
 			lines.push(`    ${label.padEnd(width)}${`${pass.config.passed}/${pass.config.n}`.padStart(6)} ${percent(rate(pass.config, pass.config.passed)).padStart(6)} vs ${`${pass.reference.passed}/${pass.reference.n}`.padStart(5)} ${percent(rate(pass.reference, pass.reference.passed)).padStart(6)}   ${points(pass.diff)} [${points(pass.ci[0])}, ${points(pass.ci[1])}]  Fisher ${pText(pass.p)}  ${powerText(pass.power, pass.diff)}${pass.infra ? `  infra failures left out: ${pass.infra.config} and ${pass.infra.reference} (as failures: ${pass.config.passed}/${pass.config.n + pass.infra.config} vs ${pass.reference.passed}/${pass.reference.n + pass.infra.reference})` : ''}`);
 		}
 		lines.push(...ceilingLine(report.reference, rows.map(([label, cell]) => [label, cell.pass.ceiling ? cell.pass.reference : undefined])));
+		const perPass = config.pooled.pass.costPerPass;
+		if (perPass) {
+			const money = (value: number | null) => (value === null ? 'no pass' : `${value.toFixed(value < 0.01 ? 4 : 2)} $`);
+			lines.push(`    cost per passing run: ${config.name} ${money(perPass.config)}, ${report.reference} ${money(perPass.reference)}.`);
+		}
 		const consistency = config.pooled.pass.consistency;
 		if (consistency) {
 			const { specs, every, some } = consistency;
