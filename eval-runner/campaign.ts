@@ -514,7 +514,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	}
 
 	try {
-		report = buildReport([...states.values()].map((state) => ({ name: state.prepared.spec.name, runs: state.runs })), { reference: campaign.reference });
+		report = buildReport([...states.values()].map((state) => ({ name: state.prepared.spec.name, runs: state.runs, spec: state.prepared.spec, baseSha: state.prepared.baseSha })), { reference: campaign.reference });
 		console.log(`\n${renderReport(report)}`);
 	} catch (error) {
 		console.log(`No report: ${(error as Error).message}`);
