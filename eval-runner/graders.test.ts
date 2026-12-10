@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 import { addedLines, findingsOf, lineRanges, selectFiles } from './graders/mutation-lib.mjs';
-import { buildPrompt, parseFindings } from './graders/review-prompt.mjs';
+import { buildPrompt, parseAnswer, parseFindings } from './graders/review-prompt.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'graders-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -38,6 +38,23 @@ test('parseFindings takes the last findings object', () => {
 	assert.deepEqual(parseFindings('x {"findings":[1]} y {"findings":[{"file":"a","line":1}]}'), [{ file: 'a', line: 1 }]);
 	assert.deepEqual(parseFindings('x\n{\n  "findings": [\n    { "file": "a", "line": 1 }\n  ]\n}\n'), [{ file: 'a', line: 1 }]);
 	assert.throws(() => parseFindings('no json here'), /no findings object in the answer/);
+});
+
+test('the prompt asks for an unknown verdict with a reason in place of a guess', () => {
+	assert.match(buildPrompt('+x', {}), /If you cannot judge the change[^\n]*do not guess[^\n]*\{"findings": \[\], "verdict": "unknown", "reason": "one sentence"\}/);
+});
+
+test('parseAnswer keeps the verdict unknown and its reason of the last findings object', () => {
+	assert.deepEqual(parseAnswer('x {"findings":[], "verdict":"unknown", "reason":"the diff is cut"}'), { findings: [], verdict: 'unknown', reason: 'the diff is cut' });
+	assert.deepEqual(parseAnswer('{"findings":[{"file":"a"}]}'), { findings: [{ file: 'a' }] });
+	assert.throws(() => parseAnswer('no json here'), /no findings object in the answer/);
+});
+
+test('review.mjs passes the verdict unknown and its reason to eval-runner', () => {
+	const answer = JSON.stringify({ result: 'cannot tell {"findings":[],"verdict":"unknown","reason":"the diff is cut"}', total_cost_usd: 0.1, num_turns: 1 });
+	const result = runGrader('review.mjs', fakeBin('claude', `cat <<'JSON'\n${answer}\nJSON`));
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout), { findings: [], verdict: 'unknown', reason: 'the diff is cut', costUsd: 0.1 });
 });
 
 test('review.mjs prints the findings and the cost of claude', () => {
@@ -81,6 +98,13 @@ test('review-codex.mjs reads the last message file', () => {
 		const again = readFileSync(join(bin, 'argv'), 'utf8').split('\n');
 		assert.equal(again[again.indexOf('--sandbox') + 1], sandbox, value);
 	}
+});
+
+test('review-codex.mjs passes the verdict unknown and its reason to eval-runner', () => {
+	const bin = fakeBin('codex', `while [ "$#" -gt 0 ]; do if [ "$1" = --output-last-message ]; then printf '{"findings":[],"verdict":"unknown","reason":"no context"}' > "$2"; fi; shift; done`);
+	const result = runGrader('review-codex.mjs', bin);
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout), { findings: [], verdict: 'unknown', reason: 'no context', costUsd: 0 });
 });
 
 test('review-codex.mjs gives Codex a home with only the login, and no web search or project doc', () => {

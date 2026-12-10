@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync }
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { buildPrompt, fail, parseFindings, promptOptions, spawnError } from './review-prompt.mjs';
+import { buildPrompt, fail, parseAnswer, promptOptions, spawnError } from './review-prompt.mjs';
 
 if (!process.env.EVAL_DIFF) fail('EVAL_DIFF is not set: eval-runner sets it when it runs a grader.');
 const prompt = buildPrompt(readFileSync(process.env.EVAL_DIFF, 'utf8'), promptOptions(process.env));
@@ -38,10 +38,10 @@ if (error) fail(error);
 if (!text) fail('codex wrote no last message.');
 const tokens = /tokens used\s*\n?\s*([\d,]+)/i.exec(result.stderr ?? '');
 process.stderr.write(`codex tokens: ${tokens ? tokens[1] : 'unknown'}\n${text}\n`);
-let findings;
+let answer;
 try {
-	findings = parseFindings(text);
+	answer = parseAnswer(text);
 } catch (parseError) {
 	fail(parseError.message);
 }
-console.log(JSON.stringify({ findings, costUsd: 0 }));
+console.log(JSON.stringify({ ...answer, costUsd: 0 }));

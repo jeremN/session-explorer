@@ -164,6 +164,29 @@ test('score: with samples, a bug is found when more than half of the ok samples 
 	assert.deepEqual([score.clean.hits, score.clean.n], [0, 2]);
 });
 
+test('score: an unknown grade misses the bugs of its case, and a clean case with one counts in no clean rate', () => {
+	const unsure = (reason: string): Grade => ({ status: 'ok', findings: [], unknown: reason });
+	const grades: Record<string, Grade> = {
+		'two-bugs': unsure('the diff is too large to read'),
+		'one-bug': ok([finding('c.js', 5)]),
+		'clean-a': unsure('no context'),
+		'clean-b': ok([finding('q.js', 2)])
+	};
+	const score = scoreGrader(cases.slice(0, 4), 'review', grades, 3);
+	// A grader that cannot judge finds nothing: the two bugs count as missed.
+	assert.deepEqual([score.recall.hits, score.recall.n], [1, 3]);
+	// A clean case that the grader cannot judge is no false alarm and no pass: it is out of the clean rate.
+	assert.deepEqual([score.clean.hits, score.clean.n], [1, 1]);
+	assert.deepEqual(score.unknown, ['two-bugs', 'clean-a']);
+	assert.deepEqual(score.cases.find((entry) => entry.id === 'two-bugs'), { id: 'two-bugs', status: 'ok', found: [], missed: [0, 1], falseFindings: 0, unknown: 'the diff is too large to read' });
+	const text = renderCalibration({ name: 'toy-review', tolerance: 3, cases: cases.slice(0, 4), scores: [score] });
+	assert.match(text, /\. Unknown: two-bugs, clean-a\./);
+	assert.match(text, /\n {2}two-bugs +unknown: the diff is too large to read, found 0\/2/);
+	assert.match(text, /\n {2}clean-a +clean, unknown: no context/);
+	// Without an unknown grade, the field is absent.
+	assert.equal('unknown' in scoreGrader(cases.slice(1, 2), 'review', grades, 3), false);
+});
+
 test('render: one block per grader with the counts, the intervals and a line per case', () => {
 	const grades: Record<string, Grade> = { 'two-bugs': ok([finding('a.js', 10)]), 'one-bug': ok([]), 'clean-a': ok([]), 'clean-b': ok([finding('x.js', 1, 'important')]), broken: { status: 'timeout', findings: [] } };
 	const text = renderCalibration({ name: 'toy-review', tolerance: 3, cases, scores: [scoreGrader(cases, 'review', grades, 3)] });

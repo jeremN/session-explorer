@@ -110,10 +110,12 @@ export function wilson(hits: number, n: number, z = 1.959964): [number, number] 
 
 export type Rate = { hits: number; n: number; low: number; high: number };
 // `found` and `missed`: indexes in the bugs of the case. `falseFindings`: the findings that match no bug, a mean over the
-// ok samples. A case whose grade is not ok gets no count.
-export type CaseScore = { id: string; status: Grade['status'] | 'missing'; found: number[]; missed: number[]; falseFindings: number; flagged?: boolean; note?: string };
-// `foundAs`: the severity of the finding that found each bug. `ungraded`: the cases with no ok grade.
-export type GraderScore = { grader: string; recall: Rate; falsePerCase: number; clean: Rate; foundAs: Record<string, number>; ungraded: string[]; cases: CaseScore[] };
+// ok samples. A case whose grade is not ok gets no count. `unknown`: the reason why the grader cannot judge the case. Its
+// bugs count as missed, and a clean case with it counts in no clean rate.
+export type CaseScore = { id: string; status: Grade['status'] | 'missing'; found: number[]; missed: number[]; falseFindings: number; flagged?: boolean; unknown?: string; note?: string };
+// `foundAs`: the severity of the finding that found each bug. `ungraded`: the cases with no ok grade. `unknown`: the
+// cases that the grader cannot judge, absent when there is none.
+export type GraderScore = { grader: string; recall: Rate; falsePerCase: number; clean: Rate; foundAs: Record<string, number>; ungraded: string[]; unknown?: string[]; cases: CaseScore[] };
 
 const rateOf = (hits: number, n: number): Rate => {
 	const [low, high] = wilson(hits, n);
@@ -143,14 +145,16 @@ function scoreCase(entry: CalibrationCase, grade: Grade | undefined, tolerance: 
 	});
 	const unmatched = samples.reduce((sum, sample) => sum + of(sample).filter((finding) => !entry.bugs.some((bug) => matches(finding, bug, tolerance))).length, 0);
 	const falseFindings = samples.length ? Math.round((unmatched / samples.length) * 10_000) / 10_000 : 0;
-	return { score: { id: entry.id, status: 'ok', found, missed, falseFindings, flagged: grade.flagged ?? grade.findings.length > 0 }, severities };
+	const verdict = grade.unknown === undefined ? { flagged: grade.flagged ?? grade.findings.length > 0 } : { unknown: grade.unknown };
+	return { score: { id: entry.id, status: 'ok', found, missed, falseFindings, ...verdict }, severities };
 }
 
 export function scoreGrader(cases: CalibrationCase[], grader: string, grades: Record<string, Grade | undefined>, tolerance: number): GraderScore {
 	const scored = cases.map((entry) => ({ entry, ...scoreCase(entry, grades[entry.id], tolerance) }));
 	const graded = scored.filter(({ score }) => score.status === 'ok');
 	const buggy = graded.filter(({ entry }) => entry.bugs.length > 0);
-	const clean = graded.filter(({ entry }) => entry.bugs.length === 0);
+	const clean = graded.filter(({ entry, score }) => entry.bugs.length === 0 && score.unknown === undefined);
+	const unknown = graded.filter(({ score }) => score.unknown !== undefined).map(({ entry }) => entry.id);
 	const foundAs: Record<string, number> = {};
 	for (const severity of graded.flatMap(({ severities }) => severities)) foundAs[severity] = (foundAs[severity] ?? 0) + 1;
 	const falseTotal = graded.reduce((sum, { score }) => sum + score.falseFindings, 0);
@@ -164,6 +168,7 @@ export function scoreGrader(cases: CalibrationCase[], grader: string, grades: Re
 		clean: rateOf(clean.filter(({ score }) => score.flagged).length, clean.length),
 		foundAs,
 		ungraded: scored.filter(({ score }) => score.status !== 'ok').map(({ entry }) => entry.id),
+		...(unknown.length ? { unknown } : {}),
 		cases: scored.map(({ score }) => score)
 	};
 }
@@ -184,11 +189,12 @@ export function renderCalibration({ name, tolerance, cases, scores, stale = [] }
 		const foundAs = Object.entries(score.foundAs).map(([severity, count]) => `${severity} ${count}`).join(', ');
 		lines.push(
 			'',
-			`${score.grader}: recall ${rateText(score.recall)}, false findings ${number(score.falsePerCase)} per case, clean cases flagged ${rateText(score.clean)}.${foundAs ? ` Found as: ${foundAs}.` : ''}${score.ungraded.length ? ` Not graded: ${score.ungraded.join(', ')}.` : ''}`
+			`${score.grader}: recall ${rateText(score.recall)}, false findings ${number(score.falsePerCase)} per case, clean cases flagged ${rateText(score.clean)}.${foundAs ? ` Found as: ${foundAs}.` : ''}${score.ungraded.length ? ` Not graded: ${score.ungraded.join(', ')}.` : ''}${score.unknown ? ` Unknown: ${score.unknown.join(', ')}.` : ''}`
 		);
 		for (const entry of cases) {
 			const own = score.cases.find((item) => item.id === entry.id) as CaseScore;
-			const what = own.status !== 'ok' ? `${own.status}${own.note ? `: ${own.note}` : ''}` : entry.bugs.length ? `found ${own.found.length}/${entry.bugs.length}, false findings ${number(own.falseFindings)}` : `clean, ${own.flagged ? 'flagged' : 'not flagged'}, false findings ${number(own.falseFindings)}`;
+			const unsure = own.unknown === undefined ? '' : `unknown: ${own.unknown}, `;
+			const what = own.status !== 'ok' ? `${own.status}${own.note ? `: ${own.note}` : ''}` : entry.bugs.length ? `${unsure}found ${own.found.length}/${entry.bugs.length}, false findings ${number(own.falseFindings)}` : `clean, ${unsure || `${own.flagged ? 'flagged' : 'not flagged'}, `}false findings ${number(own.falseFindings)}`;
 			lines.push(`  ${entry.id.padEnd(width)}${what}`);
 		}
 	}
