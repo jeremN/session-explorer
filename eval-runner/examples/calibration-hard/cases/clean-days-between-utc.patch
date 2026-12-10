@@ -1,18 +1,32 @@
 diff --git a/src/dates.js b/src/dates.js
-index 2bb3643..055633d 100644
+index 2bb3643..50d5249 100644
 --- a/src/dates.js
 +++ b/src/dates.js
-@@ -31,9 +31,11 @@ export function endOfMonth(date) {
+@@ -31,9 +31,12 @@ export function endOfMonth(date) {
  	return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0));
  }
  
 -// Whole days from a to b. b before a gives a negative count.
-+// Whole days from a to b. b before a gives a negative count. Only the UTC day counts: a time of day is ignored.
-+const dayNumber = (date) => Math.floor(date.getTime() / DAY_MS);
++// Whole days from a to b. b before a gives a negative count. a and b are dates or day strings ("2026-03-31"): a day
++// string is a UTC day, read by parseDay, so an invalid day throws.
++const asDate = (value) => (typeof value === 'string' ? parseDay(value) : value);
 +
  export function daysBetween(a, b) {
 -	return Math.round((b.getTime() - a.getTime()) / DAY_MS);
-+	return dayNumber(b) - dayNumber(a);
++	return Math.round((asDate(b).getTime() - asDate(a).getTime()) / DAY_MS);
  }
  
  // The billing period that holds a day, for a plan that renews on `anchor` (a day of the month, 1 to 31).
+diff --git a/tests/dates.test.js b/tests/dates.test.js
+index 8bf3337..2854755 100644
+--- a/tests/dates.test.js
++++ b/tests/dates.test.js
+@@ -27,6 +27,8 @@ test('endOfMonth and daysBetween', () => {
+ 	assert.equal(formatDay(endOfMonth(day('2024-02-10'))), '2024-02-29');
+ 	assert.equal(daysBetween(day('2026-03-01'), day('2026-03-31')), 30);
+ 	assert.equal(daysBetween(day('2026-03-31'), day('2026-03-01')), -30);
++	assert.equal(daysBetween('2026-03-01', day('2026-03-31')), 30);
++	assert.throws(() => daysBetween('2026-02-30', '2026-03-01'), /no such day/);
+ });
+ 
+ test('periodOf finds the period of a day for an anchor', () => {

@@ -83,8 +83,8 @@ test('calibrate scores the hard set end to end with the fake grader', async () =
 	assert.deepEqual(score.cases.find((entry: { id: string }) => entry.id === 'webhook-replay').missed, [1]);
 });
 
-// A grader remark on a clean case of the first pass was a real defect, six times. Each check below holds the behavior of
-// the base that the clean patch must keep: a new failure here means a clean case is not clean.
+// A grader remark on a clean case was a real defect, six times in the first run and four times in the second. Each check
+// below holds the behavior of the base that the clean patch must keep: a new failure here means a clean case is not clean.
 const KEEPS_BASE = `
 const m = (path) => import(\`\${process.cwd()}/src/\${path}\`);
 const out = {};
@@ -97,6 +97,16 @@ out.header = Object.keys((await m('webhooks.js')).parseHeader('t=1,v1=' + 'a'.re
 const day = (year, month, date) => { const value = new Date(0); value.setUTCFullYear(year, month, date); return value; };
 out.days = (await m('dates.js')).daysBetween(day(99, 11, 31), day(100, 0, 1));
 out.truncate = await (async () => { try { (await m('text.js')).truncate(undefined, 20); return 'no error'; } catch (error) { return error.constructor.name; } })();
+const a = 'a'.repeat(64);
+const b = 'b'.repeat(64);
+const { parseHeader } = await m('webhooks.js');
+out.lastV1 = parseHeader('t=1,v1=' + a + ',v1=' + b)?.signature === b;
+out.bareT = parseHeader('t,v1=' + a) === undefined;
+out.lastBad = parseHeader('t=1,v1=' + a + ',v1=zz') === undefined;
+const text = await m('text.js');
+out.numberLabel = [text.truncate(1234, 20), text.padLabel(1234, 6)];
+out.exactTie = (await m('money.js')).allocate(1000000000, [1000000002, 1000000000]);
+out.timeOfDay = (await m('dates.js')).daysBetween(new Date('2026-01-31T15:00Z'), new Date('2026-03-02'));
 out.store = await (async () => { try { (await m('store.js')).createStore('x').put({ id: 0n }); return 'no error'; } catch (error) { return error.message.startsWith('a record needs an id'); } })();
 console.log(JSON.stringify(out));
 `;
@@ -105,12 +115,27 @@ test('each clean patch keeps the toy tests green and the base behavior that a gr
 	const calibration = loadCalibration(join(SET, 'calibration.json'));
 	const repo = makeToy(join(mkdtempSync(join(tmpdir(), 'calibrate-hard-clean-')), 'toy-repo'), 'calibration-hard');
 	const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
-	const expected = { http: 1, allocate: [2, 0, 0], header: true, days: 1, truncate: 'TypeError', store: true };
+	const expected = {
+		http: 1,
+		allocate: [2, 0, 0],
+		header: true,
+		days: 1,
+		truncate: 'TypeError',
+		lastV1: true,
+		bareT: true,
+		lastBad: true,
+		numberLabel: [1234, '1234      '],
+		exactTie: [500000001, 499999999],
+		timeOfDay: 29,
+		store: true,
+	};
+	// The largest remainder rule changes this split on purpose: the exact remainders give the cent to the second part.
+	const changed: Record<string, Partial<typeof expected>> = { 'clean-allocate-largest-remainder': { exactTie: [500000000, 500000000] } };
 	for (const entry of calibration.cases.filter((item) => !item.bugs.length)) {
 		git('apply', entry.patch);
 		execFileSync(process.execPath, ['--test', 'tests/'], { cwd: repo, stdio: 'pipe' });
 		const seen = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', KEEPS_BASE], { cwd: repo, encoding: 'utf8' }));
-		assert.deepEqual(seen, expected, entry.id);
+		assert.deepEqual(seen, { ...expected, ...changed[entry.id] }, entry.id);
 		git('checkout', '--', '.');
 		git('clean', '-fdq');
 	}

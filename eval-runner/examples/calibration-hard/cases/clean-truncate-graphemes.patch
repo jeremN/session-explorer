@@ -1,5 +1,5 @@
 diff --git a/src/text.js b/src/text.js
-index 574acef..4f06f75 100644
+index 574acef..1a2cb6b 100644
 --- a/src/text.js
 +++ b/src/text.js
 @@ -1,8 +1,18 @@
@@ -10,9 +10,9 @@ index 574acef..4f06f75 100644
 +// same way, so the receipt columns stay aligned.
 +const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
 +
-+// A label that is not a string throws, as Array.from did: a missing label must not print as "undefined".
++// A label that is not a string goes to Array.from, as before: a missing label still throws, a number counts no character.
 +function charactersOf(label) {
-+	if (typeof label !== 'string') throw new TypeError(`a label must be a string, got ${typeof label}`);
++	if (typeof label !== 'string') return Array.from(label);
 +	return Array.from(graphemes.segment(label), (part) => part.segment);
 +}
 +

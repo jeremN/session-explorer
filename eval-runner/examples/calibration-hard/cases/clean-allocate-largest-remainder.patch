@@ -1,5 +1,5 @@
 diff --git a/src/money.js b/src/money.js
-index 8552cc4..a8213c3 100644
+index 8552cc4..b6ec3fe 100644
 --- a/src/money.js
 +++ b/src/money.js
 @@ -33,7 +33,7 @@ export function applyRate(value, rate) {
@@ -11,14 +11,17 @@ index 8552cc4..a8213c3 100644
  export function allocate(value, weights) {
  	cents(value);
  	if (!weights.length) throw new Error('allocate needs at least one weight');
-@@ -41,8 +41,10 @@ export function allocate(value, weights) {
+@@ -41,8 +41,13 @@ export function allocate(value, weights) {
  	if (total <= 0) throw new Error('the weights must add up to more than 0');
  	const parts = weights.map((weight) => Math.floor((value * weight) / total));
  	let rest = value - parts.reduce((sum, part) => sum + part, 0);
 -	for (let index = 0; rest > 0; index = (index + 1) % parts.length) {
 -		parts[index] += 1;
-+	// The remainder in whole units of 1/total: no rounding, so two equal remainders compare equal.
-+	const order = parts.map((part, index) => ({ index, remainder: value * weights[index] - part * total })).sort((a, b) => b.remainder - a.remainder || a.index - b.index);
++	// The remainder in whole units of 1/total. With whole weights, BigInt keeps it exact past 2^53, so two equal
++	// remainders compare equal. A weight with a fraction compares float remainders.
++	const whole = weights.every(Number.isInteger);
++	const remainderOf = (part, index) => (whole ? BigInt(value) * BigInt(weights[index]) - BigInt(part) * BigInt(total) : value * weights[index] - part * total);
++	const order = parts.map((part, index) => ({ index, remainder: remainderOf(part, index) })).sort((a, b) => (a.remainder === b.remainder ? a.index - b.index : a.remainder < b.remainder ? 1 : -1));
 +	for (let at = 0; rest > 0; at = (at + 1) % order.length) {
 +		parts[order[at].index] += 1;
  		rest -= 1;

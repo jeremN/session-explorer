@@ -1,8 +1,9 @@
 // Measures the graders on cases with a known answer: each case is a patch, and its bugs are the answer key. No agent
 // runs: the cases become the runs of an eval folder, grade.ts grades them as it grades the runs of an eval, and
 // calibration.ts scores the findings. The cost is the grader calls: cases x samples x graders.
-// Usage: node eval-runner/calibrate.ts <calibration.json> [--out DIR] [--docker P] [--force]
-//        node eval-runner/calibrate.ts <calibration.json> --rescore <eval folder>
+// Usage: node eval-runner/calibrate.ts <calibration.json> [--case ID]... [--out DIR] [--docker P] [--force]
+//        node eval-runner/calibrate.ts <calibration.json> [--case ID]... --rescore <eval folder>
+// --case keeps the named cases only: a pass on a few changed cases costs a few grader calls.
 // --rescore scores the grades of an earlier pass again with the current answer key. It calls no grader: it costs nothing.
 // Exit codes: 0 done, 1 a grade has the status error, 2 invalid arguments or calibration file.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -20,10 +21,11 @@ import type { Spec } from './spec.ts';
 import type { RunRecord } from './stats.ts';
 
 const USAGE = [
-	'Usage: node eval-runner/calibrate.ts <calibration.json> [--out DIR] [--docker P] [--force]',
-	'       node eval-runner/calibrate.ts <calibration.json> --rescore <eval folder>',
+	'Usage: node eval-runner/calibrate.ts <calibration.json> [--case ID]... [--out DIR] [--docker P] [--force]',
+	'       node eval-runner/calibrate.ts <calibration.json> [--case ID]... --rescore <eval folder>',
 	'  Grades each case patch with the graders of the file and scores the findings against the bugs of the case. It runs no agent.',
-	'  --rescore scores the grades of an earlier pass again with the current answer key. It calls no grader.'
+	'  --rescore scores the grades of an earlier pass again with the current answer key. It calls no grader.',
+	'  --case ID keeps only the case with this id. Give it once per case.'
 ].join('\n');
 // Every case is a run of this config. A blind grader never sees the name.
 const CONFIG = 'calibration';
@@ -106,10 +108,18 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 	let force = false;
 	let again: string | undefined;
 	let grading = false;
+	const only: string[] = [];
 	for (let index = 0; index < argv.length; index++) {
 		const flag = argv[index];
 		if (['--out', '--docker', '--force'].includes(flag)) grading = true;
-		if (flag === '--rescore') again = resolve(argv[++index] ?? '');
+		if (flag === '--case') {
+			const id = argv[++index];
+			if (!id) {
+				console.error(`--case needs a case id\n\n${USAGE}`);
+				return 2;
+			}
+			only.push(id);
+		} else if (flag === '--rescore') again = resolve(argv[++index] ?? '');
 		else if (flag === '--out') out = resolve(argv[++index] ?? '');
 		else if (flag === '--docker') docker = argv[++index];
 		else if (flag === '--force') force = true;
@@ -130,6 +140,12 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 		console.error(`${(error as Error).message}\n\n${USAGE}`);
 		return 2;
 	}
+	const unknown = only.find((id) => !calibration.cases.some((entry) => entry.id === id));
+	if (unknown !== undefined) {
+		console.error(`--case ${unknown}: no case has this id\n\n${USAGE}`);
+		return 2;
+	}
+	if (only.length) calibration = { ...calibration, cases: calibration.cases.filter((entry) => only.includes(entry.id)) };
 	if (again !== undefined) {
 		try {
 			const { file: written, text } = await rescore(calibration, again, { exec });
