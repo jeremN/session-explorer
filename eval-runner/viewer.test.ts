@@ -153,6 +153,11 @@ test('the comparison has one row per grader: the runs with findings out of the g
 	const other = html.split('<th scope="row">Constats &lt;b&gt;</th>')[1].split('</tr>')[0].split('<td');
 	assert.match(other[1], /data-tone="negative"[^>]*>2\/2</);
 	assert.match(other[2], /—/);
+	assert.doesNotMatch(html, /inconnu/);
+	// A grade that cannot judge is out of the graded runs: the cell counts it apart.
+	Object.assign(data.configs[1], { grades: { review: { graded: 2, withFindings: 0, findings: 0, bySeverity: {}, unknown: 1 } } });
+	const unsure = renderEval(data).split('<th scope="row">Constats review</th>')[1].split('</tr>')[0].split('<td');
+	assert.match(unsure[2], />0\/2<.*1 inconnu</);
 });
 
 test('a run with steps shows one band cell per step, by its class, and the panel has one legend', () => {
@@ -289,6 +294,11 @@ test('a campaign cell gives the findings per run of each grader, and skips a gra
 	const cumul = renderCampaign(data).split('<tbody>')[1].split('<td').at(-1)!.split('</td>')[0];
 	assert.match(cumul, /remarques review-&lt;lite&gt;<\/span> <span class="pill" data-tone="positive">−0\.80<\/span> <span class="ev-range">\[−1\.50, −0\.20\]<\/span> <span class="ev-range">p 0\.06/);
 	assert.doesNotMatch(cumul, /remarques old/);
+	assert.doesNotMatch(cumul, /inconnu/);
+	// The grades that cannot judge are out of the counts: the cell names them.
+	pooled.graders = { review: { ...flags, unknown: { config: 2, reference: 0 } } };
+	const unsure = renderCampaign(data).split('<tbody>')[1].split('<td').at(-1)!.split('</td>')[0];
+	assert.match(unsure, /review : 2 contre 0 inconnus, hors des comptes/);
 });
 
 test('a campaign with no report says so, and the list links each campaign', () => {

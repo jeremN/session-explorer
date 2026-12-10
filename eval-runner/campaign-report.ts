@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { bootstrapCI, fisherExact, permutationTest, powerRuns, visibleDiff } from './inference.ts';
 import type { Stat, Stratum } from './inference.ts';
 import { verdictOf } from './matrix.ts';
-import { median } from './stats.ts';
+import { flagOf, median } from './stats.ts';
 import type { RunRecord } from './stats.ts';
 
 // `spec` and `baseSha`: what the runs measured, from eval.json. Two evals of the same name that differ there get a warning.
@@ -31,7 +31,8 @@ export type MetricStat = { config: number; reference: number; n: Pair; diff: num
 // `findings`: the mean count of findings per run, a finer signal than the share of flagged runs when the verdict of a
 // spec is always yes or always no. `diff`: the stratified difference of the means.
 export type CountStat = { config: number; reference: number; diff: number; p: number; ci: [number, number] };
-export type FlagStat = { config: { flagged: number; n: number }; reference: { flagged: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; findings?: CountStat };
+// `unknown`: the ok grades that cannot judge the diff, per side. They stay out of `n`. Absent when there is none.
+export type FlagStat = { config: { flagged: number; n: number }; reference: { flagged: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; findings?: CountStat; unknown?: Pair };
 // A trajectory expectation (session-explorer/expect.ts): the runs that pass it, out of the runs with a pass or fail verdict.
 export type ExpectStat = { config: { passed: number; n: number }; reference: { passed: number; n: number }; diff: number; p: number; ci: [number, number]; power?: number; ceiling?: true };
 // `expectations`: absent when no run of the cell has a verdict.
@@ -52,15 +53,15 @@ const SEED = 20260101;
 
 // A skipped or interrupted run is no sample.
 const counted = (runs: RunRecord[]) => runs.filter((run) => run.status !== 'skipped' && run.status !== 'interrupted');
-const flagged = (run: RunRecord, grader: string) => {
-	const grade = run.grades?.[grader];
-	return grade?.status === 'ok' ? (grade.flagged ?? grade.findings.length > 0) : undefined;
-};
-// With samples, `findings` holds the findings of all samples: the count of a run is their mean over the ok samples.
+// Undefined for a grade that is not ok or cannot judge: it is no sample.
+const flagged = (run: RunRecord, grader: string) => flagOf(run.grades?.[grader]);
+const unsure = (runs: RunRecord[], grader: string) => runs.filter((run) => run.grades?.[grader]?.status === 'ok' && run.grades[grader].unknown !== undefined).length;
+// With samples, `findings` holds the findings of all samples: the count of a run is their mean over the ok samples that
+// decide. A grade that cannot judge is no sample.
 const findingsOf = (run: RunRecord, grader: string) => {
 	const grade = run.grades?.[grader];
-	if (grade?.status !== 'ok') return undefined;
-	const ok = grade.samples ? grade.samples.filter((sample) => sample.status === 'ok').length : 1;
+	if (grade?.status !== 'ok' || grade.unknown !== undefined) return undefined;
+	const ok = grade.samples ? grade.samples.filter((sample) => sample.status === 'ok' && !sample.unknown).length : 1;
 	return ok === 0 ? undefined : grade.findings.length / ok;
 };
 
@@ -159,6 +160,7 @@ function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resample
 		const countTest = permutationTest(found, draws(`grader ${name}|findings`, 'mean'));
 		const countInterval = bootstrapCI(found, draws(`grader ${name}|findings`, 'mean'));
 		const mean = (values: number[]) => total(values) / values.length;
+		const unknown = { config: unsure(pairs.flatMap((pair) => pair.config), name), reference: unsure(pairs.flatMap((pair) => pair.reference), name) };
 		graders[name] = {
 			config: { flagged: hits.config, n: counts.config },
 			reference: { flagged: hits.reference, n: counts.reference },
@@ -166,7 +168,8 @@ function cellOf(pairs: Pairing[], label: string, { resamples, seed }: { resample
 			p: fisherExact(hits.config, counts.config - hits.config, hits.reference, counts.reference - hits.reference),
 			ci: [interval.low, interval.high],
 			power: powerRuns(hits.config / counts.config, hits.reference / counts.reference, { seed: seedOf(seed, `${label}|grader ${name}|power`), simulations: 1000 }),
-			findings: { config: mean(all(found, 'a')), reference: mean(all(found, 'b')), diff: countTest.diff, p: countTest.p, ci: [countInterval.low, countInterval.high] }
+			findings: { config: mean(all(found, 'a')), reference: mean(all(found, 'b')), diff: countTest.diff, p: countTest.p, ci: [countInterval.low, countInterval.high] },
+			...(unknown.config || unknown.reference ? { unknown } : {})
 		};
 	}
 	const expectations: Record<string, ExpectStat> = {};
@@ -293,7 +296,7 @@ export function renderReport(report: Report): string {
 			for (const [label, cell] of rows) {
 				const grader = cell.graders[name];
 				if (!grader) continue;
-				lines.push(`    ${label.padEnd(width)}${`${grader.config.flagged}/${grader.config.n}`.padStart(6)} vs ${`${grader.reference.flagged}/${grader.reference.n}`.padStart(5)}   ${points(grader.diff)} [${points(grader.ci[0])}, ${points(grader.ci[1])}]  Fisher ${pText(grader.p)}  ${powerText(grader.power, grader.diff)}`);
+				lines.push(`    ${label.padEnd(width)}${`${grader.config.flagged}/${grader.config.n}`.padStart(6)} vs ${`${grader.reference.flagged}/${grader.reference.n}`.padStart(5)}   ${points(grader.diff)} [${points(grader.ci[0])}, ${points(grader.ci[1])}]  Fisher ${pText(grader.p)}  ${powerText(grader.power, grader.diff)}${grader.unknown ? `  unknown ${grader.unknown.config} vs ${grader.unknown.reference}, out of n` : ''}`);
 			}
 			lines.push(`  grader ${name}: findings per run (mean)`);
 			for (const [label, cell] of rows) {

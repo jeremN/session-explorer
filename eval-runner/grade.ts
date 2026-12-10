@@ -116,9 +116,10 @@ export function patternFindings(grader: PatternGrader, patch: string): Finding[]
 	return findings;
 }
 
-// The stdout of a command grader: { findings: [{ severity, summary, file?, line?, rule? }], costUsd? }. Other fields
-// are dropped. A string is the reason the output is refused.
-export function graderOutput(stdout: string): { findings: Finding[]; costUsd?: number } | string {
+// The stdout of a command grader: { findings: [{ severity, summary, file?, line?, rule? }], verdict?, reason?, costUsd? }.
+// Other fields are dropped. A string is the reason the output is refused. `verdict: "unknown"` with a `reason` tells that
+// the grader cannot judge the diff. A finding is a decision: with one finding or more, the unknown is dropped.
+export function graderOutput(stdout: string): { findings: Finding[]; unknown?: string; costUsd?: number } | string {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(stdout);
@@ -135,9 +136,13 @@ export function graderOutput(stdout: string): { findings: Finding[]; costUsd?: n
 		if (raw.rule !== undefined && typeof raw.rule !== 'string') return `${problem}.rule must be a string`;
 		findings.push({ severity: raw.severity, summary: raw.summary, ...(raw.file === undefined ? {} : { file: raw.file as string }), ...(raw.line === undefined ? {} : { line: raw.line as number }), ...(raw.rule === undefined ? {} : { rule: raw.rule as string }) });
 	}
+	if (parsed.verdict !== undefined && parsed.verdict !== 'unknown') return 'verdict must be "unknown" or absent: the findings give the other verdicts';
+	const reason = parsed.reason;
+	if (parsed.verdict === 'unknown' && !(typeof reason === 'string' && reason.trim())) return 'a verdict unknown needs a reason: a string that tells why the grader cannot judge';
+	const unknown = parsed.verdict === 'unknown' && findings.length === 0 ? { unknown: (reason as string).trim().slice(0, SUMMARY_MAX) } : {};
 	const cost = parsed.costUsd;
 	if (cost !== undefined && !(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0)) return 'costUsd must be a number of 0 or more';
-	return { findings, ...(cost === undefined ? {} : { costUsd: cost }) };
+	return { findings, ...unknown, ...(cost === undefined ? {} : { costUsd: cost }) };
 }
 
 // What a grade pass needs. `runs` are the records it changes: each gets `grades[<grader>]`.
@@ -223,7 +228,8 @@ function fits({ spent, cap, costs }: Budget): boolean {
 	return cap === undefined || (spent < cap && spent + (costs.length ? median(costs) : 0) <= cap);
 }
 // What one sample of the command gave. `log` is its stdout and its stderr.
-type SampleResult = { status: 'ok' | 'error' | 'timeout'; findings: Finding[]; costUsd?: number; durationMs: number; note?: string; log: string };
+// `unknown`: the reason why an ok sample cannot judge the diff.
+type SampleResult = { status: 'ok' | 'error' | 'timeout'; findings: Finding[]; unknown?: string; costUsd?: number; durationMs: number; note?: string; log: string };
 
 // A grader in the agent image: the network and the home of its grade, and the container of this sample.
 type AgentCall = { agent: GraderAgent; image: string; name: string; home: string; network: Network; mounts: string[]; docker: string };
@@ -288,12 +294,13 @@ async function runSample(exec: Exec, grader: CommandGrader, cwd: string, env: Re
 	if (done.code !== 0) return { status: 'error', findings: [], durationMs, note: `exit code ${done.code}: ${done.note ?? errorLine(done.stderr)}`, log };
 	const output = graderOutput(done.stdout);
 	if (typeof output === 'string') return { status: 'error', findings: [], durationMs, note: output, log };
-	return { status: 'ok', findings: output.findings, ...(output.costUsd === undefined ? {} : { costUsd: output.costUsd }), durationMs, log };
+	return { status: 'ok', findings: output.findings, ...(output.unknown === undefined ? {} : { unknown: output.unknown }), ...(output.costUsd === undefined ? {} : { costUsd: output.costUsd }), durationMs, log };
 }
 
 // One grade from the samples that ran. The grade is ok when more than half of them are ok, else it takes the worst
-// status: error before timeout. `union` flags the diff when one ok sample has a finding, `majority` when more than half of
-// the ok samples have one.
+// status: error before timeout. An ok sample that cannot judge does not vote. `union` flags the diff when one ok sample
+// has a finding. Else the grade cannot judge when no more than half of the ok samples decide. Else `majority` flags the
+// diff when more than half of the deciding samples have a finding.
 // The line that names the error: a Node crash ends with its stack, so the end of stderr names only frames. The first line
 // that names an error and is no stack frame wins, else the end of stderr. The log keeps the whole stderr.
 function errorLine(stderr: string): string {
@@ -303,16 +310,19 @@ function errorLine(stderr: string): string {
 
 function mergeSamples(results: SampleResult[], samples: number, merge: GraderMerge, id: string): Grade {
 	if (samples === 1) {
-		const [{ status, findings, costUsd, durationMs, note }] = results;
+		const [{ status, findings, unknown, costUsd, durationMs, note }] = results;
 		if (status !== 'ok') return { status, id, findings: [], durationMs, note };
-		return { status, id, findings, flagged: findings.length > 0, ...(costUsd === undefined ? {} : { costUsd }), durationMs };
+		return { status, id, findings, ...(unknown === undefined ? { flagged: findings.length > 0 } : { unknown }), ...(costUsd === undefined ? {} : { costUsd }), durationMs };
 	}
 	const ok = results.filter((result) => result.status === 'ok');
 	const status = ok.length * 2 > results.length ? 'ok' : results.some((result) => result.status === 'error') ? 'error' : 'timeout';
 	const withFindings = ok.filter((result) => result.findings.length > 0).length;
-	const flagged = merge === 'union' ? withFindings > 0 : withFindings * 2 > ok.length;
+	const unsure = ok.filter((result) => result.unknown !== undefined);
+	const deciding = ok.length - unsure.length;
+	const unknown = status === 'ok' && !(merge === 'union' && withFindings > 0) && deciding * 2 <= ok.length ? `${unsure.length} of ${ok.length} ok samples cannot judge: ${unsure[0].unknown}` : undefined;
+	const flagged = merge === 'union' ? withFindings > 0 : withFindings * 2 > deciding;
 	const costs = results.flatMap((result) => (result.costUsd === undefined ? [] : [result.costUsd]));
-	const summaries: GradeSample[] = results.map((result) => ({ status: result.status, findings: result.findings.length, ...(result.costUsd === undefined ? {} : { costUsd: result.costUsd }), durationMs: result.durationMs, ...(result.note === undefined ? {} : { note: result.note }) }));
+	const summaries: GradeSample[] = results.map((result) => ({ status: result.status, findings: result.findings.length, ...(result.costUsd === undefined ? {} : { costUsd: result.costUsd }), durationMs: result.durationMs, ...(result.note === undefined ? {} : { note: result.note }), ...(result.unknown === undefined ? {} : { unknown: true as const }) }));
 	const stopped: GradeSample[] = Array.from({ length: samples - results.length }, () => ({ status: 'budget', findings: 0 }));
 	const failed = results.findIndex((result) => result.status !== 'ok');
 	const notes = [
@@ -323,7 +333,7 @@ function mergeSamples(results: SampleResult[], samples: number, merge: GraderMer
 		status,
 		id,
 		findings: results.flatMap((result, sample) => result.findings.map((finding) => ({ ...finding, sample }))),
-		...(status === 'ok' ? { flagged } : {}),
+		...(status !== 'ok' ? {} : unknown === undefined ? { flagged } : { unknown }),
 		samples: [...summaries, ...stopped],
 		...(costs.length ? { costUsd: micro(costs.reduce((sum, cost) => sum + cost, 0)) } : {}),
 		durationMs: results.reduce((sum, result) => sum + result.durationMs, 0),
@@ -400,8 +410,9 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 function describe(grade: Grade) {
 	if (grade.status !== 'ok') return `${grade.status}: ${grade.note ?? ''}`;
 	const cost = grade.cached ? ', cached' : grade.costUsd === undefined ? '' : `, ${dollars(grade.costUsd)} $`;
-	const samples = grade.samples ? `${grade.samples.filter((sample) => sample.status === 'ok').length}/${grade.samples.length} samples, ${grade.flagged ? 'flagged' : 'not flagged'}, ` : '';
-	return `ok, ${samples}${plural(grade.findings.length, 'finding')}${cost}`;
+	const samples = grade.samples ? `${grade.samples.filter((sample) => sample.status === 'ok').length}/${grade.samples.length} samples, ` : '';
+	if (grade.unknown !== undefined) return `ok, ${samples}unknown: ${grade.unknown}${cost}`;
+	return `ok, ${samples}${grade.samples ? `${grade.flagged ? 'flagged' : 'not flagged'}, ` : ''}${plural(grade.findings.length, 'finding')}${cost}`;
 }
 
 // Grades the runs in place, in a shuffled order, so a grader meets the configs interleaved. A progress line names the
@@ -438,7 +449,7 @@ export async function gradeRuns(given: GradeTarget, { exec = realExec, graders: 
 			if (!force && existsSync(file)) {
 				// A grade cached by an older version has no flagged.
 				const cached = (JSON.parse(readFileSync(file, 'utf8')) as { grade: Grade }).grade;
-				grade = { ...cached, flagged: cached.flagged ?? cached.findings.length > 0, cached: true };
+				grade = { ...cached, ...(cached.unknown === undefined ? { flagged: cached.flagged ?? cached.findings.length > 0 } : {}), cached: true };
 			} else if (!fits(budget)) grade = { status: 'budget', id, findings: [], note: 'the graders budget is spent' };
 			else {
 				if (!mirror && !mirrorTried && target.spec.task.mirror !== false) {
@@ -469,7 +480,7 @@ export async function gradeRuns(given: GradeTarget, { exec = realExec, graders: 
 			const own = stats?.[grader.name];
 			if (!own) return [];
 			const severities = Object.entries(own.bySeverity).map(([severity, count]) => `${severity} ${count}`).join(', ');
-			return [`${config} ${grader.name}: ${own.withFindings}/${own.graded} runs with findings, ${plural(own.findings, 'finding')}${severities ? ` (${severities})` : ''}`];
+			return [`${config} ${grader.name}: ${own.withFindings}/${own.graded} runs with findings, ${plural(own.findings, 'finding')}${severities ? ` (${severities})` : ''}${own.unknown ? `, ${own.unknown} unknown` : ''}`];
 		});
 	});
 	if (lines.length) console.log(`Findings per config:\n${lines.join('\n')}`);

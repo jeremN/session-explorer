@@ -119,13 +119,15 @@ export function renderComparison(ev) {
 		tests = '<tr><th scope="row">Tests passés</th>' + shares.map((spread) => (spread ? metricCell(spread, 'testShare', scale, marked && spread.median === top) : '<td>—</td>')).join('') + '</tr>';
 	}
 	// One row per grader: the runs with findings out of the graded runs. Fewer is better, so the tone of passPill is reversed.
+	// A grade that cannot judge is out of the graded runs: the cell counts it apart.
 	const graders = [...new Set(ev.configs.flatMap((config) => Object.keys(config.grades ?? {})))];
 	const graded = graders.map((name) => {
 		const cells = ev.configs.map((config) => {
 			const stats = config.grades?.[name];
 			if (!stats) return '<td>—</td>';
 			const tone = stats.graded === 0 ? 'neutral' : stats.withFindings === 0 ? 'positive' : stats.withFindings === stats.graded ? 'negative' : 'warning';
-			return '<td>' + pill(stats.withFindings + '/' + stats.graded, tone) + ' <span class="ev-range">' + stats.findings + ' constat' + (stats.findings === 1 ? '' : 's') + '</span></td>';
+			const unknown = stats.unknown ? ' <span class="ev-range">' + stats.unknown + ' inconnu' + (stats.unknown > 1 ? 's' : '') + '</span>' : '';
+			return '<td>' + pill(stats.withFindings + '/' + stats.graded, tone) + ' <span class="ev-range">' + stats.findings + ' constat' + (stats.findings === 1 ? '' : 's') + '</span>' + unknown + '</td>';
 		});
 		return '<tr><th scope="row">Constats ' + esc(name) + '</th>' + cells.join('') + '</tr>';
 	});
@@ -395,6 +397,8 @@ function campaignCell(cell, more = '') {
 	if (cell.metrics?.toolCalls) lines.push(campaignLine('appels', cell.metrics.toolCalls, (value) => signed(value, 1), true));
 	// The findings per run of each grader: a finer signal than the flagged runs. A report saved before the count has none.
 	for (const [name, grader] of Object.entries(cell.graders ?? {})) if (grader.findings) lines.push(campaignLine('remarques ' + esc(name), grader.findings, (value) => signed(value, 2), true));
+	// The grades that cannot judge are out of the counts above.
+	for (const [name, grader] of Object.entries(cell.graders ?? {})) if (grader.unknown) lines.push('<span class="ev-range">' + esc(name) + ' : ' + grader.unknown.config + ' contre ' + grader.unknown.reference + ' inconnus, hors des comptes</span>');
 	// The share of runs that pass each trajectory expectation, in points.
 	for (const [name, rule] of Object.entries(cell.expectations ?? {})) lines.push(campaignLine('règle ' + esc(name), rule, points, false));
 	lines.push('<span class="ev-range">' + cell.pass.config.passed + '/' + cell.pass.config.n + ' contre ' + cell.pass.reference.passed + '/' + cell.pass.reference.n + '</span>');

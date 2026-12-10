@@ -120,6 +120,23 @@ test('grader findings: the share of flagged runs, a Fisher p, and the runs for 8
 	assert.ok(cell.graders.review.power! >= 5 && cell.graders.review.power! <= 14, String(cell.graders.review.power));
 });
 
+test('a grade that cannot judge is no sample of the flagged share or of the findings, and the report counts it apart', () => {
+	const graded = (config: string, index: number, flagged: boolean) => run(config, index, true, { cost: 1, grades: { review: { status: 'ok', findings: flagged ? [{ severity: 'important', summary: 'x' }] : [], flagged } } });
+	const unsure = (config: string, index: number) => run(config, index, true, { cost: 1, grades: { review: { status: 'ok', findings: [], unknown: 'the diff is too large to read' } } });
+	const data: ReportEval[] = [{ name: 'one', runs: [graded('tested', 1, true), graded('tested', 2, false), unsure('tested', 3), unsure('tested', 4), graded('base', 1, true), graded('base', 2, true), unsure('base', 3)] }];
+	const report = buildReport(data, options);
+	const grader = report.configs[0].pooled.graders.review;
+	assert.deepEqual(grader.config, { flagged: 1, n: 2 });
+	assert.deepEqual(grader.reference, { flagged: 2, n: 2 });
+	assert.deepEqual(grader.unknown, { config: 2, reference: 1 });
+	// The mean count of findings leaves the unknown runs out: 1 finding over 2 runs, not over 4.
+	near(grader.findings!.config, 0.5, 1e-9);
+	assert.match(renderReport(report), /grader review: runs with findings\n[^\n]*unknown 2 vs 1, out of n/);
+	// Without an unknown grade, the field is absent.
+	const plain = buildReport([{ name: 'one', runs: [graded('tested', 1, true), graded('base', 1, false)] }], options);
+	assert.equal('unknown' in plain.configs[0].pooled.graders.review, false);
+});
+
 test('the power of the pass rate difference needs more runs for a smaller gap', () => {
 	const cell = buildReport(evals, options).configs[0].pooled;
 	// 72 % against 39 %: a gap of 0.33 needs well over the 18 runs per config of this campaign's worth of luck.

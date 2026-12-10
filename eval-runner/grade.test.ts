@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 
 import { realExec } from './exec.ts';
 import type { Exec } from './exec.ts';
-import { gradeKey, main, patternFindings } from './grade.ts';
+import { gradeKey, graderOutput, main, patternFindings } from './grade.ts';
 import type { PatternGrader } from './spec.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'eval-grade-test-'));
@@ -83,6 +83,17 @@ test('a require rule gives one finding when no changed file matches, and a delet
 	]);
 });
 
+test('a grader can answer unknown with a reason: it is no finding, and a finding wins over it', () => {
+	assert.deepEqual(graderOutput('{"findings":[],"verdict":"unknown","reason":"the diff is too large to read","costUsd":0.1}'), { findings: [], unknown: 'the diff is too large to read', costUsd: 0.1 });
+	// A finding is a decision: the run is flagged, and the unknown is dropped.
+	assert.deepEqual(graderOutput('{"findings":[{"severity":"minor","summary":"s"}],"verdict":"unknown","reason":"r"}'), { findings: [{ severity: 'minor', summary: 's' }] });
+	assert.equal(graderOutput('{"findings":[],"verdict":"unknown"}'), 'a verdict unknown needs a reason: a string that tells why the grader cannot judge');
+	assert.equal(graderOutput('{"findings":[],"verdict":"unknown","reason":"  "}'), 'a verdict unknown needs a reason: a string that tells why the grader cannot judge');
+	assert.equal(graderOutput('{"findings":[],"verdict":"pass"}'), 'verdict must be "unknown" or absent: the findings give the other verdicts');
+	// Without a verdict, the output keeps its shape.
+	assert.deepEqual(graderOutput('{"findings":[]}'), { findings: [] });
+});
+
 async function git(cwd: string, ...args: string[]) {
 	const result = await realExec('git', ['-c', 'user.email=test@localhost', '-c', 'user.name=test', ...args], { cwd });
 	assert.equal(result.code, 0, result.stderr);
@@ -103,6 +114,9 @@ if (mode === 'slow') await new Promise((wake) => setTimeout(wake, 5000));
 if (mode === 'rival') { const file = process.env.FAKE_EVAL_JSON; const ev = JSON.parse(readFileSync(file, 'utf8')); for (const run of ev.runs) run.grades = { ...run.grades, other: { status: 'ok', findings: [], flagged: false } }; writeFileSync(file, JSON.stringify(ev)); }
 const id = process.env.EVAL_GRADE_ID;
 writeFileSync(join(process.env.EVAL_SPEC_DIR, 'seen-' + id + '-' + sample + '.json'), JSON.stringify({ id, sample, base: process.env.EVAL_BASE, diff: process.env.EVAL_DIFF, diffText: readFileSync(process.env.EVAL_DIFF, 'utf8'), specDir: process.env.EVAL_SPEC_DIR, cwd: process.cwd(), answer: readFileSync('answer.txt', 'utf8'), harness: existsSync('HARNESS.md'), rules: readFileSync('rules.md', 'utf8'), env: process.env }));
+// \`unknown\` cannot judge. \`unknown-first\` cannot judge in sample 0 only, \`unknown-most\` in samples 0 and 1.
+const unsure = mode === 'unknown' || (mode === 'unknown-first' && sample === '0') || (mode === 'unknown-most' && sample !== '2');
+if (unsure) { console.log(JSON.stringify({ findings: [], verdict: 'unknown', reason: 'the diff is too large to read', costUsd: 0.4 })); process.exit(0); }
 const findings = mode === 'first' && sample !== '0' ? [] : [{ severity: 'minor', summary: 'answer is hard-coded', file: 'answer.txt', line: 1, extra: 'dropped' }];
 console.log(JSON.stringify({ findings, costUsd: 0.4 }));
 `;
@@ -392,6 +406,50 @@ test('a failing sample among ok ones keeps the grade ok; without a majority of o
 	assert.equal(grades.even.status, 'error');
 	assert.match(grades.even.note!, /exit code 3.*boom/);
 	assert.deepEqual(grades.even.samples!.map((sample) => sample.status), ['ok', 'error']);
+});
+
+test('an unknown grade is ok with its reason and no flagged; the stats count it apart from the graded runs', async () => {
+	const { evalDir } = await fixture('unknown', [review('unknown')]);
+	const { code, lines } = await quiet(() => main([evalDir]));
+	assert.equal(code, 0, lines.join('\n'));
+	const ev = saved(evalDir);
+	const grade: SampledGrade & { unknown?: string } = ev.runs[0].grades.review;
+	assert.equal(grade.status, 'ok');
+	assert.equal(grade.unknown, 'the diff is too large to read');
+	assert.equal('flagged' in grade, false);
+	assert.deepEqual(grade.findings, []);
+	assert.deepEqual(ev.configs[0].grades, { review: { graded: 0, withFindings: 0, findings: 0, bySeverity: {}, unknown: 1 } });
+	assert.ok(lines.some((line) => /^\[\d\/2\] [0-9a-f]{8} review ok, unknown: the diff is too large to read, 0\.4 \$$/.test(line)), lines.join('\n'));
+	assert.match(lines.join('\n'), /^zebra-config review: 0\/0 runs with findings, 0 findings, 1 unknown$/m);
+	// The cache keeps the unknown: a second pass does not flag the run.
+	await quiet(() => main([evalDir]));
+	const cached: SampledGrade & { unknown?: string } = saved(evalDir).runs[0].grades.review;
+	assert.equal(cached.cached, true);
+	assert.equal(cached.unknown, 'the diff is too large to read');
+	assert.equal('flagged' in cached, false);
+});
+
+test('samples: an unknown sample does not vote; without a majority of deciding samples the grade is unknown', async () => {
+	const { evalDir } = await fixture('unknown-samples', [
+		{ ...review('unknown-first'), name: 'one', samples: 3 },
+		{ ...review('unknown-most'), name: 'most', samples: 3 },
+		{ ...review('unknown-most'), name: 'union', samples: 3, merge: 'union' }
+	]);
+	const { code, lines } = await quiet(() => main([evalDir, '--runs', 'zebra-config-1']));
+	assert.equal(code, 0, lines.join('\n'));
+	const grades: Record<string, Omit<SampledGrade, 'samples'> & { unknown?: string; samples?: { unknown?: true }[] }> = saved(evalDir).runs[0].grades;
+	// Two samples of three decide, and both find something.
+	assert.equal(grades.one.flagged, true);
+	assert.equal(grades.one.unknown, undefined);
+	assert.deepEqual(grades.one.samples!.map((sample) => sample.unknown ?? false), [true, false, false]);
+	// One sample of three decides: no majority, so the grade cannot say.
+	assert.equal(grades.most.status, 'ok');
+	assert.equal('flagged' in grades.most, false);
+	assert.equal(grades.most.unknown, '2 of 3 ok samples cannot judge: the diff is too large to read');
+	assert.deepEqual(grades.most.findings.map((finding) => finding.sample), [2]);
+	// A union flags on one finding: a finding is a decision.
+	assert.equal(grades.union.flagged, true);
+	assert.equal(grades.union.unknown, undefined);
 });
 
 test('the budget stops a grade between two samples, and a grade with no sample run gets the status budget', async () => {

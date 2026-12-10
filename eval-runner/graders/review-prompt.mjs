@@ -22,17 +22,25 @@ export function buildPrompt(diff, { rules, sections = [] } = {}) {
 		'Report only findings of severity "blocking" or "important", as the rules define them. Without a definition, "blocking" is a wrong behavior or a data loss, and "important" is a defect a reviewer asks to fix before the merge. For each one, you must be able to name the input, the path and the wrong result.',
 		'End your answer with one JSON object and nothing after it:',
 		'{"findings": [{"severity": "blocking" | "important", "file": "path", "line": 12, "rule": "short rule name", "summary": "one sentence"}]}',
-		'Use {"findings": []} when you find nothing.'
+		'Use {"findings": []} when you find nothing.',
+		'If you cannot judge the change (the diff is cut, or a file that you must read is missing), do not guess and do not invent a finding: answer {"findings": [], "verdict": "unknown", "reason": "one sentence"}.'
 	);
 	return lines.join('\n');
 }
 
-// The findings of the last {"findings" object of the answer. Throws when there is none.
-export function parseFindings(text) {
+// The last {"findings" object of the answer: its findings, and its verdict and reason when the verdict is "unknown".
+// Throws when there is none.
+export function parseAnswer(text) {
 	// A model can indent its JSON: spaces and line breaks are allowed after the brace.
 	const start = [...text.matchAll(/\{\s*"findings"/g)].at(-1)?.index ?? -1;
 	if (start < 0) throw new Error(`no findings object in the answer: ${text.slice(-300)}`);
-	return JSON.parse(text.slice(start, text.lastIndexOf('}') + 1)).findings;
+	const { findings, verdict, reason } = JSON.parse(text.slice(start, text.lastIndexOf('}') + 1));
+	return verdict === 'unknown' ? { findings, verdict, reason } : { findings };
+}
+
+// The findings of the last {"findings" object of the answer. Throws when there is none.
+export function parseFindings(text) {
+	return parseAnswer(text).findings;
 }
 
 // The options of buildPrompt from the environment: REVIEW_RULES, REVIEW_SECTIONS (a comma list).

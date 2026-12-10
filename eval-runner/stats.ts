@@ -60,15 +60,17 @@ export type RunRecord = {
 // `sample`: the index of the sample of the command grader that gave the finding, when the grader has more than one sample.
 export type Finding = { severity: string; summary: string; file?: string; line?: number; rule?: string; sample?: number };
 // The summary of one sample of a command grader. A sample that the budget stopped has the status budget.
-export type GradeSample = { status: 'ok' | 'error' | 'timeout' | 'budget'; findings: number; costUsd?: number; durationMs?: number; note?: string };
+// `unknown`: the ok sample cannot judge the diff. It does not vote in the merge.
+export type GradeSample = { status: 'ok' | 'error' | 'timeout' | 'budget'; findings: number; costUsd?: number; durationMs?: number; note?: string; unknown?: true };
 // `id`: the blind grade id. The command grader saw it in place of the run id, so it links a grader report to the run.
 // `cached`: the grade comes from the grade cache, at no cost.
 // `flagged`: the verdict on the diff, set on an ok grade. With samples, `findings` holds the findings of all samples,
 // and `samples` the summary of each.
-export type Grade = { status: 'ok' | 'error' | 'timeout' | 'budget' | 'skipped'; id?: string; findings: Finding[]; flagged?: boolean; samples?: GradeSample[]; costUsd?: number; durationMs?: number; note?: string; cached?: boolean };
-// Per grader: the runs with an ok grade, the flagged runs among them, and their findings. A grade of an older version
-// has no flagged: one finding or more flags it.
-export type GradeStats = { graded: number; withFindings: number; findings: number; bySeverity: Record<string, number> };
+// `unknown`: the reason why the grader cannot judge the diff. An ok grade with it has no flagged: it is no pass and no fail.
+export type Grade = { status: 'ok' | 'error' | 'timeout' | 'budget' | 'skipped'; id?: string; findings: Finding[]; flagged?: boolean; unknown?: string; samples?: GradeSample[]; costUsd?: number; durationMs?: number; note?: string; cached?: boolean };
+// Per grader: the runs with an ok grade that decides, the flagged runs among them, and their findings. A grade of an
+// older version has no flagged: one finding or more flags it. `unknown`: the ok grades that cannot judge, absent at 0.
+export type GradeStats = { graded: number; withFindings: number; findings: number; bySeverity: Record<string, number>; unknown?: number };
 export type Spread = { n: number; median: number; min: number; max: number; values: number[] };
 // Per expectation: the runs that pass it, out of the runs with a pass or fail verdict. `unknown`: the runs that cannot say.
 export type ExpectationStats = { passed: number; n: number; unknown: number };
@@ -147,15 +149,26 @@ export function expectationStats(runs: RunRecord[]): Record<string, ExpectationS
 	return Object.keys(result).length ? result : undefined;
 }
 
-// Only an ok grade is a sample. Undefined when no run has a grade, so an eval without graders keeps its shape.
+// The verdict of a grade on the diff: true flagged, false not flagged, undefined when the grade is not ok or cannot judge.
+// A grade of an older version has no flagged: one finding or more flags it.
+export function flagOf(grade: Grade | undefined): boolean | undefined {
+	if (grade?.status !== 'ok' || grade.unknown !== undefined) return undefined;
+	return grade.flagged ?? grade.findings.length > 0;
+}
+
+// Only an ok grade that decides is a sample. Undefined when no run has a grade, so an eval without graders keeps its shape.
 export function gradeStats(runs: RunRecord[]): Record<string, GradeStats> | undefined {
 	const result: Record<string, GradeStats> = {};
 	for (const run of runs) {
 		for (const [name, grade] of Object.entries(run.grades ?? {})) {
 			const stats = (result[name] ??= { graded: 0, withFindings: 0, findings: 0, bySeverity: {} });
 			if (grade.status !== 'ok') continue;
+			if (grade.unknown !== undefined) {
+				stats.unknown = (stats.unknown ?? 0) + 1;
+				continue;
+			}
 			stats.graded += 1;
-			if (grade.flagged ?? grade.findings.length > 0) stats.withFindings += 1;
+			if (flagOf(grade)) stats.withFindings += 1;
 			stats.findings += grade.findings.length;
 			for (const finding of grade.findings) stats.bySeverity[finding.severity] = (stats.bySeverity[finding.severity] ?? 0) + 1;
 		}

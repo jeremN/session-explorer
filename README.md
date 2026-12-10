@@ -358,7 +358,18 @@ The runner grades a run with the status `ok` or `timeout` and a diff that is not
 | `EVAL_SPEC_DIR` | The spec folder. |
 | `EVAL_SAMPLE` | The index of the sample, from 0. It is 0 for a grader with one sample. |
 
-The command prints one JSON object on stdout: `{ "findings": [{ "severity": "...", "summary": "...", "file"?: "...", "line"?: 12, "rule"?: "..." }], "costUsd"?: 0.42 }`. Invalid JSON or a non-zero exit code gives the status `error` and a `note`. A command over its time limit gives the status `timeout`. The stdout and the stderr go to `runs/<runId>/grade-<name>.log`. The runner removes the clone and the copy of the patch after the grade.
+The command prints one JSON object on stdout: `{ "findings": [{ "severity": "...", "summary": "...", "file"?: "...", "line"?: 12, "rule"?: "..." }], "costUsd"?: 0.42 }`. Invalid JSON or a non-zero exit code gives the status `error` and a `note`.
+
+**Unknown verdict.** A grader that cannot judge the diff says so in place of a guess: `{ "findings": [], "verdict": "unknown", "reason": "the diff is cut" }`. The reason is required. The grade is `ok`, has `unknown` (the reason) and has no `flagged`: it is no pass and no fail. A finding is a decision: with one finding or more, the runner drops the unknown. The review graders (`review.mjs`, `review-codex.mjs`) tell the model to answer unknown when the diff is cut or a file that it must read is missing.
+
+| Where | What an unknown grade does |
+|---|---|
+| Progress line | `review ok, unknown: the diff is cut, 0.04 $` |
+| `eval.json`, per config | Not in `graded`. `grades.<name>.unknown` counts it, absent at 0. The summary adds `, 2 unknown`. |
+| Samples | An `ok` sample that cannot judge does not vote. `union` flags on one finding. Else, when no more than half of the `ok` samples decide, the grade is unknown. Else `majority` counts the deciding samples only. |
+| Campaign report | Not in the flagged share or the findings per run. The cell keeps the count, `unknown`: `unknown 2 vs 1, out of n`. |
+| Calibration | The bugs of the case count as missed: a grader that cannot judge finds nothing. A clean case with an unknown grade counts in no clean rate. The report lists the cases: `Unknown: <ids>`. |
+| Viewer | The grader row and the campaign cell show the count of unknown grades. | A command over its time limit gives the status `timeout`. The stdout and the stderr go to `runs/<runId>/grade-<name>.log`. The runner removes the clone and the copy of the patch after the grade.
 
 **Blind mode.** A blind grader never gets the config name or the run id: not in its working directory, the path of the patch or the environment. With `"blind": false`, it also gets `EVAL_CONFIG` and `EVAL_RUN_ID`. The clone of a blind grader holds the base commit and the task setup, never the files of the config (its CLAUDE.md, its skills, `remove`, `files`). Every diff is then judged against the same instruction files. A diff that changes a file of the config setup does not apply on the base: its grade has the status `error`. A grader with `"blind": false` gets the clone of the config.
 
@@ -367,7 +378,7 @@ The command prints one JSON object on stdout: `{ "findings": [{ "severity": "...
 - The grade is `ok` when more than half of the samples that ran are `ok`. Else it takes the worst status of its samples: `error`, then `timeout`. With two samples, one `ok` and one `error` give an `error` grade.
 - `majority` flags the diff when more than half of the `ok` samples have one finding or more. `union` flags it when one `ok` sample has one finding or more. With two samples and `majority`, one sample with findings does not flag the diff.
 - `findings` holds the findings of all samples. Each finding gets `sample`, the index of the sample that gave it.
-- `samples` holds one summary per sample: `status`, `findings` (the count), and when known `costUsd`, `durationMs` and `note`.
+- `samples` holds one summary per sample: `status`, `findings` (the count), and when known `costUsd`, `durationMs`, `note` and `unknown` (`true` when the sample cannot judge).
 - `costUsd` is the sum of the sample costs: a grader with N samples costs N times a grader with one sample.
 - The log `grade-<name>.log` holds the output of each sample, after a `[sample <index>]` line.
 - The progress line gives the `ok` samples, the verdict and the findings: `[2/6] 3f9a1c2e review ok, 3/3 samples, flagged, 4 findings, 1.62 $`.
@@ -378,7 +389,7 @@ The command prints one JSON object on stdout: `{ "findings": [{ "severity": "...
 
 **Cache.** An `ok` command grade goes to `eval-runner/out/cache/grades/`, except a grade with a sample that the budget stopped. A later pass reuses the whole grade when the diff, the grader, the base commit and the spec folder are the same (and the config, for a grader that is not blind). `samples` and `merge` are part of the grader, but with one sample they do not count: the grade of a grader without them stays valid. A reused grade has `cached: true` and costs nothing. The script of the command does not count: after you change it, pass `--force`.
 
-Each grade has `status` (`ok`, `error`, `timeout`, `budget` or `skipped`), `findings`, and when known `id`, `flagged`, `samples`, `costUsd`, `durationMs`, `note` and `cached`. Every `ok` grade has `flagged`: with one sample, or for a pattern grader, it is `true` when the grade has one finding or more. Per config, `eval.json` adds `grades.<name>`: `graded` (the runs with an `ok` grade), `withFindings` (the flagged runs among them), `findings` and `bySeverity` (over the findings of all samples). With `majority`, a run can have findings and no flag, so the summary can say `0/1 runs with findings, 1 finding`. A grade of an older version has no `flagged`: one finding or more counts it in `withFindings`. The "Comparaison" panel of the viewer shows one row per grader: the runs with findings out of the graded runs.
+Each grade has `status` (`ok`, `error`, `timeout`, `budget` or `skipped`), `findings`, and when known `id`, `flagged`, `unknown`, `samples`, `costUsd`, `durationMs`, `note` and `cached`. Every `ok` grade has `flagged` or `unknown`: with one sample, or for a pattern grader, it is `true` when the grade has one finding or more. Per config, `eval.json` adds `grades.<name>`: `graded` (the runs with an `ok` grade), `withFindings` (the flagged runs among them), `findings` and `bySeverity` (over the findings of all samples). With `majority`, a run can have findings and no flag, so the summary can say `0/1 runs with findings, 1 finding`. A grade of an older version has no `flagged`: one finding or more counts it in `withFindings`. The "Comparaison" panel of the viewer shows one row per grader: the runs with findings out of the graded runs.
 
 ### Ready-made graders
 
