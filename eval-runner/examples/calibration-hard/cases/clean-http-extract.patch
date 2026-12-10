@@ -1,8 +1,8 @@
 diff --git a/src/http.js b/src/http.js
-index f5b0f11..096db17 100644
+index f5b0f11..bfe5df5 100644
 --- a/src/http.js
 +++ b/src/http.js
-@@ -11,21 +11,36 @@ export class HttpError extends Error {
+@@ -11,21 +11,37 @@ export class HttpError extends Error {
  // A status worth a new try: the provider is busy or down. A 4xx is the caller's fault and never runs again.
  const RETRYABLE = new Set([429, 502, 503, 504]);
  
@@ -38,8 +38,9 @@ index f5b0f11..096db17 100644
 -			if (error instanceof HttpError || tried >= retries) throw error;
 -		} finally {
 -			clearTimeout(timer);
-+			// A network error, a timeout or a body that is not JSON: worth a new try.
-+			if (attempt > retries) throw error;
++			// A network error, a timeout or a body that is not JSON: worth a new try. An HttpError that the fetch throws
++			// itself is final, as before.
++			if (error instanceof HttpError || attempt > retries) throw error;
 +			await sleep(backoff(attempt));
 +			continue;
  		}

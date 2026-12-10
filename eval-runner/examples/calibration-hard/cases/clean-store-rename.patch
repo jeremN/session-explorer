@@ -1,5 +1,5 @@
 diff --git a/src/store.js b/src/store.js
-index 8446ed7..67cee60 100644
+index 8446ed7..a35779c 100644
 --- a/src/store.js
 +++ b/src/store.js
 @@ -1,45 +1,46 @@
@@ -29,7 +29,7 @@ index 8446ed7..67cee60 100644
 -			if (!record.id) throw new Error('a record needs an id');
 -			const old = records.get(record.id);
 -			if (old) unindex(old);
-+			if (!record.id) throw new Error(`a record needs an id, got ${JSON.stringify(record.id)}`);
++			if (!record.id) throw new Error(`a record needs an id, got ${String(record.id)}`);
 +			const old = byId.get(record.id);
 +			if (old) dropFromIndex(old);
  			const copy = structuredClone(record);

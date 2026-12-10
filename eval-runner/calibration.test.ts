@@ -84,6 +84,27 @@ test('match: same file, a line within the tolerance; no line matches no bug', ()
 	assert.equal(matches({ severity: 'blocking', summary: 's', file: 'src/page.js' }, bug, 3), false);
 });
 
+test('match: a bug with other valid places matches a finding near any of them', () => {
+	const bug = { file: 'src/dates.js', line: 49, also: [{ file: 'src/subscriptions.js', line: 17 }, { file: 'src/subscriptions.js', line: 23 }] };
+	assert.equal(matches({ severity: 'blocking', summary: 's', file: 'src/dates.js', line: 50 }, bug, 3), true);
+	assert.equal(matches({ severity: 'blocking', summary: 's', file: 'src/subscriptions.js', line: 16 }, bug, 3), true);
+	assert.equal(matches({ severity: 'blocking', summary: 's', file: 'src/subscriptions.js', line: 26 }, bug, 3), true);
+	assert.equal(matches({ severity: 'blocking', summary: 's', file: 'src/subscriptions.js', line: 9 }, bug, 3), false);
+	assert.equal(matches({ severity: 'blocking', summary: 's', file: 'src/dates.js', line: 17 }, bug, 3), false);
+});
+
+test('parse: `also` holds other valid places of a bug, each with a file and a line', () => {
+	const raw = valid();
+	raw.cases[0].bugs = [{ file: 'src/page.js', line: 14, also: [{ file: 'src/list.js', line: 3 }] } as never];
+	assert.deepEqual(parseCalibration(raw, '/specs').cases[0].bugs, [{ file: 'src/page.js', line: 14, also: [{ file: 'src/list.js', line: 3 }] }]);
+	assert.match(
+		error((changed) => {
+			changed.cases[0].bugs = [{ file: 'src/page.js', line: 14, also: [{ file: 'src/list.js' }] } as never];
+		}),
+		/calibration\.cases\[0\]\.bugs\[0\]\.also\[0\]\.line/
+	);
+});
+
 test('wilson: the 95 % interval of a share, and [0, 1] for no sample', () => {
 	const [low, high] = wilson(6, 8);
 	near(low, 0.409, 2e-3);

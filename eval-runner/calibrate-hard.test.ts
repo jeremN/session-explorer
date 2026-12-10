@@ -41,16 +41,16 @@ test('the hard set: 28 bug cases with 32 bugs, 10 clean cases, the graders of th
 			for (const other of entry.bugs.slice(index + 1)) assert.ok(bug.file !== other.file || Math.abs(bug.line - other.line) > 2 * calibration.tolerance, entry.id);
 });
 
-test('each patch applies at the base of the toy repository, and each bug line exists in the patched file', () => {
+test('each patch applies at the base of the toy repository, and each bug place exists in the patched file', () => {
 	const calibration = loadCalibration(join(SET, 'calibration.json'));
 	const repo = makeToy(join(mkdtempSync(join(tmpdir(), 'calibrate-hard-repo-')), 'toy-repo'), 'calibration-hard');
 	const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
 	for (const entry of calibration.cases) {
 		git('apply', entry.patch);
 		assert.ok(git('status', '--porcelain').length, `${entry.id} changes nothing`);
-		for (const bug of entry.bugs) {
-			const lines = readFileSync(join(repo, bug.file), 'utf8').split('\n');
-			assert.ok(bug.line >= 1 && bug.line <= lines.length && lines[bug.line - 1]?.trim(), `${entry.id}: ${bug.file}:${bug.line} is not a line of code`);
+		for (const place of entry.bugs.flatMap((bug) => [bug, ...(bug.also ?? [])])) {
+			const lines = readFileSync(join(repo, place.file), 'utf8').split('\n');
+			assert.ok(place.line >= 1 && place.line <= lines.length && lines[place.line - 1]?.trim(), `${entry.id}: ${place.file}:${place.line} is not a line of code`);
 		}
 		git('checkout', '--', '.');
 		git('clean', '-fdq');
@@ -81,4 +81,37 @@ test('calibrate scores the hard set end to end with the fake grader', async () =
 	assert.deepEqual([score.clean.hits, score.clean.n], [1, 10]);
 	assert.deepEqual(score.ungraded, []);
 	assert.deepEqual(score.cases.find((entry: { id: string }) => entry.id === 'webhook-replay').missed, [1]);
+});
+
+// A grader remark on a clean case of the first pass was a real defect, six times. Each check below holds the behavior of
+// the base that the clean patch must keep: a new failure here means a clean case is not clean.
+const KEEPS_BASE = `
+const m = (path) => import(\`\${process.cwd()}/src/\${path}\`);
+const out = {};
+const { request, HttpError } = await m('http.js');
+let calls = 0;
+await request(async () => { calls++; throw new HttpError(402, 'declined'); }, 'u', { sleep: async () => {} }).catch(() => {});
+out.http = calls;
+out.allocate = (await m('money.js')).allocate(2, [4, 1, 1]);
+out.header = Object.keys((await m('webhooks.js')).parseHeader('t=1,v1=' + 'a'.repeat(64))).includes('signature');
+const day = (year, month, date) => { const value = new Date(0); value.setUTCFullYear(year, month, date); return value; };
+out.days = (await m('dates.js')).daysBetween(day(99, 11, 31), day(100, 0, 1));
+out.truncate = await (async () => { try { (await m('text.js')).truncate(undefined, 20); return 'no error'; } catch (error) { return error.constructor.name; } })();
+out.store = await (async () => { try { (await m('store.js')).createStore('x').put({ id: 0n }); return 'no error'; } catch (error) { return error.message.startsWith('a record needs an id'); } })();
+console.log(JSON.stringify(out));
+`;
+
+test('each clean patch keeps the toy tests green and the base behavior that a grader checked', () => {
+	const calibration = loadCalibration(join(SET, 'calibration.json'));
+	const repo = makeToy(join(mkdtempSync(join(tmpdir(), 'calibrate-hard-clean-')), 'toy-repo'), 'calibration-hard');
+	const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
+	const expected = { http: 1, allocate: [2, 0, 0], header: true, days: 1, truncate: 'TypeError', store: true };
+	for (const entry of calibration.cases.filter((item) => !item.bugs.length)) {
+		git('apply', entry.patch);
+		execFileSync(process.execPath, ['--test', 'tests/'], { cwd: repo, stdio: 'pipe' });
+		const seen = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', KEEPS_BASE], { cwd: repo, encoding: 'utf8' }));
+		assert.deepEqual(seen, expected, entry.id);
+		git('checkout', '--', '.');
+		git('clean', '-fdq');
+	}
 });

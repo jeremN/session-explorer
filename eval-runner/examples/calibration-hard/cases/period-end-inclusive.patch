@@ -21,10 +21,10 @@ index 2bb3643..5a26663 100644
  	return Math.max(0, Math.min(1, left / total));
  }
 diff --git a/tests/dates.test.js b/tests/dates.test.js
-index 8bf3337..62dc449 100644
+index 8bf3337..350b941 100644
 --- a/tests/dates.test.js
 +++ b/tests/dates.test.js
-@@ -31,11 +31,11 @@ test('endOfMonth and daysBetween', () => {
+@@ -31,15 +31,15 @@ test('endOfMonth and daysBetween', () => {
  
  test('periodOf finds the period of a day for an anchor', () => {
  	const { start, end } = periodOf(day('2026-03-10'), 15);
@@ -39,3 +39,8 @@ index 8bf3337..62dc449 100644
  });
  
  test('remainingShare is between 0 and 1', () => {
+-	const period = { start: day('2026-03-01'), end: day('2026-03-31') };
++	const period = { start: day('2026-03-01'), end: day('2026-03-30') };
+ 	assert.equal(remainingShare(day('2026-03-01'), period), 1);
+ 	assert.equal(remainingShare(day('2026-03-16'), period), 0.5);
+ 	assert.equal(remainingShare(day('2026-04-10'), period), 0);

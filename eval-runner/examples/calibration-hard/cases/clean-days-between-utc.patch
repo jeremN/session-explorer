@@ -1,5 +1,5 @@
 diff --git a/src/dates.js b/src/dates.js
-index 2bb3643..496ae93 100644
+index 2bb3643..055633d 100644
 --- a/src/dates.js
 +++ b/src/dates.js
 @@ -31,9 +31,11 @@ export function endOfMonth(date) {
@@ -8,7 +8,7 @@ index 2bb3643..496ae93 100644
  
 -// Whole days from a to b. b before a gives a negative count.
 +// Whole days from a to b. b before a gives a negative count. Only the UTC day counts: a time of day is ignored.
-+const dayNumber = (date) => Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / DAY_MS;
++const dayNumber = (date) => Math.floor(date.getTime() / DAY_MS);
 +
  export function daysBetween(a, b) {
 -	return Math.round((b.getTime() - a.getTime()) / DAY_MS);

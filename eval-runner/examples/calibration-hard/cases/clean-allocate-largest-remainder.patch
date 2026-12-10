@@ -1,8 +1,8 @@
 diff --git a/src/money.js b/src/money.js
-index 8552cc4..005ebf5 100644
+index 8552cc4..a8213c3 100644
 --- a/src/money.js
 +++ b/src/money.js
-@@ -33,16 +33,18 @@ export function applyRate(value, rate) {
+@@ -33,7 +33,7 @@ export function applyRate(value, rate) {
  }
  
  // Splits an amount into parts by weight. The parts add up to the amount: the cents left by the rounding go to the
@@ -11,17 +11,32 @@ index 8552cc4..005ebf5 100644
  export function allocate(value, weights) {
  	cents(value);
  	if (!weights.length) throw new Error('allocate needs at least one weight');
- 	const total = weights.reduce((sum, weight) => sum + weight, 0);
+@@ -41,8 +41,10 @@ export function allocate(value, weights) {
  	if (total <= 0) throw new Error('the weights must add up to more than 0');
--	const parts = weights.map((weight) => Math.floor((value * weight) / total));
-+	const exact = weights.map((weight) => (value * weight) / total);
-+	const parts = exact.map(Math.floor);
+ 	const parts = weights.map((weight) => Math.floor((value * weight) / total));
  	let rest = value - parts.reduce((sum, part) => sum + part, 0);
 -	for (let index = 0; rest > 0; index = (index + 1) % parts.length) {
 -		parts[index] += 1;
-+	const order = exact.map((share, index) => ({ index, remainder: share - Math.floor(share) })).sort((a, b) => b.remainder - a.remainder || a.index - b.index);
++	// The remainder in whole units of 1/total: no rounding, so two equal remainders compare equal.
++	const order = parts.map((part, index) => ({ index, remainder: value * weights[index] - part * total })).sort((a, b) => b.remainder - a.remainder || a.index - b.index);
 +	for (let at = 0; rest > 0; at = (at + 1) % order.length) {
 +		parts[order[at].index] += 1;
  		rest -= 1;
  	}
  	return parts;
+diff --git a/tests/money.test.js b/tests/money.test.js
+index 3cc2a4d..8ff2488 100644
+--- a/tests/money.test.js
++++ b/tests/money.test.js
+@@ -27,8 +27,10 @@ test('applyRate rounds half away from zero', () => {
+ 	assert.equal(applyRate(999, 0.055), 55);
+ });
+ 
+-test('allocate keeps the total and gives the rest to the first parts', () => {
++test('allocate keeps the total and gives the rest to the largest remainders', () => {
+ 	assert.deepEqual(allocate(100, [1, 1, 1]), [34, 33, 33]);
++	assert.deepEqual(allocate(1, [1, 2]), [0, 1]);
++	assert.deepEqual(allocate(2, [4, 1, 1]), [2, 0, 0]);
+ 	assert.deepEqual(allocate(5, [3, 1]), [4, 1]);
+ 	assert.equal(sum(allocate(1001, [2, 3, 5])), 1001);
+ 	assert.throws(() => allocate(10, []), /at least one/);
