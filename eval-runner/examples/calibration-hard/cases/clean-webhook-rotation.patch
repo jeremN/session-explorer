@@ -1,14 +1,15 @@
 diff --git a/src/webhooks.js b/src/webhooks.js
-index 69de487..a4c377b 100644
+index 69de487..ebc3024 100644
 --- a/src/webhooks.js
 +++ b/src/webhooks.js
-@@ -7,20 +7,37 @@ export function sign(secret, timestamp, body) {
+@@ -7,20 +7,38 @@ export function sign(secret, timestamp, body) {
  	return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
  }
  
 +// While the provider rotates its secret, it sends one v1 signature per secret: "t=1,v1=<old>,v1=<new>".
-+// `signature` stays the last v1, as before, for the callers that read it, and the header is valid only when that last
-+// v1 is valid. `signatures` holds every valid v1. A part with no "=" has no value: a bare "t" is no timestamp.
++// `signature` stays the last v1, as before, for the callers that read it. The header parses only when that last v1
++// has the format of a signature (64 hex characters), as before. `signatures` holds every v1 with that format, and
++// `verify` accepts the header when one of them matches. A part with no "=" has no value: a bare "t" is no timestamp.
  export function parseHeader(header) {
 -	const parts = Object.fromEntries(String(header).split(',').map((part) => part.split('=', 2)));
 -	const timestamp = Number(parts.t);
