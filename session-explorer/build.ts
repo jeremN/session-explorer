@@ -121,7 +121,7 @@ export function createApp({ viewerDir, outDir, evalDir, launcher, suites, token,
 			response.writeHead(403).end('Forbidden');
 			return;
 		}
-		if (await handleApi(request, response, { launcher, suites, token, port, search })) return;
+		if (await handleApi(request, response, { launcher, suites, token, port, search, evalDir })) return;
 		const file = resolveRequest(request.url ?? '/', viewerDir, outDir, evalDir);
 		const type = file && MIME[extname(file)];
 		// Only the viewer runs in the page. A page or a script of the results would have its origin, so it could read the token.

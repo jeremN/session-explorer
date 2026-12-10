@@ -14,6 +14,8 @@ export const CAMPAIGN = 'eval-runner/campaign/v1';
 export const CAMPAIGNS = 'eval-runner/campaigns/v1';
 // calibration.json of a grader calibration (eval-runner/calibrate.ts).
 export const CALIBRATION = 'eval-runner/calibration/v1';
+// labels.json of an eval: the labels that a person gives to the grader output (core/labels.ts).
+export const LABELS = 'eval-runner/labels/v1';
 
 export type HarnessTool = 'context-tracer' | 'hook-heartbeat' | 'session-explorer';
 

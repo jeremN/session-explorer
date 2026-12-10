@@ -75,3 +75,12 @@
 .gloss p{margin:4px 0 0;color:var(--ink2);text-wrap:pretty}
 /* The button that opens a popover is its anchor. Without support, the popover shows at the center of the window. */
 @supports (position-area:bottom){.gloss{inset:auto;margin:6px 0;position-area:bottom span-right;position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline}}
+
+/* The label buttons of the "Correcteurs" panel: a pressed button is the verdict of the person. */
+.ev-labels{display:inline-flex;gap:4px;align-items:center;margin-left:6px;vertical-align:middle}
+.ev-lb{min-height:24px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-inset);background:none;color:var(--ink2);font:500 12px var(--font-mono);cursor:pointer}
+.ev-lb:hover{color:var(--ink)}
+.ev-lb[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ev-lb:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.ev-note{width:12em;min-height:24px;padding:0 6px;border:1px solid var(--line);border-radius:var(--r-inset);background:none;color:var(--ink);font:12px var(--font-mono)}
+.ev-label-status:empty{display:none}

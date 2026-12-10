@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 
 import { withToken } from './api.ts';
+import { findingKey } from '../core/labels.ts';
 import { createApp } from './build.ts';
 import { LaunchError, createLauncher, listSuites } from './launcher.ts';
 import type { Launcher } from './launcher.ts';
@@ -71,7 +72,7 @@ const send = (method: string, path: string, headers: Record<string, string | und
 		call.end(body);
 	});
 
-const ROUTES = [['GET', '/api/search?q=flaky'], ['GET', '/api/suites'], ['GET', '/api/campaigns/current'], ['POST', '/api/campaigns/plan'], ['POST', '/api/campaigns'], ['POST', '/api/campaigns/current/stop']];
+const ROUTES = [['GET', '/api/search?q=flaky'], ['GET', '/api/suites'], ['GET', '/api/campaigns/current'], ['POST', '/api/campaigns/plan'], ['POST', '/api/campaigns'], ['POST', '/api/campaigns/current/stop'], ['POST', '/api/labels']];
 
 test('a request without the right Host, Origin, type or token is 403, and calls nothing', async () => {
 	const everywhere = [{ 'x-launch-token': undefined }, { 'x-launch-token': '' }, { 'x-launch-token': 'b'.repeat(64) }, { 'x-launch-token': `${TOKEN}a` }, { 'x-launch-token': 'é'.repeat(32) }, { host: 'evil.example' }, { host: `evil.example:${port}` }];
@@ -221,4 +222,54 @@ test('search: a server without the search answers 404', async () => {
 	} finally {
 		await new Promise((done) => bare.close(done));
 	}
+});
+
+// An invented eval with one graded run, in a nested folder as a campaign eval is.
+const labelled = () => {
+	const dir = join(root, 'evals', 'campaigns', 'c1', 'demo');
+	mkdirSync(dir, { recursive: true });
+	const findings = [{ severity: 'important', summary: 'a null is not checked', file: 'src/a.js', line: 4 }];
+	writeFileSync(join(dir, 'eval.json'), JSON.stringify({ id: 'demo', runs: [{ id: 'r1', grades: { review: { status: 'ok', id: 'g1', flagged: true, findings } } }] }));
+	rmSync(join(dir, 'labels.json'), { force: true });
+	return { dir, key: findingKey(findings[0]) };
+};
+const label = (fields: Record<string, unknown>) => JSON.stringify({ eval: 'campaigns/c1/demo', run: 'r1', grader: 'review', gradeId: 'g1', level: 'run', verdict: 'defect', ...fields });
+
+test('labels: a good label is saved in labels.json of the eval, and the answer holds the labels', async () => {
+	const { dir, key } = labelled();
+	const answer = await send('POST', '/api/labels', {}, label({}));
+	assert.equal(answer.status, 200, answer.text);
+	assert.deepEqual(JSON.parse(answer.text).labels.map((item: { verdict: string }) => item.verdict), ['defect']);
+	assert.equal((await send('POST', '/api/labels', {}, label({ level: 'finding', finding: 0, key, verdict: 'false', note: 'checked at line 2' }))).status, 200);
+	const saved = JSON.parse(readFileSync(join(dir, 'labels.json'), 'utf8'));
+	assert.deepEqual(saved.labels.map((item: { level: string; verdict: string }) => [item.level, item.verdict]), [['run', 'defect'], ['finding', 'false']]);
+	// The page reads the labels as it reads eval.json.
+	assert.equal((await send('GET', '/evals/campaigns/c1/demo/labels.json')).status, 200);
+});
+
+test('labels: a folder out of the evals, a folder with no eval.json, or a wrong label is refused, and no file is written', async () => {
+	const { dir } = labelled();
+	const outside = join(root, 'out', 'stolen');
+	mkdirSync(outside, { recursive: true });
+	writeFileSync(join(outside, 'eval.json'), JSON.stringify({ id: 'x', runs: [{ id: 'r1', grades: { review: { status: 'ok', id: 'g1', flagged: true, findings: [] } } }] }));
+	for (const place of ['../out/stolen', 'campaigns/../../out/stolen', outside, '/etc', 'campaigns\\c1\\demo', 'campaigns/c1/demo\u0000', '', '.', 'campaigns/c1', 'nope', 42, null]) {
+		const answer = await send('POST', '/api/labels', {}, label({ eval: place }));
+		assert.ok([400, 404].includes(answer.status), `${JSON.stringify(place)}: ${answer.status}`);
+	}
+	assert.equal((await send('POST', '/api/labels', {}, label({ verdict: 'real' }))).status, 400);
+	assert.equal((await send('POST', '/api/labels', {}, label({ note: 'x'.repeat(201) }))).status, 400);
+	assert.equal((await send('POST', '/api/labels', {}, label({ gradeId: 'old' }))).status, 409);
+	assert.equal((await send('POST', '/api/labels', {}, label({ run: 'zz' }))).status, 409);
+	assert.throws(() => readFileSync(join(dir, 'labels.json')));
+	assert.throws(() => readFileSync(join(outside, 'labels.json')));
+});
+
+test('labels: a symlink in the evals that points out of them is refused', async () => {
+	const outside = mkdtempSync(join(tmpdir(), 'api-outside-'));
+	writeFileSync(join(outside, 'eval.json'), JSON.stringify({ id: 'x', runs: [{ id: 'r1', grades: { review: { status: 'ok', id: 'g1', flagged: true, findings: [] } } }] }));
+	execFileSync('ln', ['-s', outside, join(root, 'evals', 'link')]);
+	const answer = await send('POST', '/api/labels', {}, label({ eval: 'link' }));
+	assert.equal(answer.status, 404, answer.text);
+	assert.throws(() => readFileSync(join(outside, 'labels.json')));
+	rmSync(outside, { recursive: true, force: true });
 });

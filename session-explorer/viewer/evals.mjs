@@ -301,9 +301,58 @@ export function renderEvaluated(evals, configs) {
 	return '<section class="panel"><h3>Ce qui est évalué</h3>' + tasks.join('') + definitions('Configs', described(shown), patches) + definitions('Correcteurs', described(known.flatMap(({ ev }) => ev.spec.graders ?? []))) + '</section>';
 }
 
+/** The text that keys a finding. core/labels.ts hashes the same text: a label of a finding that changed is stale. */
+export function findingText(finding) {
+	return JSON.stringify([finding.file ?? '', finding.line ?? 0, finding.sample ?? 0, finding.summary]);
+}
+
+const RUN_VERDICTS = [
+	['defect', 'défaut réel'],
+	['no-defect', 'pas de défaut']
+];
+const FINDING_VERDICTS = [
+	['real', 'réel'],
+	['false', 'faux']
+];
+
+// Two buttons and a note for one label. The page sends the data-label fields to POST /api/labels. A second click on the
+// pressed button deletes the label.
+function labelButtons(target, verdicts, current) {
+	const data = esc(JSON.stringify(target));
+	const buttons = verdicts.map(([verdict, text]) => '<button type="button" class="ev-lb" data-label="' + data + '" data-verdict="' + verdict + '" aria-pressed="' + (current?.verdict === verdict) + '">' + text + '</button>').join('');
+	const note = '<input class="ev-note" type="text" maxlength="200" placeholder="note" aria-label="note" value="' + esc(current?.note ?? '') + '">';
+	return '<span class="ev-labels">' + buttons + note + '</span>';
+}
+
+/** The "Correcteurs" panel: for each graded run, the verdict and the findings of each grader, with the label buttons.
+ * `labels`: the labels of labels.json. A label of an older grade shows no pressed button. */
+export function renderGraders(ev, labels = []) {
+	const rows = ev.runs.flatMap((run) =>
+		Object.entries(run.grades ?? {}).map(([grader, grade]) => {
+			const gradeId = grade.id ?? '';
+			const mine = labels.filter((label) => label.run === run.id && label.grader === grader && label.gradeId === gradeId);
+			const runLabel = mine.find((label) => label.level === 'run');
+			const verdict = grade.status !== 'ok' ? pill(grade.status, 'warning') : grade.unknown ? pill('inconnu', 'warning') : (grade.flagged ?? grade.findings.length > 0) ? pill('signalé', 'negative') : pill('rien', 'positive');
+			const findings = grade.findings.map((finding, index) => {
+				const place = finding.file ? ' <code>' + esc(finding.file) + (finding.line ? ':' + finding.line : '') + '</code>' : '';
+				const sample = finding.sample === undefined ? '' : ' <small class="ev-range">passage ' + (finding.sample + 1) + '</small>';
+				const current = mine.find((label) => label.level === 'finding' && label.finding === index);
+				return '<li><b>' + esc(finding.severity) + '</b>' + place + sample + ' ' + esc(finding.summary) + ' ' + labelButtons({ run: run.id, grader, gradeId, level: 'finding', finding: index }, FINDING_VERDICTS, current) + '</li>';
+			});
+			const list = findings.length ? '<details class="ev-why"><summary>' + findings.length + (findings.length > 1 ? ' constats' : ' constat') + '</summary><ul class="la-list">' + findings.join('') + '</ul></details>' : '';
+			return '<tr><td>' + esc(run.id) + '</td><td>' + esc(run.config ?? '') + '</td><td>' + esc(grader) + '</td><td>' + verdict + '</td><td>' + labelButtons({ run: run.id, grader, gradeId, level: 'run' }, RUN_VERDICTS, runLabel) + list + '</td></tr>';
+		})
+	);
+	if (!rows.length) return '';
+	const head = '<tr><th scope="col">Run</th><th scope="col">Config</th><th scope="col">Correcteur</th><th scope="col">Verdict</th><th scope="col">Votre avis</th></tr>';
+	const done = labels.filter((label) => label.level === 'run').length;
+	return '<section class="panel"><h3>Correcteurs</h3><p class="ev-legend">Dites si le diff de chaque run a un vrai défaut, et si chaque constat est réel. ' + done + ' run' + (done > 1 ? 's' : '') + ' étiqueté' + (done > 1 ? 's' : '') + '. Accord : <code>pnpm eval:agreement</code> sur le dossier de l’évaluation.</p><p class="ev-label-status" role="status"></p><div class="ev-scroll"><table class="ev-table">' + head + rows.join('') + '</table></div></section>';
+}
+
 /** The whole view for one eval: header panel, what is evaluated, comparison panel, variants panel, runs panel.
- * `patches`: the text of each edits.patch, by config name. `base`: the folder of the eval under `evals/`. */
-export function renderEval(ev, patches = {}, base = undefined) {
+ * `patches`: the text of each edits.patch, by config name. `base`: the folder of the eval under `evals/`. `labels`: the
+ * labels of labels.json. */
+export function renderEval(ev, patches = {}, base = undefined, labels = []) {
 	const started = ev.runs.filter((run) => run.status !== 'skipped' && run.status !== 'interrupted');
 	const passed = started.filter((run) => run.acceptance?.passed).length;
 	const seconds = started.reduce((total, run) => total + (run.wallSec ?? 0), 0);
@@ -323,7 +372,8 @@ export function renderEval(ev, patches = {}, base = undefined) {
 		renderEvaluated([{ ev, base }]) +
 		'<section class="panel"><h3>Comparaison</h3>' + termLine([['réussite', 'reussite'], ...(ev.configs.some((config) => config.grades) ? [['constats', 'remarques']] : [])]) + '<div class="ev-scroll">' + renderComparison(ev) + '</div></section>' +
 		renderEdits(ev, patches) +
-		'<section class="panel"><h3>Runs</h3><div class="ev-scroll">' + renderRuns(ev, base) + '</div></section>'
+		'<section class="panel"><h3>Runs</h3><div class="ev-scroll">' + renderRuns(ev, base) + '</div></section>' +
+		renderGraders(ev, labels)
 	);
 }
 
