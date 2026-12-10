@@ -363,7 +363,7 @@ import { pill, stat, wireSeg } from './ui.mjs';
 import { mountLaunch } from './launch.mjs';
 import { renderGlossary } from './glossary.mjs';
 import { renderHits } from './search.mjs';
-import { editsPaths, evalPath, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderWatch } from './evals.mjs';
+import { editsPaths, evalPath, findingText, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderWatch } from './evals.mjs';
 document.querySelectorAll('.seg').forEach(wireSeg);
 const $=s=>document.querySelector(s);
 const pad=n=>String(n).padStart(2,'0');
@@ -955,6 +955,8 @@ function renderWaste(){
 }
 /* ---------- evals view ---------- */
 let WATCH=null,CAMPAIGNS=null;
+// The eval of the labels that the page shows (not a campaign eval: EVAL_ID names that one).
+let LABEL_EVAL=null;
 // The eval.json of an eval folder, and the edits.patch of each config with edits. `id` holds slashes for an eval of a campaign.
 async function fetchEval(id){
   const base='evals/'+evalPath(id)+'/';
@@ -966,7 +968,10 @@ async function fetchEval(id){
   await Promise.all(Object.entries(editsPaths(data)).map(async([name,path])=>{
     try{const p=await fetch(base+path.split('/').map(encodeURIComponent).join('/'));if(p.ok)patches[name]=await p.text()}catch{}
   }));
-  return {data,patches};
+  // The labels of a person on the grader output. No file: no label.
+  let labels=[];
+  try{const l=await fetch(base+'labels.json');if(l.ok)labels=(await l.json()).labels||[]}catch{}
+  return {data,patches,labels};
 }
 async function loadEvals(){
   const seq=++evSeq,body=$('#evBody');
@@ -993,7 +998,7 @@ async function loadEvals(){
     const back='<p class="wsum"><a href="#evals">← évaluations</a>'+(parts[2]?' · <a href="#evals/campaigns/'+esc(parts[1])+'">← campagne</a>':'')+'</p>';
     try{
       let html;
-      if(parts[2]){const {data,patches}=await fetchEval(EVAL_ID);html=renderEval(data,patches,EVAL_ID)}
+      if(parts[2]){const {data,patches,labels}=await fetchEval(EVAL_ID);html=renderEval(data,patches,EVAL_ID,labels)}
       else{
         const r=await fetch('evals/campaigns/'+encodeURIComponent(parts[1])+'/campaign.json');
         if(!r.ok)throw new Error(r.status);
@@ -1023,9 +1028,10 @@ async function loadEvals(){
   $('#evPick').hidden=false;
   $('#evSel').innerHTML=renderEvalOptions(EVALS,id);
   try{
-    const {data,patches}=await fetchEval(id);
+    const {data,patches,labels}=await fetchEval(id);
     if(seq!==evSeq)return;
-    body.innerHTML=campaigns+WATCH+renderEval(data,patches,id);
+    LABEL_EVAL=id;
+    body.innerHTML=campaigns+WATCH+renderEval(data,patches,id,labels);
   }catch{
     if(seq!==evSeq)return;
     body.innerHTML='<p class="wsum">Évaluation illisible : evals/'+esc(id)+'/eval.json</p>';
@@ -1045,6 +1051,35 @@ $('#evBody').addEventListener('toggle',async ev=>{
   }catch{pre.textContent='Journal illisible : '+path}
   pre.scrollTop=pre.scrollHeight;
 },true);
+// A label button sends its label to the server, which writes labels.json of the eval. The pressed button again deletes it.
+async function sha16(text){
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].slice(0,8).map(byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+$('#evBody').addEventListener('click',async ev=>{
+  const button=ev.target.closest('button[data-label]');
+  if(!button)return;
+  const status=button.closest('section')?.querySelector('.ev-label-status');
+  const target=JSON.parse(button.dataset.label);
+  const id=(EVAL_ID||'').startsWith('campaigns/')?EVAL_ID:LABEL_EVAL;
+  const verdict=button.getAttribute('aria-pressed')==='true'?null:button.dataset.verdict;
+  const note=button.parentElement.querySelector('.ev-note')?.value.trim();
+  try{
+    if(target.level==='finding'){
+      const r=await fetch('evals/'+evalPath(id)+'/eval.json');
+      const grade=(await r.json()).runs.find(run=>run.id===target.run)?.grades?.[target.grader];
+      const finding=grade?.findings?.[target.finding];
+      if(!finding)throw new Error('ce constat a changé : rechargez la page');
+      target.key=await sha16(findingText(finding));
+    }
+    const token=document.querySelector('meta[name="launch-token"]')?.content??'';
+    const r=await fetch('/api/labels',{method:'POST',headers:{'x-launch-token':token,'content-type':'application/json'},body:JSON.stringify({eval:id,...target,verdict,...(note?{note}:{})})});
+    if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||String(r.status));
+    // No new render: the open lists of findings stay open.
+    for(const other of button.parentElement.querySelectorAll('button[data-label]'))other.setAttribute('aria-pressed',String(other===button&&verdict!==null));
+    if(status)status.textContent='';
+  }catch(error){if(status)status.textContent='Étiquette non enregistrée : '+error.message}
+});
 $('#evSel').addEventListener('change',ev=>{
   EVAL_ID=ev.target.value;
   history.pushState(null,'','#evals/'+EVAL_ID);

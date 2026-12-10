@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { editsPaths, evalPath, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderRuns, renderWatch, testShares } from '../session-explorer/viewer/evals.mjs';
+import { createHash } from 'node:crypto';
+
+import { findingKey } from '../core/labels.ts';
+import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderGraders, renderRuns, renderWatch, testShares } from '../session-explorer/viewer/evals.mjs';
 
 const spread = (values: number[]) => {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -416,4 +419,38 @@ test('each expectation has a row in the comparison, a failed rule shows under it
 	pooled.expectations = { tested: { config: { passed: 8, n: 10 }, reference: { passed: 2, n: 10 }, diff: 0.6, p: 0.02, ci: [0.3, 0.9] } };
 	const cumul = renderCampaign(camp).split('<tbody>')[1].split('<td').at(-1)!.split('</td>')[0];
 	assert.match(cumul, /règle tested<\/span> <span class="pill" data-tone="[a-z]+">\+60 pts<\/span>/);
+});
+
+test('findingText: the page hashes the same text as core/labels.ts, so its key matches', () => {
+	for (const finding of [{ severity: 'minor', summary: 'é <b> "x"', file: 'src/a.js', line: 3, sample: 2 }, { severity: 'minor', summary: 'no place' }]) {
+		assert.equal(createHash('sha256').update(findingText(finding)).digest('hex').slice(0, 16), findingKey(finding));
+	}
+});
+
+test('renderGraders: one row per run and grader, the pressed label of the current grade, escaped findings', () => {
+	const evil = '<img src=x onerror=alert(1)>';
+	const ev = {
+		runs: [
+			{ id: 'r1', config: 'a', grades: { review: { status: 'ok', id: 'g1', flagged: true, findings: [{ severity: 'important', summary: evil, file: 'src/a.js', line: 4, sample: 0 }] } } },
+			{ id: 'r2', config: 'a', grades: { review: { status: 'error', id: 'g2', findings: [] } } },
+			{ id: 'r3', config: 'b' }
+		]
+	};
+	const labels = [
+		{ run: 'r1', grader: 'review', gradeId: 'g1', level: 'run', verdict: 'no-defect', note: 'a "note"', at: 'x' },
+		{ run: 'r1', grader: 'review', gradeId: 'g1', level: 'finding', finding: 0, key: 'k', verdict: 'false', at: 'x' },
+		{ run: 'r2', grader: 'review', gradeId: 'old', level: 'run', verdict: 'defect', at: 'x' }
+	];
+	const html = renderGraders(ev, labels);
+	assert.match(html, /<h3>Correcteurs<\/h3>/);
+	assert.equal((html.match(/<tr><td>/g) ?? []).length, 2, 'a run with no grade has no row');
+	assert.ok(!html.includes(evil), 'the summary is escaped');
+	assert.match(html, /data-verdict="no-defect" aria-pressed="true"/);
+	assert.match(html, /data-verdict="false" aria-pressed="true"/);
+	assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 2, 'the label of an older grade presses nothing');
+	assert.match(html, /value="a &quot;note&quot;"/);
+	assert.match(html, /2 runs étiquetés/);
+	assert.equal(renderGraders({ runs: [{ id: 'r1' }] }), '');
+	assert.match(renderGraders({ runs: [{ id: 'r1', grades: { review: { status: 'ok', id: 'g', unknown: 'no diff to judge', findings: [] } } }] }), /inconnu/);
+	assert.match(renderEval(sample()), /Runs/);
 });
