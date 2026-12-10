@@ -1,0 +1,41 @@
+diff --git a/src/queue.js b/src/queue.js
+index 0b7aca3..c46a8e7 100644
+--- a/src/queue.js
++++ b/src/queue.js
+@@ -4,6 +4,14 @@
+ export function createQueue({ concurrency = 2, retries = 2, delayMs = 100, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+ 	const waiting = [];
+ 	let running = 0;
++	// The callers of drain() wait until no job runs and none waits.
++	let idle = [];
++
++	function settle() {
++		if (running || waiting.length) return;
++		for (const resolve of idle) resolve();
++		idle = [];
++	}
+ 
+ 	async function attempt(job) {
+ 		for (let tried = 0; ; tried++) {
+@@ -25,6 +33,7 @@ export function createQueue({ concurrency = 2, retries = 2, delayMs = 100, sleep
+ 			.finally(() => {
+ 				running--;
+ 				next();
++				settle();
+ 			});
+ 	}
+ 
+@@ -35,6 +44,13 @@ export function createQueue({ concurrency = 2, retries = 2, delayMs = 100, sleep
+ 				next();
+ 			});
+ 		},
++		// Resolves when the queue is empty. A rejected job does not reject drain: its own promise carries the error.
++		drain() {
++			return new Promise((resolve) => {
++				idle.push(resolve);
++				settle();
++			});
++		},
+ 		get running() {
+ 			return running;
+ 		},

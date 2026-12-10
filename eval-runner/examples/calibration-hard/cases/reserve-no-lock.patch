@@ -1,0 +1,19 @@
+diff --git a/src/inventory.js b/src/inventory.js
+index fd60de0..5e83b2c 100644
+--- a/src/inventory.js
++++ b/src/inventory.js
+@@ -28,12 +28,12 @@ export function createInventory(storage) {
+ 		// Reserves units, or throws when not enough are left. Returns the units still free after the reservation.
+ 		reserve(product, units) {
+ 			if (!Number.isInteger(units) || units < 1) throw new Error(`units must be 1 or more: ${units}`);
+-			return withLock(product, async () => {
++			return (async () => {
+ 				const stock = await storage.read(product);
+ 				if (stock.onHand - stock.reserved < units) throw new Error(`only ${stock.onHand - stock.reserved} left of ${product}`);
+ 				await storage.write(product, { ...stock, reserved: stock.reserved + units });
+ 				return stock.onHand - stock.reserved - units;
+-			});
++			})();
+ 		},
+ 		release(product, units) {
+ 			return withLock(product, async () => {

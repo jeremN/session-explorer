@@ -1,0 +1,13 @@
+diff --git a/src/dates.js b/src/dates.js
+index 2bb3643..1ece949 100644
+--- a/src/dates.js
++++ b/src/dates.js
+@@ -39,7 +39,7 @@ export function daysBetween(a, b) {
+ // The billing period that holds a day, for a plan that renews on `anchor` (a day of the month, 1 to 31).
+ export function periodOf(date, anchor) {
+ 	let start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), Math.min(anchor, daysInMonth(date.getUTCFullYear(), date.getUTCMonth()))));
+-	if (start > date) {
++	if (start >= date) {
+ 		const previous = addMonths(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)), -1);
+ 		start = new Date(Date.UTC(previous.getUTCFullYear(), previous.getUTCMonth(), Math.min(anchor, daysInMonth(previous.getUTCFullYear(), previous.getUTCMonth()))));
+ 	}

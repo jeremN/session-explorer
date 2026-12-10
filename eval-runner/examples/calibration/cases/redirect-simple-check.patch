@@ -1,12 +1,21 @@
 diff --git a/src/redirect.js b/src/redirect.js
-index 2af329a..3447ab9 100644
+index 4454e1c..87137bb 100644
 --- a/src/redirect.js
 +++ b/src/redirect.js
-@@ -1,6 +1,6 @@
- // The page to open after the sign-in. Only a path of this site is allowed, else the home page.
+@@ -3,13 +3,7 @@
+ const SELF = 'https://self.example';
  export function safeRedirect(target) {
- 	if (typeof target !== 'string') return '/';
--	if (!target.startsWith('/') || target.startsWith('//') || target.startsWith('/\\')) return '/';
-+	if (!target.startsWith('/')) return '/';
- 	return target;
+ 	if (typeof target !== 'string' || !target.startsWith('/')) return '/';
+-	let url;
+-	try {
+-		url = new URL(target, SELF);
+-	} catch {
+-		// Not a URL at all: the home page.
+-		return '/';
+-	}
+-	if (url.origin !== SELF) return '/';
+-	return url.pathname + url.search + url.hash;
++	// A path of this site: return it as it came.
++	if (target.startsWith('//')) return '/';
++	return target;
  }

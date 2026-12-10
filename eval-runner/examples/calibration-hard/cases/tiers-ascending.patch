@@ -1,0 +1,19 @@
+diff --git a/src/discounts.js b/src/discounts.js
+index aeb048b..8b12b01 100644
+--- a/src/discounts.js
++++ b/src/discounts.js
+@@ -8,11 +8,11 @@ export function couponDiscount(coupon, net, today) {
+ 	return Math.min(coupon.amount, net);
+ }
+ 
+-// Volume tiers: the first tier whose `from` quantity the order reaches, from the largest, gives its percent.
++// Volume tiers, from the smallest to the largest.
+ const TIERS = [
+-	{ from: 100, percent: 15 },
++	{ from: 10, percent: 5 },
+ 	{ from: 50, percent: 10 },
+-	{ from: 10, percent: 5 }
++	{ from: 100, percent: 15 }
+ ];
+ 
+ export function tierPercent(quantity) {

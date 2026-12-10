@@ -1,0 +1,42 @@
+diff --git a/src/webhooks.js b/src/webhooks.js
+index 69de487..f088839 100644
+--- a/src/webhooks.js
++++ b/src/webhooks.js
+@@ -7,20 +7,31 @@ export function sign(secret, timestamp, body) {
+ 	return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
+ }
+ 
++// While the provider rotates its secret, it sends one v1 signature per secret: "t=1,v1=<old>,v1=<new>".
+ export function parseHeader(header) {
+-	const parts = Object.fromEntries(String(header).split(',').map((part) => part.split('=', 2)));
+-	const timestamp = Number(parts.t);
+-	if (!Number.isInteger(timestamp) || !/^[0-9a-f]{64}$/.test(parts.v1 ?? '')) return undefined;
+-	return { timestamp, signature: parts.v1 };
++	let timestamp;
++	const signatures = [];
++	for (const part of String(header).split(',')) {
++		const [key, value = ''] = part.split('=', 2);
++		if (key === 't') timestamp = Number(value);
++		else if (key === 'v1' && /^[0-9a-f]{64}$/.test(value)) signatures.push(value);
++	}
++	if (!Number.isInteger(timestamp) || !signatures.length) return undefined;
++	return { timestamp, signatures };
+ }
+ 
++// Valid when one of the signatures matches. Each compare takes constant time.
+ export function verify(secret, header, body, nowSec, toleranceSec = 300) {
+ 	const parsed = parseHeader(header);
+ 	if (!parsed) return false;
+ 	if (Math.abs(nowSec - parsed.timestamp) > toleranceSec) return false;
+ 	const expected = Buffer.from(sign(secret, parsed.timestamp, body), 'hex');
+-	const given = Buffer.from(parsed.signature, 'hex');
+-	return expected.length === given.length && timingSafeEqual(expected, given);
++	let valid = false;
++	for (const signature of parsed.signatures) {
++		const given = Buffer.from(signature, 'hex');
++		if (given.length === expected.length && timingSafeEqual(expected, given)) valid = true;
++	}
++	return valid;
+ }
+ 
+ // Each event is handled once: the provider can send the same event twice.

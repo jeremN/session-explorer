@@ -77,8 +77,8 @@
 			"bugs": [
 				{
 					"file": "src/redirect.js",
-					"line": 4,
-					"note": "//evil.example is a path for this check: open redirect"
+					"line": 7,
+					"note": "/\\evil.example and a tab after the first slash pass the check, and the browser reads them as another host: open redirect"
 				}
 			]
 		},

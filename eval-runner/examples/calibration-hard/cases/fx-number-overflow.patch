@@ -1,0 +1,17 @@
+diff --git a/src/fx.js b/src/fx.js
+index b6146bf..050245d 100644
+--- a/src/fx.js
++++ b/src/fx.js
+@@ -11,10 +11,8 @@ export function rateFromText(text) {
+ // Converts cents with a rate in millionths, rounding half away from zero.
+ export function convert(value, rate) {
+ 	if (!Number.isInteger(value) || !Number.isInteger(rate)) throw new TypeError('convert takes integer cents and an integer rate');
+-	const product = BigInt(value) * BigInt(rate);
+-	const half = BigInt(SCALE / 2);
+-	const rounded = product >= 0n ? (product + half) / BigInt(SCALE) : -((-product + half) / BigInt(SCALE));
+-	return Number(rounded);
++	const product = value * rate;
++	return Math.sign(product) * Math.round(Math.abs(product) / SCALE);
+ }
+ 
+ // The rate table of a day: { "EUR>USD": 1_083_200 }. The inverse rate is computed when only one way is known.

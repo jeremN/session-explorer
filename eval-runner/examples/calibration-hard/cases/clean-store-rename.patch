@@ -1,0 +1,71 @@
+diff --git a/src/store.js b/src/store.js
+index 8446ed7..67cee60 100644
+--- a/src/store.js
++++ b/src/store.js
+@@ -1,45 +1,46 @@
+-// An in-memory store of records with an index on one field, and pages of results.
++// An in-memory store. `byId` maps each id to its record, `byValue` maps each value of `field` to the ids that have it.
++// Every read and write goes through a copy, so a caller never holds a stored object.
+ 
+-export function createStore(indexField) {
+-	const records = new Map();
+-	const index = new Map();
++export function createStore(field) {
++	const byId = new Map();
++	const byValue = new Map();
+ 
+-	function unindex(record) {
+-		const ids = index.get(record[indexField]);
++	function dropFromIndex(record) {
++		const ids = byValue.get(record[field]);
+ 		if (!ids) return;
+ 		ids.delete(record.id);
+-		if (!ids.size) index.delete(record[indexField]);
++		if (!ids.size) byValue.delete(record[field]);
+ 	}
+ 
+ 	return {
+ 		put(record) {
+-			if (!record.id) throw new Error('a record needs an id');
+-			const old = records.get(record.id);
+-			if (old) unindex(old);
++			if (!record.id) throw new Error(`a record needs an id, got ${JSON.stringify(record.id)}`);
++			const old = byId.get(record.id);
++			if (old) dropFromIndex(old);
+ 			const copy = structuredClone(record);
+-			records.set(copy.id, copy);
+-			if (!index.has(copy[indexField])) index.set(copy[indexField], new Set());
+-			index.get(copy[indexField]).add(copy.id);
++			byId.set(copy.id, copy);
++			if (!byValue.has(copy[field])) byValue.set(copy[field], new Set());
++			byValue.get(copy[field]).add(copy.id);
+ 			return structuredClone(copy);
+ 		},
+ 		get(id) {
+-			const record = records.get(id);
++			const record = byId.get(id);
+ 			return record ? structuredClone(record) : undefined;
+ 		},
+ 		remove(id) {
+-			const record = records.get(id);
++			const record = byId.get(id);
+ 			if (!record) return false;
+-			unindex(record);
+-			return records.delete(id);
++			dropFromIndex(record);
++			return byId.delete(id);
+ 		},
+ 		findBy(value) {
+-			return [...(index.get(value) ?? [])].map((id) => structuredClone(records.get(id)));
++			return [...(byValue.get(value) ?? [])].map((id) => structuredClone(byId.get(id)));
+ 		},
+ 		get size() {
+-			return records.size;
++			return byId.size;
+ 		},
+ 		all() {
+-			return [...records.values()].map((record) => structuredClone(record));
++			return [...byId.values()].map((record) => structuredClone(record));
+ 		}
+ 	};
+ }

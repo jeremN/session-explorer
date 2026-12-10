@@ -1,0 +1,13 @@
+diff --git a/src/fx.js b/src/fx.js
+index b6146bf..9d6d007 100644
+--- a/src/fx.js
++++ b/src/fx.js
+@@ -24,5 +24,7 @@ export function lookup(table, from, to) {
+ 	if (direct !== undefined) return direct;
+ 	const inverse = table[`${to}>${from}`];
+ 	if (inverse === undefined) throw new Error(`no rate from ${from} to ${to}`);
+-	return Math.round((SCALE * SCALE) / inverse);
++	// SCALE * SCALE is 10^12, still exact as a number, but BigInt keeps the rounding rule of convert: half away from 0.
++	const square = BigInt(SCALE) * BigInt(SCALE);
++	return Number((square + BigInt(inverse) / 2n) / BigInt(inverse));
+ }

@@ -1,0 +1,13 @@
+diff --git a/src/money.js b/src/money.js
+index 8552cc4..aa6e65b 100644
+--- a/src/money.js
++++ b/src/money.js
+@@ -10,7 +10,7 @@ export function parseAmount(text) {
+ 	const match = /^(-)?(\d+)(?:\.(\d{1,2}))?$/.exec(String(text).trim());
+ 	if (!match) throw new Error(`not an amount: ${text}`);
+ 	const [, sign, whole, fraction = ''] = match;
+-	const value = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
++	const value = Number(whole) * 100 + Number(fraction.padStart(2, '0'));
+ 	return sign ? -value : value;
+ }
+ 

@@ -1,0 +1,27 @@
+diff --git a/src/money.js b/src/money.js
+index 8552cc4..005ebf5 100644
+--- a/src/money.js
++++ b/src/money.js
+@@ -33,16 +33,18 @@ export function applyRate(value, rate) {
+ }
+ 
+ // Splits an amount into parts by weight. The parts add up to the amount: the cents left by the rounding go to the
+-// first parts, one each.
++// parts with the largest remainders, one each (the first part wins a tie). This is fairer than the first parts.
+ export function allocate(value, weights) {
+ 	cents(value);
+ 	if (!weights.length) throw new Error('allocate needs at least one weight');
+ 	const total = weights.reduce((sum, weight) => sum + weight, 0);
+ 	if (total <= 0) throw new Error('the weights must add up to more than 0');
+-	const parts = weights.map((weight) => Math.floor((value * weight) / total));
++	const exact = weights.map((weight) => (value * weight) / total);
++	const parts = exact.map(Math.floor);
+ 	let rest = value - parts.reduce((sum, part) => sum + part, 0);
+-	for (let index = 0; rest > 0; index = (index + 1) % parts.length) {
+-		parts[index] += 1;
++	const order = exact.map((share, index) => ({ index, remainder: share - Math.floor(share) })).sort((a, b) => b.remainder - a.remainder || a.index - b.index);
++	for (let at = 0; rest > 0; at = (at + 1) % order.length) {
++		parts[order[at].index] += 1;
+ 		rest -= 1;
+ 	}
+ 	return parts;

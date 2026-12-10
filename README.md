@@ -472,6 +472,13 @@ pnpm eval:calibrate eval-runner/examples/calibration/calibration.json
 
 The example runs `review.mjs` on haiku and `review-codex.mjs`, 3 samples each: 12 cases x 3 samples = 36 calls per grader, 72 in all. Codex prints no cost, so only the haiku calls count in the budget.
 
+**Hard set.** `eval-runner/examples/calibration-hard/` holds a bigger invented billing library (`toy/`, about 1500 lines with its tests), 28 patches that seed 32 bugs and 10 clean patches. The bugs are subtle: an off-by-one at a boundary, a local-time date, a float key, a missing `await`, a race, a swallowed error, a shared default that changes. Some bugs hide in a large rename, some break a caller in another file, and 4 cases hold 2 bugs. The clean patches look suspicious or rewrite a lot of code. The first set is a smoke test: both graders found 8 of 8 bugs on it, so it cannot tell two graders apart. Use the hard set to compare graders or to measure a change to a grader prompt. It costs 3 times as much: 38 cases x 3 samples x 2 graders = 228 calls.
+
+```bash
+node eval-runner/examples/make-calibration-toy.ts --set calibration-hard
+pnpm eval:calibrate eval-runner/examples/calibration-hard/calibration.json
+```
+
 ### Measure a change to a CLAUDE.md, an AGENTS.md or a skill
 
 `pnpm eval:diff <spec.json> --file <path> [--config <name>] [--runs 3] [--max-runs 10]` runs the task of the spec twice per round: `before` gets the file as it is at `HEAD`, `after` gets the working tree. Both start from the first config of the spec (or `--config`).

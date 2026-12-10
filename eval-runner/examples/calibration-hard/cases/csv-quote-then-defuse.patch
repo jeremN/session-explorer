@@ -1,0 +1,15 @@
+diff --git a/src/csv.js b/src/csv.js
+index b280bdc..c4cd2d8 100644
+--- a/src/csv.js
++++ b/src/csv.js
+@@ -5,8 +5,9 @@ import { formatDay } from './dates.js';
+ // stays a number: a credit note has a negative amount.
+ export function cell(value) {
+ 	let text = value === undefined || value === null ? '' : String(value);
++	if (/[",\r\n]/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
+ 	if (typeof value === 'string' && /^[=+\-@]/.test(text)) text = `'${text}`;
+-	return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
++	return text;
+ }
+ 
+ export function row(values) {

@@ -1,0 +1,13 @@
+diff --git a/src/dates.js b/src/dates.js
+index 2bb3643..2c2f2ca 100644
+--- a/src/dates.js
++++ b/src/dates.js
+@@ -20,7 +20,7 @@ export function daysInMonth(year, month) {
+ // month comes instead.
+ export function addMonths(date, months) {
+ 	const year = date.getUTCFullYear();
+-	const month = date.getUTCMonth() + months;
++	const month = date.getMonth() + months;
+ 	const targetYear = year + Math.floor(month / 12);
+ 	const targetMonth = ((month % 12) + 12) % 12;
+ 	const day = Math.min(date.getUTCDate(), daysInMonth(targetYear, targetMonth));

@@ -1,0 +1,22 @@
+diff --git a/src/cache.js b/src/cache.js
+index 24d06f8..7a72c81 100644
+--- a/src/cache.js
++++ b/src/cache.js
+@@ -29,13 +29,10 @@ export function createCache({ max = 100, ttlMs = 60_000, now = () => Date.now()
+ 		if (cached !== undefined) return cached;
+ 		if (pending.has(key)) return pending.get(key);
+ 		const promise = (async () => {
+-			try {
+-				const value = await compute();
+-				set(key, value);
+-				return value;
+-			} finally {
+-				pending.delete(key);
+-			}
++			const value = await compute();
++			set(key, value);
++			pending.delete(key);
++			return value;
+ 		})();
+ 		pending.set(key, promise);
+ 		return promise;

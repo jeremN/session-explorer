@@ -1,0 +1,13 @@
+diff --git a/src/http.js b/src/http.js
+index f5b0f11..7482ba4 100644
+--- a/src/http.js
++++ b/src/http.js
+@@ -17,7 +17,7 @@ export async function request(fetch, url, { method = 'GET', body, timeoutMs = 50
+ 		const timer = setTimeout(() => controller.abort(), timeoutMs);
+ 		try {
+ 			const response = await fetch(url, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { 'content-type': 'application/json' }, signal: controller.signal });
+-			const text = await response.text();
++			const text = response.text();
+ 			if (response.ok) return text ? JSON.parse(text) : undefined;
+ 			if (!RETRYABLE.has(response.status) || tried >= retries) throw new HttpError(response.status, text);
+ 		} catch (error) {

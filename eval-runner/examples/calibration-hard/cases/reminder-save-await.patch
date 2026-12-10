@@ -1,0 +1,13 @@
+diff --git a/src/reminders.js b/src/reminders.js
+index b808f2d..0f360bf 100644
+--- a/src/reminders.js
++++ b/src/reminders.js
+@@ -35,7 +35,7 @@ export async function sendReminders(invoices, today, reminderDays, send, save) {
+ 			// The next run tries again: the invoice keeps its old remindedAt.
+ 			continue;
+ 		}
+-		await save({ ...invoice, remindedAt: today });
++		save({ ...invoice, remindedAt: today });
+ 		sent.push(invoice.number);
+ 	}
+ 	return sent;

@@ -1,0 +1,23 @@
+diff --git a/src/webhooks.js b/src/webhooks.js
+index 69de487..9df1f91 100644
+--- a/src/webhooks.js
++++ b/src/webhooks.js
+@@ -17,7 +17,7 @@ export function parseHeader(header) {
+ export function verify(secret, header, body, nowSec, toleranceSec = 300) {
+ 	const parsed = parseHeader(header);
+ 	if (!parsed) return false;
+-	if (Math.abs(nowSec - parsed.timestamp) > toleranceSec) return false;
++	if (nowSec - parsed.timestamp > toleranceSec) return false;
+ 	const expected = Buffer.from(sign(secret, parsed.timestamp, body), 'hex');
+ 	const given = Buffer.from(parsed.signature, 'hex');
+ 	return expected.length === given.length && timingSafeEqual(expected, given);
+@@ -29,7 +29,8 @@ export function createDeduper(max = 10_000) {
+ 	return (eventId) => {
+ 		if (seen.has(eventId)) return false;
+ 		seen.add(eventId);
+-		if (seen.size > max) seen.delete(seen.values().next().value);
++		// Free the memory when the set is full.
++		if (seen.size > max) seen.clear();
+ 		return true;
+ 	};
+ }

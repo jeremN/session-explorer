@@ -1,0 +1,15 @@
+diff --git a/src/money.js b/src/money.js
+index 8552cc4..cd9c2be 100644
+--- a/src/money.js
++++ b/src/money.js
+@@ -28,8 +28,8 @@ export function formatAmount(value, currency = 'EUR') {
+ // Multiplies cents by a rate and rounds half away from zero, as the tax office does.
+ export function applyRate(value, rate) {
+ 	cents(value);
+-	const raw = value * rate;
+-	return Math.sign(raw) * Math.round(Math.abs(raw));
++	// Math.round rounds half up, which is what the tax office does.
++	return Math.round(value * rate);
+ }
+ 
+ // Splits an amount into parts by weight. The parts add up to the amount: the cents left by the rounding go to the

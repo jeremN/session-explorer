@@ -1,0 +1,35 @@
+diff --git a/src/invoice.js b/src/invoice.js
+index d49b44c..b1b2ce9 100644
+--- a/src/invoice.js
++++ b/src/invoice.js
+@@ -37,7 +37,7 @@ export function buildInvoice(items, customer, seller, today, options = {}) {
+ 		net,
+ 		tax,
+ 		total: net + tax,
+-		taxes: taxesByRate(discounted, customer, seller),
++		taxes: taxesByRate(taxed),
+ 		notes: settings.notes
+ 	};
+ }
+diff --git a/src/tax.js b/src/tax.js
+index 5af0e7e..1220988 100644
+--- a/src/tax.js
++++ b/src/tax.js
+@@ -16,12 +16,13 @@ export function lineTax(line, customer, seller) {
+ 	return applyRate(line.net, rateOf(customer.region, line.kind));
+ }
+ 
+-// The taxes of an invoice, by rate, so that the invoice can show one total per rate.
+-export function taxesByRate(lines, customer, seller) {
++// The taxes of an invoice, by rate, so that the invoice can show one total per rate. The rate comes from the taxed
++// line itself, so the total always matches what the lines charge.
++export function taxesByRate(lines) {
+ 	const totals = new Map();
+ 	for (const line of lines) {
+-		const rate = customer.business && customer.region !== seller.region ? 0 : rateOf(customer.region, line.kind);
+-		totals.set(rate, (totals.get(rate) ?? 0) + lineTax(line, customer, seller));
++		const rate = line.net ? line.tax / line.net : 0;
++		totals.set(rate, (totals.get(rate) ?? 0) + line.tax);
+ 	}
+ 	return [...totals.entries()].sort((a, b) => b[0] - a[0]).map(([rate, tax]) => ({ rate, tax }));
+ }

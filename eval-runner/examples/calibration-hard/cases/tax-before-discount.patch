@@ -1,0 +1,13 @@
+diff --git a/src/invoice.js b/src/invoice.js
+index d49b44c..fc8d9a7 100644
+--- a/src/invoice.js
++++ b/src/invoice.js
+@@ -27,7 +27,7 @@ export function buildInvoice(items, customer, seller, today, options = {}) {
+ 	const discount = cartDiscount(lines, settings.coupons, today);
+ 	const shares = allocate(discount.total, lines.map((line) => line.net || 0));
+ 	const discounted = lines.map((line, index) => ({ ...line, discount: shares[index], net: line.net - shares[index] }));
+-	const taxed = discounted.map((line) => ({ ...line, tax: lineTax(line, customer, seller) }));
++	const taxed = discounted.map((line, index) => ({ ...line, tax: lineTax(lines[index], customer, seller) }));
+ 	const net = sum(taxed.map((line) => line.net));
+ 	const tax = sum(taxed.map((line) => line.tax));
+ 	return {

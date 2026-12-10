@@ -1,0 +1,13 @@
+diff --git a/src/dates.js b/src/dates.js
+index 2bb3643..2c7ec2c 100644
+--- a/src/dates.js
++++ b/src/dates.js
+@@ -51,6 +51,7 @@ export function periodOf(date, anchor) {
+ // The share of a period that remains after a day, for a proration. The end day is not part of the period.
+ export function remainingShare(date, period) {
+ 	const total = daysBetween(period.start, period.end);
+-	const left = daysBetween(date, period.end);
++	// The day of the change counts as a day left.
++	const left = daysBetween(date, period.end) + 1;
+ 	return Math.max(0, Math.min(1, left / total));
+ }
