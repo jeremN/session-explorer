@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { calibrate, main } from './calibrate.ts';
+import { calibrate, main, rescore } from './calibrate.ts';
 import { loadCalibration } from './calibration.ts';
 import { makeToy } from './examples/make-calibration-toy.ts';
 
@@ -91,4 +92,40 @@ test('main: exit 2 on a bad file or option, with the usage', async () => {
 	assert.match(bad.lines.join('\n'), /calibration\.task: required object/);
 	assert.equal((await quiet(() => main(['--nope']))).value, 2);
 	assert.equal((await quiet(() => main([]))).value, 2);
+});
+
+test('rescore: the grades of a pass, scored again with the current key; a changed patch is stale; no grader runs', async () => {
+	const { dir, file, out } = example();
+	const { value: first } = await quiet(() => calibrate(loadCalibration(file), { out, now: new Date('2026-12-09T10:00:00Z') }));
+	const raw = JSON.parse(readFileSync(file, 'utf8'));
+	// A grader that cannot run: a rescore that called it would fail.
+	raw.graders = [{ name: 'fake', kind: 'command', command: 'exit 9', timeoutSec: 60 }];
+	// timeout-message: the fake grader names no place for it, so a new key cannot find it. page-size-default: the key moves
+	// away from the finding, then `also` brings it back. menu-order: its patch changes, so its grades are stale.
+	const page = raw.cases.find((entry: { id: string }) => entry.id === 'page-size-default');
+	page.bugs = page.bugs.map((bug: { file: string; line: number }) => ({ ...bug, line: bug.line + 20, also: [{ file: bug.file, line: bug.line }] }));
+	writeFileSync(file, JSON.stringify(raw));
+	const changed = raw.cases.find((entry: { id: string; bugs: unknown[] }) => entry.bugs.length && entry.id !== 'page-size-default' && entry.id !== 'timeout-message');
+	appendFileSync(join(dir, changed.patch), '\n');
+	const result = await rescore(loadCalibration(file), first.evalDir, { now: new Date('2026-12-09T12:00:00Z') });
+	assert.deepEqual(result.stale, [changed.id]);
+	assert.equal(result.file, join(first.evalDir, 'calibration-rescore.json'));
+	const saved = JSON.parse(readFileSync(result.file, 'utf8'));
+	assert.equal(saved.schema, 'eval-runner/calibration/v1');
+	assert.deepEqual(saved.stale, [changed.id]);
+	assert.equal(saved.spentUsd, 0);
+	const [score] = saved.graders;
+	assert.deepEqual([score.recall.hits, score.recall.n], [6, 7]);
+	assert.ok(!score.cases.some((entry: { id: string }) => entry.id === changed.id));
+	assert.match(result.text, new RegExp(`Stale, not scored: ${changed.id}\\.`));
+	// The first pass stays as it was.
+	assert.equal(JSON.parse(readFileSync(join(first.evalDir, 'calibration.json'), 'utf8')).graders[0].recall.hits, 7);
+
+	// A new commit at the base makes every grade stale: an error, exit 2.
+	execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'later'], { cwd: join(dir, 'toy-repo'), env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@localhost' } });
+	const moved = await quiet(() => main([file, '--rescore', first.evalDir]));
+	assert.equal(moved.value, 2);
+	assert.match(moved.lines.join('\n'), /the base changed since the pass/);
+	assert.equal((await quiet(() => main([file, '--rescore', first.evalDir, '--force']))).value, 2);
+	assert.equal((await quiet(() => main([file, '--rescore', join(dir, 'nothing')]))).value, 2);
 });

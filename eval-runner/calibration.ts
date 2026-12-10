@@ -11,8 +11,10 @@ import { expandVars, runnerConfig, specVars } from './vars.ts';
 import type { CheckContainer, Grader } from './spec.ts';
 import type { Finding, Grade } from './stats.ts';
 
-// `line`: a line of the new file, as the grader names it.
-export type Bug = { file: string; line: number; note?: string };
+// `line`: a line of the new file, as the grader names it. `also`: other places where a finding names the same bug, for
+// example the caller in another file that the change breaks.
+export type Place = { file: string; line: number };
+export type Bug = Place & { note?: string; also?: Place[] };
 // `bugs`: empty for a clean case, a correct change with no bug.
 export type CalibrationCase = { id: string; patch: string; bugs: Bug[] };
 export type CalibrationTask = { repo: string; base: string; setup?: { command: string; timeoutSec: number }; container?: CheckContainer; mirror?: false };
@@ -20,7 +22,10 @@ export type Calibration = { name: string; dir: string; task: CalibrationTask; gr
 
 const { object, opt, str, num, bool, slug, nonEmpty, uniqueNames, say, setupSchema, checkContainerSchema, graderSchema } = specParts;
 
-const bugSchema = object({ file: str, line: num(1, Infinity, true), note: opt(str) }).transform(({ file, line, note }): Bug => ({ file, line, ...(note == null ? {} : { note }) }));
+const placeSchema = object({ file: str, line: num(1, Infinity, true) });
+const bugSchema = object({ file: str, line: num(1, Infinity, true), note: opt(str), also: opt(z.array(placeSchema, { error: 'required array of { file, line }' })) }).transform(
+	({ file, line, note, also }): Bug => ({ file, line, ...(note == null ? {} : { note }), ...(also?.length ? { also } : {}) })
+);
 const caseSchema = object({ id: slug, patch: str, bugs: z.array(bugSchema, { error: 'required array: [] for a clean case' }) });
 
 const calibrationSchema = (dir: string) =>
@@ -87,7 +92,10 @@ export function loadCalibration(path: string): Calibration {
 // A grader can name a path with a prefix of the diff (a/, b/) or of the folder (./).
 const pathOf = (file: string) => file.replace(/^(\.\/|[ab]\/)/, '');
 
-export const matches = (finding: Finding, bug: Bug, tolerance: number) => finding.file !== undefined && typeof finding.line === 'number' && pathOf(finding.file) === pathOf(bug.file) && Math.abs(finding.line - bug.line) <= tolerance;
+const near = (finding: Finding, place: Place, tolerance: number) => finding.file !== undefined && typeof finding.line === 'number' && pathOf(finding.file) === pathOf(place.file) && Math.abs(finding.line - place.line) <= tolerance;
+
+// A finding matches a bug when it is near the bug line or near one of its `also` places.
+export const matches = (finding: Finding, bug: Bug, tolerance: number) => [bug, ...(bug.also ?? [])].some((place) => near(finding, place, tolerance));
 
 // The Wilson score interval of a share, 95 %. It stays inside [0, 1] and is fair with few samples.
 export function wilson(hits: number, n: number, z = 1.959964): [number, number] {
@@ -164,9 +172,10 @@ const percent = (value: number) => `${Math.round(value * 100)} %`;
 const rateText = (rate: Rate) => `${rate.hits}/${rate.n} ${rate.n ? percent(rate.hits / rate.n) : '-'} [${percent(rate.low)}, ${percent(rate.high)}]`;
 const number = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(2));
 
-export type CalibrationReport = { name: string; tolerance: number; cases: CalibrationCase[]; scores: GraderScore[] };
+// `stale`: the cases of a rescore whose patch changed since the grades. They are not in `cases` and count in no rate.
+export type CalibrationReport = { name: string; tolerance: number; cases: CalibrationCase[]; scores: GraderScore[]; stale?: string[] };
 
-export function renderCalibration({ name, tolerance, cases, scores }: CalibrationReport): string {
+export function renderCalibration({ name, tolerance, cases, scores, stale = [] }: CalibrationReport): string {
 	const buggy = cases.filter((entry) => entry.bugs.length > 0);
 	const bugs = buggy.reduce((sum, entry) => sum + entry.bugs.length, 0);
 	const lines = [`Calibration ${name}: ${cases.length} cases (${buggy.length} with ${bugs} bugs, ${cases.length - buggy.length} clean), tolerance ${tolerance} lines. Intervals are 95 % (Wilson).`];
@@ -183,6 +192,7 @@ export function renderCalibration({ name, tolerance, cases, scores }: Calibratio
 			lines.push(`  ${entry.id.padEnd(width)}${what}`);
 		}
 	}
+	if (stale.length) lines.push('', `Stale, not scored: ${stale.join(', ')}. The patch of each changed since the grades: run the calibration again to score it.`);
 	if (bugs < 30) lines.push('', `With fewer than 30 bugs, the intervals are wide: read the recall as an order of magnitude.`);
 	return lines.join('\n');
 }

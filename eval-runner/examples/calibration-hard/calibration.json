@@ -116,7 +116,8 @@
 				{
 					"file": "src/discounts.js",
 					"line": 13,
-					"note": "tierPercent returns the first tier reached: in ascending order every quantity from 10 gets 5 %, never 10 or 15 %"
+					"note": "tierPercent returns the first tier reached: in ascending order every quantity from 10 gets 5 %, never 10 or 15 %",
+					"also": [{ "file": "src/discounts.js", "line": 19 }]
 				}
 			]
 		},
@@ -340,7 +341,11 @@
 				{
 					"file": "src/dates.js",
 					"line": 49,
-					"note": "subscriptions.js still reads period.end as the renewal day: nextRenewal is one day early and cancelAtEnd ends the plan one day before the paid period ends"
+					"note": "subscriptions.js still reads period.end as the renewal day: nextRenewal is one day early and cancelAtEnd ends the plan one day before the paid period ends",
+					"also": [
+						{ "file": "src/subscriptions.js", "line": 17 },
+						{ "file": "src/subscriptions.js", "line": 23 }
+					]
 				}
 			]
 		},

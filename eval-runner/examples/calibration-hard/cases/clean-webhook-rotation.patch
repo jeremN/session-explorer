@@ -1,12 +1,13 @@
 diff --git a/src/webhooks.js b/src/webhooks.js
-index 69de487..f088839 100644
+index 69de487..1d800a8 100644
 --- a/src/webhooks.js
 +++ b/src/webhooks.js
-@@ -7,20 +7,31 @@ export function sign(secret, timestamp, body) {
+@@ -7,20 +7,32 @@ export function sign(secret, timestamp, body) {
  	return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
  }
  
 +// While the provider rotates its secret, it sends one v1 signature per secret: "t=1,v1=<old>,v1=<new>".
++// `signature` stays the first one, as before, for the callers that read it.
  export function parseHeader(header) {
 -	const parts = Object.fromEntries(String(header).split(',').map((part) => part.split('=', 2)));
 -	const timestamp = Number(parts.t);
@@ -20,7 +21,7 @@ index 69de487..f088839 100644
 +		else if (key === 'v1' && /^[0-9a-f]{64}$/.test(value)) signatures.push(value);
 +	}
 +	if (!Number.isInteger(timestamp) || !signatures.length) return undefined;
-+	return { timestamp, signatures };
++	return { timestamp, signature: signatures[0], signatures };
  }
  
 +// Valid when one of the signatures matches. Each compare takes constant time.

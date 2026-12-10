@@ -2,8 +2,10 @@
 // runs: the cases become the runs of an eval folder, grade.ts grades them as it grades the runs of an eval, and
 // calibration.ts scores the findings. The cost is the grader calls: cases x samples x graders.
 // Usage: node eval-runner/calibrate.ts <calibration.json> [--out DIR] [--docker P] [--force]
+//        node eval-runner/calibrate.ts <calibration.json> --rescore <eval folder>
+// --rescore scores the grades of an earlier pass again with the current answer key. It calls no grader: it costs nothing.
 // Exit codes: 0 done, 1 a grade has the status error, 2 invalid arguments or calibration file.
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { CALIBRATION, EVAL } from '../core/schema.ts';
@@ -17,7 +19,12 @@ import type { GradeTarget } from './grade.ts';
 import type { Spec } from './spec.ts';
 import type { RunRecord } from './stats.ts';
 
-const USAGE = 'Usage: node eval-runner/calibrate.ts <calibration.json> [--out DIR] [--docker P] [--force]\n  Grades each case patch with the graders of the file and scores the findings against the bugs of the case. It runs no agent.';
+const USAGE = [
+	'Usage: node eval-runner/calibrate.ts <calibration.json> [--out DIR] [--docker P] [--force]',
+	'       node eval-runner/calibrate.ts <calibration.json> --rescore <eval folder>',
+	'  Grades each case patch with the graders of the file and scores the findings against the bugs of the case. It runs no agent.',
+	'  --rescore scores the grades of an earlier pass again with the current answer key. It calls no grader.'
+].join('\n');
 // Every case is a run of this config. A blind grader never sees the name.
 const CONFIG = 'calibration';
 
@@ -63,14 +70,47 @@ export async function calibrate(calibration: Calibration, { exec = realExec, out
 	return { evalDir, errors, text: renderCalibration(report) };
 }
 
+// Scores the grades of an earlier pass again with the current answer key, and writes calibration-rescore.json next to
+// eval.json. No grader runs. A case whose patch changed since the pass is stale: its grades are of another patch, so it
+// counts in no rate. A new base of the toy repository makes every grade stale: that is an error.
+export async function rescore(calibration: Calibration, evalDir: string, { exec = realExec, now = new Date() }: { exec?: Exec; now?: Date } = {}) {
+	let saved: { id: string; baseSha: string; runs: RunRecord[] };
+	try {
+		saved = JSON.parse(readFileSync(join(evalDir, 'eval.json'), 'utf8'));
+	} catch {
+		throw new Error(`${evalDir}: no eval.json, or not valid JSON: give the folder of a calibration pass`);
+	}
+	const baseSha = await resolveBase(exec, calibration.task.repo, calibration.task.base);
+	if (baseSha !== saved.baseSha) throw new Error(`${evalDir}: the base changed since the pass (${saved.baseSha.slice(0, 7)} then, ${baseSha.slice(0, 7)} now): run the calibration again`);
+	const runs = new Map(saved.runs.map((run) => [run.id, run]));
+	const same = (id: string, patch: string) => {
+		const diff = join(evalDir, 'runs', id, 'diff.patch');
+		return runs.has(id) && existsSync(diff) && readFileSync(diff, 'utf8') === readFileSync(patch, 'utf8');
+	};
+	const stale = calibration.cases.filter((entry) => !same(entry.id, entry.patch)).map((entry) => entry.id);
+	const cases = calibration.cases.filter((entry) => !stale.includes(entry.id));
+	const grades = (grader: string) => Object.fromEntries(cases.map((entry) => [entry.id, runs.get(entry.id)?.grades?.[grader]]));
+	const scores = calibration.graders.map((grader) => scoreGrader(cases, grader.name, grades(grader.name), calibration.tolerance));
+	const file = join(evalDir, 'calibration-rescore.json');
+	writeFileSync(
+		file,
+		JSON.stringify({ schema: CALIBRATION, name: calibration.name, generatedAt: now.toISOString(), evalId: saved.id, baseSha, tolerance: calibration.tolerance, spentUsd: 0, stale, cases: cases.map(({ id, bugs }) => ({ id, bugs })), graders: scores })
+	);
+	return { file, stale, text: renderCalibration({ name: calibration.name, tolerance: calibration.tolerance, cases, scores, stale }) };
+}
+
 export async function main(argv: string[], exec: Exec = realExec): Promise<number> {
 	let file: string | undefined;
 	let out = join(import.meta.dirname, 'out', 'calibrations');
 	let docker: string | undefined;
 	let force = false;
+	let again: string | undefined;
+	let grading = false;
 	for (let index = 0; index < argv.length; index++) {
 		const flag = argv[index];
-		if (flag === '--out') out = resolve(argv[++index] ?? '');
+		if (['--out', '--docker', '--force'].includes(flag)) grading = true;
+		if (flag === '--rescore') again = resolve(argv[++index] ?? '');
+		else if (flag === '--out') out = resolve(argv[++index] ?? '');
 		else if (flag === '--docker') docker = argv[++index];
 		else if (flag === '--force') force = true;
 		else if (!flag.startsWith('-') && !file) file = resolve(flag);
@@ -79,8 +119,8 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 			return 2;
 		}
 	}
-	if (!file) {
-		console.error(USAGE);
+	if (!file || (again !== undefined && grading)) {
+		console.error(file ? `--rescore calls no grader: it takes no --out, --docker or --force\n\n${USAGE}` : USAGE);
 		return 2;
 	}
 	let calibration: Calibration;
@@ -89,6 +129,16 @@ export async function main(argv: string[], exec: Exec = realExec): Promise<numbe
 	} catch (error) {
 		console.error(`${(error as Error).message}\n\n${USAGE}`);
 		return 2;
+	}
+	if (again !== undefined) {
+		try {
+			const { file: written, text } = await rescore(calibration, again, { exec });
+			console.log(`\n${text}\n\nFile: ${written}`);
+			return 0;
+		} catch (error) {
+			console.error((error as Error).message);
+			return 2;
+		}
 	}
 	let result: Awaited<ReturnType<typeof calibrate>>;
 	try {

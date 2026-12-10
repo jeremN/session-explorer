@@ -423,6 +423,7 @@ A grader count tells nothing when the grader is wrong. A calibration measures a 
 
 ```bash
 pnpm eval:calibrate <calibration.json> [--out DIR] [--docker P] [--force]
+pnpm eval:calibrate <calibration.json> --rescore <eval folder>   # no grader call, no cost
 ```
 
 **Warning:** each case costs one grader call per sample and per grader. Set `budget.gradersUsd` before the first pass.
@@ -451,16 +452,18 @@ The calibration file:
 | `tolerance` | The line distance for a match, from 0 to 50. Default 3. |
 | `cases[].patch` | A diff at the base, relative to the file. |
 | `cases[].bugs` | The answer key: `file`, `line` (in the new file) and an optional `note`. An empty list makes a clean case. |
+| `cases[].bugs[].also` | Optional. Other places that name the same bug, each a `file` and a `line`. Use it when the change breaks a caller in another file: a grader can name the cause or the symptom. |
 
 How it works:
 
 - No agent runs. Each case becomes a run of the config `calibration` in an eval folder, `<out>/<timestamp>-<name>/`, with the case patch as `diff.patch`. The default `out` is `eval-runner/out/calibrations`.
 - `grade.ts` grades the folder as it grades an eval: new clone, setup, patch, samples, budget, container. A blind grader never sees the case id. The grade cache is `<out>/cache/grades`, so a second pass with the same patches and graders costs nothing. `--force` runs every grader again.
-- A finding matches a bug when it names the same file and a line within `tolerance` of the bug line. A finding with no line matches no bug.
+- A finding matches a bug when it names the same file and a line within `tolerance` of the bug line, or of one of its `also` places. A finding with no line matches no bug.
 - With samples, a bug is found when more than half of the `ok` samples find it. The false findings of a case are a mean over its `ok` samples. A clean case follows the merged verdict of the grader (`merge`).
 - A case whose grade is not `ok` counts in no rate. The output lists it under "Not graded".
 - Each rate has a 95 % Wilson interval. With fewer than 30 bugs, the output says that the interval is wide.
 - The output: one block per grader, then one line per case. `calibration.json` (schema `eval-runner/calibration/v1`) goes next to `eval.json`, with the score of each case.
+- `--rescore <eval folder>` scores the grades of an earlier pass again with the current answer key. It calls no grader. It writes `calibration-rescore.json` next to `eval.json` and keeps `calibration.json`. A case whose patch changed since the pass is stale: the output lists it, and it counts in no rate. A new base commit makes every grade stale: the command stops with exit 2.
 - Exit codes: 0 done, 1 a grade has the status `error`, 2 an invalid file or option.
 
 **Example set.** `eval-runner/examples/calibration/` holds a small invented library (`toy/`), 8 patches that each seed one bug and 4 clean patches. The library has review rules in its `AGENTS.md`. Build its git repository first, then calibrate:
@@ -473,6 +476,8 @@ pnpm eval:calibrate eval-runner/examples/calibration/calibration.json
 The example runs `review.mjs` on haiku and `review-codex.mjs`, 3 samples each: 12 cases x 3 samples = 36 calls per grader, 72 in all. Codex prints no cost, so only the haiku calls count in the budget.
 
 **Hard set.** `eval-runner/examples/calibration-hard/` holds a bigger invented billing library (`toy/`, about 1500 lines with its tests), 28 patches that seed 32 bugs and 10 clean patches. The bugs are subtle: an off-by-one at a boundary, a local-time date, a float key, a missing `await`, a race, a swallowed error, a shared default that changes. Some bugs hide in a large rename, some break a caller in another file, and 4 cases hold 2 bugs. The clean patches look suspicious or rewrite a lot of code. The first set is a smoke test: both graders found 8 of 8 bugs on it, so it cannot tell two graders apart. Use the hard set to compare graders or to measure a change to a grader prompt. It costs 3 times as much: 38 cases x 3 samples x 2 graders = 228 calls.
+
+The first pass on the hard set found a fault in the set itself. The graders flagged 6 of the 10 clean patches, and each remark was a real defect: a 402 that the fetch throws ran again, a float tie in `allocate`, a public field renamed, `Date.UTC` read the years 0 to 99 as 1900 to 1999, a missing label printed as "undefined", a `BigInt` id broke an error message. The clean patches now keep the base behavior, and a test holds each of the 6 behaviors. Two keys were too strict: a grader named the caller or the loop in place of the changed line. They now have `also` places. Before you read a grader remark on a clean case as a false finding, try it on the code.
 
 ```bash
 node eval-runner/examples/make-calibration-toy.ts --set calibration-hard
