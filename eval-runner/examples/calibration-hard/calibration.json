@@ -371,11 +371,6 @@
 			"bugs": []
 		},
 		{
-			"id": "clean-allocate-largest-remainder",
-			"patch": "cases/clean-allocate-largest-remainder.patch",
-			"bugs": []
-		},
-		{
 			"id": "clean-reminder-utc-text",
 			"patch": "cases/clean-reminder-utc-text.patch",
 			"bugs": []

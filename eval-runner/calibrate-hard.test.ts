@@ -27,12 +27,12 @@ async function quiet<T>(run: () => Promise<T>) {
 	}
 }
 
-test('the hard set: 28 bug cases with 32 bugs, 10 clean cases, the graders of the first set', () => {
+test('the hard set: 28 bug cases with 32 bugs, 9 clean cases, the graders of the first set', () => {
 	const calibration = loadCalibration(join(SET, 'calibration.json'));
 	const buggy = calibration.cases.filter((entry) => entry.bugs.length);
 	assert.equal(buggy.length, 28);
 	assert.equal(buggy.reduce((sum, entry) => sum + entry.bugs.length, 0), 32);
-	assert.equal(calibration.cases.length - buggy.length, 10);
+	assert.equal(calibration.cases.length - buggy.length, 9);
 	assert.deepEqual(calibration.graders.map((grader) => [grader.name, 'samples' in grader ? grader.samples : undefined]), [['review-haiku', 3], ['review-codex', 3]]);
 	assert.equal(calibration.budget.gradersUsd, 2);
 	// Two bugs of one case more than 2 x tolerance apart: one finding cannot match both.
@@ -78,7 +78,7 @@ test('calibrate scores the hard set end to end with the fake grader', async () =
 	assert.ok(existsSync(join(result.evalDir, 'runs', 'tax-rate-float', 'diff.patch')));
 	const [score] = JSON.parse(readFileSync(join(result.evalDir, 'calibration.json'), 'utf8')).graders;
 	assert.deepEqual([score.recall.hits, score.recall.n], [31, 32]);
-	assert.deepEqual([score.clean.hits, score.clean.n], [1, 10]);
+	assert.deepEqual([score.clean.hits, score.clean.n], [1, 9]);
 	assert.deepEqual(score.ungraded, []);
 	assert.deepEqual(score.cases.find((entry: { id: string }) => entry.id === 'webhook-replay').missed, [1]);
 });
@@ -129,13 +129,11 @@ test('each clean patch keeps the toy tests green and the base behavior that a gr
 		timeOfDay: 29,
 		store: true,
 	};
-	// The largest remainder rule changes this split on purpose: the exact remainders give the cent to the second part.
-	const changed: Record<string, Partial<typeof expected>> = { 'clean-allocate-largest-remainder': { exactTie: [500000000, 500000000] } };
 	for (const entry of calibration.cases.filter((item) => !item.bugs.length)) {
 		git('apply', entry.patch);
 		execFileSync(process.execPath, ['--test', 'tests/'], { cwd: repo, stdio: 'pipe' });
 		const seen = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', KEEPS_BASE], { cwd: repo, encoding: 'utf8' }));
-		assert.deepEqual(seen, { ...expected, ...changed[entry.id] }, entry.id);
+		assert.deepEqual(seen, expected, entry.id);
 		git('checkout', '--', '.');
 		git('clean', '-fdq');
 	}
