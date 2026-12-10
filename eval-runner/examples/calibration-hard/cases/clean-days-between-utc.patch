@@ -1,0 +1,18 @@
+diff --git a/src/dates.js b/src/dates.js
+index 2bb3643..496ae93 100644
+--- a/src/dates.js
++++ b/src/dates.js
+@@ -31,9 +31,11 @@ export function endOfMonth(date) {
+ 	return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0));
+ }
+ 
+-// Whole days from a to b. b before a gives a negative count.
++// Whole days from a to b. b before a gives a negative count. Only the UTC day counts: a time of day is ignored.
++const dayNumber = (date) => Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / DAY_MS;
++
+ export function daysBetween(a, b) {
+-	return Math.round((b.getTime() - a.getTime()) / DAY_MS);
++	return dayNumber(b) - dayNumber(a);
+ }
+ 
+ // The billing period that holds a day, for a plan that renews on `anchor` (a day of the month, 1 to 31).

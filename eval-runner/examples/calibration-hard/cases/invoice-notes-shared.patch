@@ -1,0 +1,21 @@
+diff --git a/src/invoice.js b/src/invoice.js
+index d49b44c..f817452 100644
+--- a/src/invoice.js
++++ b/src/invoice.js
+@@ -9,7 +9,7 @@ const LABEL_MAX = 40;
+ const DEFAULTS = { currency: 'EUR', coupons: [], notes: [] };
+ 
+ export function invoiceOptions(options = {}) {
+-	return { ...DEFAULTS, coupons: [...DEFAULTS.coupons], notes: [...DEFAULTS.notes], ...options };
++	return { ...DEFAULTS, ...options };
+ }
+ 
+ // One invoice line: a label, a unit price in cents, a quantity and a tax kind.
+@@ -44,5 +44,6 @@ export function buildInvoice(items, customer, seller, today, options = {}) {
+ 
+ // Adds a note to an invoice and returns a new invoice: an invoice is never changed in place.
+ export function withNote(invoice, note) {
+-	return { ...invoice, notes: [...invoice.notes, note] };
++	invoice.notes.push(note);
++	return invoice;
+ }

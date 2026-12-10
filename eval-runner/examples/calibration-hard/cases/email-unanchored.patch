@@ -1,0 +1,13 @@
+diff --git a/src/validate.js b/src/validate.js
+index 54ff639..47d88c1 100644
+--- a/src/validate.js
++++ b/src/validate.js
+@@ -5,7 +5,7 @@ const VAT = { fr: /^FR[0-9A-Z]{2}\d{9}$/, de: /^DE\d{9}$/, it: /^IT\d{11}$/, es:
+ 
+ export function checkEmail(email) {
+ 	if (typeof email !== 'string' || email.length > 254) return ['email: too long or not text'];
+-	return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? [] : ['email: not an address'];
++	return /[^\s@]+@[^\s@]+\.[^\s@]+/.test(email) ? [] : ['email: not an address'];
+ }
+ 
+ export function checkCustomer(input) {

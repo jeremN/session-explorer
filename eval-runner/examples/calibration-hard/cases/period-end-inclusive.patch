@@ -1,0 +1,41 @@
+diff --git a/src/dates.js b/src/dates.js
+index 2bb3643..5a26663 100644
+--- a/src/dates.js
++++ b/src/dates.js
+@@ -45,12 +45,13 @@ export function periodOf(date, anchor) {
+ 	}
+ 	const next = addMonths(new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1)), 1);
+ 	const end = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth(), Math.min(anchor, daysInMonth(next.getUTCFullYear(), next.getUTCMonth()))));
+-	return { start, end };
++	// The end is the last day of the period, as the invoice shows it.
++	return { start, end: new Date(end.getTime() - DAY_MS) };
+ }
+ 
+-// The share of a period that remains after a day, for a proration. The end day is not part of the period.
++// The share of a period that remains after a day, for a proration. The end day is part of the period.
+ export function remainingShare(date, period) {
+-	const total = daysBetween(period.start, period.end);
+-	const left = daysBetween(date, period.end);
++	const total = daysBetween(period.start, period.end) + 1;
++	const left = daysBetween(date, period.end) + 1;
+ 	return Math.max(0, Math.min(1, left / total));
+ }
+diff --git a/tests/dates.test.js b/tests/dates.test.js
+index 8bf3337..62dc449 100644
+--- a/tests/dates.test.js
++++ b/tests/dates.test.js
+@@ -31,11 +31,11 @@ test('endOfMonth and daysBetween', () => {
+ 
+ test('periodOf finds the period of a day for an anchor', () => {
+ 	const { start, end } = periodOf(day('2026-03-10'), 15);
+-	assert.deepEqual([formatDay(start), formatDay(end)], ['2026-02-15', '2026-03-15']);
++	assert.deepEqual([formatDay(start), formatDay(end)], ['2026-02-15', '2026-03-14']);
+ 	const late = periodOf(day('2026-02-28'), 31);
+-	assert.deepEqual([formatDay(late.start), formatDay(late.end)], ['2026-02-28', '2026-03-31']);
++	assert.deepEqual([formatDay(late.start), formatDay(late.end)], ['2026-02-28', '2026-03-30']);
+ 	const same = periodOf(day('2026-03-15'), 15);
+-	assert.deepEqual([formatDay(same.start), formatDay(same.end)], ['2026-03-15', '2026-04-15']);
++	assert.deepEqual([formatDay(same.start), formatDay(same.end)], ['2026-03-15', '2026-04-14']);
+ });
+ 
+ test('remainingShare is between 0 and 1', () => {

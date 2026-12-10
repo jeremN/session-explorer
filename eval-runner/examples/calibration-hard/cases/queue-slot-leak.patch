@@ -1,0 +1,22 @@
+diff --git a/src/queue.js b/src/queue.js
+index 0b7aca3..3d89392 100644
+--- a/src/queue.js
++++ b/src/queue.js
+@@ -20,12 +20,11 @@ export function createQueue({ concurrency = 2, retries = 2, delayMs = 100, sleep
+ 		if (running >= concurrency || !waiting.length) return;
+ 		const { job, resolve, reject } = waiting.shift();
+ 		running++;
+-		attempt(job)
+-			.then(resolve, reject)
+-			.finally(() => {
+-				running--;
+-				next();
+-			});
++		attempt(job).then((value) => {
++			running--;
++			resolve(value);
++			next();
++		}, reject);
+ 	}
+ 
+ 	return {

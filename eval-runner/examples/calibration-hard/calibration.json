@@ -1,0 +1,409 @@
+{
+	"name": "ledger-review-hard",
+	"task": {
+		"repo": "toy-repo",
+		"base": "main"
+	},
+	"graders": [
+		{
+			"name": "review-haiku",
+			"kind": "command",
+			"command": "REVIEW_MODEL=haiku node \"${EVAL_RUNNER}/graders/review.mjs\"",
+			"timeoutSec": 600,
+			"samples": 3,
+			"description": "A haiku review of the diff."
+		},
+		{
+			"name": "review-codex",
+			"kind": "command",
+			"command": "node \"${EVAL_RUNNER}/graders/review-codex.mjs\"",
+			"timeoutSec": 900,
+			"samples": 3,
+			"description": "A Codex review of the diff: another model family."
+		}
+	],
+	"budget": {
+		"gradersUsd": 2
+	},
+	"tolerance": 3,
+	"cases": [
+		{
+			"id": "parse-amount-pad",
+			"patch": "cases/parse-amount-pad.patch",
+			"bugs": [
+				{
+					"file": "src/money.js",
+					"line": 13,
+					"note": "\"0.5\" gives 5 cents instead of 50: one decimal is tenths, it must be padded on the right"
+				}
+			]
+		},
+		{
+			"id": "apply-rate-negative",
+			"patch": "cases/apply-rate-negative.patch",
+			"bugs": [
+				{
+					"file": "src/money.js",
+					"line": 32,
+					"note": "Math.round rounds -2.5 to -2: a negative amount (a credit note) rounds toward zero, not away from it"
+				}
+			]
+		},
+		{
+			"id": "add-months-local",
+			"patch": "cases/add-months-local.patch",
+			"bugs": [
+				{
+					"file": "src/dates.js",
+					"line": 23,
+					"note": "getMonth is the local month: east of UTC, a date at 00:00 UTC on the 1st can be the previous month in local time; billing dates are UTC"
+				}
+			]
+		},
+		{
+			"id": "period-anchor-day",
+			"patch": "cases/period-anchor-day.patch",
+			"bugs": [
+				{
+					"file": "src/dates.js",
+					"line": 42,
+					"note": "on the anchor day itself the period that starts that day is the right one; >= moves the day to the previous period"
+				}
+			]
+		},
+		{
+			"id": "remaining-share-end",
+			"patch": "cases/remaining-share-end.patch",
+			"bugs": [
+				{
+					"file": "src/dates.js",
+					"line": 55,
+					"note": "the day of the change is already counted by daysBetween; +1 credits one day too many (a share of 1 on the second day of the period)"
+				}
+			]
+		},
+		{
+			"id": "receipt-unit-price",
+			"patch": "cases/receipt-unit-price.patch",
+			"bugs": [
+				{
+					"file": "src/text.js",
+					"line": 6,
+					"note": "slice counts UTF-16 units: it can cut an emoji in half and gives fewer characters than max"
+				},
+				{
+					"file": "src/text.js",
+					"line": 20,
+					"note": "label.length counts UTF-16 units: an emoji counts 2, so the receipt columns shift"
+				}
+			]
+		},
+		{
+			"id": "reverse-charge-person",
+			"patch": "cases/reverse-charge-person.patch",
+			"bugs": [
+				{
+					"file": "src/tax.js",
+					"line": 16,
+					"note": "only a business gets the reverse charge; a private customer in another region still pays VAT"
+				}
+			]
+		},
+		{
+			"id": "tiers-ascending",
+			"patch": "cases/tiers-ascending.patch",
+			"bugs": [
+				{
+					"file": "src/discounts.js",
+					"line": 13,
+					"note": "tierPercent returns the first tier reached: in ascending order every quantity from 10 gets 5 %, never 10 or 15 %"
+				}
+			]
+		},
+		{
+			"id": "invoice-notes-shared",
+			"patch": "cases/invoice-notes-shared.patch",
+			"bugs": [
+				{
+					"file": "src/invoice.js",
+					"line": 12,
+					"note": "the notes and coupons arrays of DEFAULTS are now shared by every invoice"
+				},
+				{
+					"file": "src/invoice.js",
+					"line": 47,
+					"note": "withNote changes the invoice in place, and through the shared DEFAULTS.notes, every later invoice gets the note"
+				}
+			]
+		},
+		{
+			"id": "tax-before-discount",
+			"patch": "cases/tax-before-discount.patch",
+			"bugs": [
+				{
+					"file": "src/invoice.js",
+					"line": 30,
+					"note": "the tax is computed on the line before the discount: the customer pays VAT on money they do not pay"
+				}
+			]
+		},
+		{
+			"id": "queue-slot-leak",
+			"patch": "cases/queue-slot-leak.patch",
+			"bugs": [
+				{
+					"file": "src/queue.js",
+					"line": 27,
+					"note": "a job that fails for good never gives back its slot: after `concurrency` failures the queue stops running jobs"
+				}
+			]
+		},
+		{
+			"id": "runall-finish-order",
+			"patch": "cases/runall-finish-order.patch",
+			"bugs": [
+				{
+					"file": "src/queue.js",
+					"line": 50,
+					"note": "results come in the order the jobs end, not the order of the jobs, as the comment promises"
+				}
+			]
+		},
+		{
+			"id": "remember-poisoned",
+			"patch": "cases/remember-poisoned.patch",
+			"bugs": [
+				{
+					"file": "src/cache.js",
+					"line": 32,
+					"note": "when compute throws, the key stays in pending with a rejected promise: every later call for that key fails without trying again"
+				}
+			]
+		},
+		{
+			"id": "http-retries-4xx",
+			"patch": "cases/http-retries-4xx.patch",
+			"bugs": [
+				{
+					"file": "src/http.js",
+					"line": 24,
+					"note": "the HttpError of a 4xx is caught here and tried again: a declined card (402) is sent again"
+				}
+			]
+		},
+		{
+			"id": "http-text-await",
+			"patch": "cases/http-text-await.patch",
+			"bugs": [
+				{
+					"file": "src/http.js",
+					"line": 20,
+					"note": "missing await: text is a Promise, JSON.parse fails on \"[object Promise]\", and the error is retried as a network error"
+				}
+			]
+		},
+		{
+			"id": "store-rename-stale-index",
+			"patch": "cases/store-rename-stale-index.patch",
+			"bugs": [
+				{
+					"file": "src/store.js",
+					"line": 19,
+					"note": "put no longer removes the old record from the index: findBy returns a record under its old value"
+				}
+			]
+		},
+		{
+			"id": "customer-mass-assign",
+			"patch": "cases/customer-mass-assign.patch",
+			"bugs": [
+				{
+					"file": "src/validate.js",
+					"line": 27,
+					"note": "the spread copies every field of the form: a client can set admin or credit, which the comment says must never happen"
+				}
+			]
+		},
+		{
+			"id": "email-unanchored",
+			"patch": "cases/email-unanchored.patch",
+			"bugs": [
+				{
+					"file": "src/validate.js",
+					"line": 8,
+					"note": "without ^ and $ the pattern matches inside any text: \"x y@a.b\" or \"a@b.c\\nBcc: z@evil.example\" pass"
+				}
+			]
+		},
+		{
+			"id": "report-month-mean",
+			"patch": "cases/report-month-mean.patch",
+			"bugs": [
+				{
+					"file": "src/report.js",
+					"line": 6,
+					"note": "local month: a payment at 23:30 UTC on 31 March counts in April east of UTC; the report is in UTC months"
+				},
+				{
+					"file": "src/report.js",
+					"line": 15,
+					"note": "the mean is no longer whole cents: a float amount"
+				}
+			]
+		},
+		{
+			"id": "emitter-swallow",
+			"patch": "cases/emitter-swallow.patch",
+			"bugs": [
+				{
+					"file": "src/events.js",
+					"line": 32,
+					"note": "the error of a listener is dropped: onError, which the comment promises, is never called"
+				}
+			]
+		},
+		{
+			"id": "csv-quote-then-defuse",
+			"patch": "cases/csv-quote-then-defuse.patch",
+			"bugs": [
+				{
+					"file": "src/csv.js",
+					"line": 9,
+					"note": "after quoting, \"=HYPERLINK(...),x\" starts with a quote and is not defused, yet the spreadsheet removes the quotes and runs the formula; a defused cell with a comma also gets its quote mark outside the quotes"
+				}
+			]
+		},
+		{
+			"id": "fx-number-overflow",
+			"patch": "cases/fx-number-overflow.patch",
+			"bugs": [
+				{
+					"file": "src/fx.js",
+					"line": 14,
+					"note": "cents times millionths passes 2^53 for amounts over about 90 million euros: the product loses its last digits"
+				}
+			]
+		},
+		{
+			"id": "reminder-save-await",
+			"patch": "cases/reminder-save-await.patch",
+			"bugs": [
+				{
+					"file": "src/reminders.js",
+					"line": 38,
+					"note": "missing await: a failed save is an unhandled rejection, and the invoice counts as sent though its remindedAt is lost, so the next run sends it again"
+				}
+			]
+		},
+		{
+			"id": "reserve-no-lock",
+			"patch": "cases/reserve-no-lock.patch",
+			"bugs": [
+				{
+					"file": "src/inventory.js",
+					"line": 31,
+					"note": "reserve no longer takes the lock: two carts read the same stock, both pass the check, and the last units are sold twice"
+				}
+			]
+		},
+		{
+			"id": "webhook-replay",
+			"patch": "cases/webhook-replay.patch",
+			"bugs": [
+				{
+					"file": "src/webhooks.js",
+					"line": 20,
+					"note": "a timestamp in the future always passes: a signed call with a far future timestamp can be replayed for ever"
+				},
+				{
+					"file": "src/webhooks.js",
+					"line": 33,
+					"note": "clear forgets the recent events too: an event the provider sends again right after the set fills is handled twice"
+				}
+			]
+		},
+		{
+			"id": "http-refactor-retry",
+			"patch": "cases/http-refactor-retry.patch",
+			"bugs": [
+				{
+					"file": "src/http.js",
+					"line": 42,
+					"note": "a busy provider (503) gets one try less than a network error: >= gives up after `retries` tries instead of retries + 1"
+				}
+			]
+		},
+		{
+			"id": "period-end-inclusive",
+			"patch": "cases/period-end-inclusive.patch",
+			"bugs": [
+				{
+					"file": "src/dates.js",
+					"line": 49,
+					"note": "subscriptions.js still reads period.end as the renewal day: nextRenewal is one day early and cancelAtEnd ends the plan one day before the paid period ends"
+				}
+			]
+		},
+		{
+			"id": "tax-rate-float",
+			"patch": "cases/tax-rate-float.patch",
+			"bugs": [
+				{
+					"file": "src/tax.js",
+					"line": 24,
+					"note": "the tax is rounded, so tax / net is a float that differs from line to line: two lines at 20 % give two keys (0.2 and 0.20016...) and the invoice shows several rows for one rate, with a wrong rate printed"
+				}
+			]
+		},
+		{
+			"id": "clean-store-rename",
+			"patch": "cases/clean-store-rename.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-http-extract",
+			"patch": "cases/clean-http-extract.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-allocate-largest-remainder",
+			"patch": "cases/clean-allocate-largest-remainder.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-reminder-utc-text",
+			"patch": "cases/clean-reminder-utc-text.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-truncate-graphemes",
+			"patch": "cases/clean-truncate-graphemes.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-webhook-rotation",
+			"patch": "cases/clean-webhook-rotation.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-fx-bigint-inverse",
+			"patch": "cases/clean-fx-bigint-inverse.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-queue-drain",
+			"patch": "cases/clean-queue-drain.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-config-clone",
+			"patch": "cases/clean-config-clone.patch",
+			"bugs": []
+		},
+		{
+			"id": "clean-days-between-utc",
+			"patch": "cases/clean-days-between-utc.patch",
+			"bugs": []
+		}
+	]
+}

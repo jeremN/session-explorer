@@ -1,0 +1,21 @@
+diff --git a/src/reminders.js b/src/reminders.js
+index b808f2d..979f346 100644
+--- a/src/reminders.js
++++ b/src/reminders.js
+@@ -1,4 +1,4 @@
+-import { addMonths, daysBetween, formatDay } from './dates.js';
++import { addMonths, daysBetween } from './dates.js';
+ import { formatAmount } from './money.js';
+ import { plural } from './text.js';
+ 
+@@ -15,7 +15,9 @@ export function dueReminders(invoices, today, reminderDays) {
+ 
+ export function reminderText(invoice, today) {
+ 	const late = daysBetween(invoice.dueAt, today);
+-	return `Invoice ${invoice.number} of ${formatAmount(invoice.total, invoice.currency)} was due on ${formatDay(invoice.dueAt)}: ${plural(late, 'day', 'days')} late.`;
++	// The day in words, in UTC like every billing date: "1 March 2026".
++	const due = invoice.dueAt.toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
++	return `Invoice ${invoice.number} of ${formatAmount(invoice.total, invoice.currency)} was due on ${due}: ${plural(late, 'day', 'days')} late.`;
+ }
+ 
+ // The day an invoice is due: 30 days after the issue for a person, the end of the next month for a business.

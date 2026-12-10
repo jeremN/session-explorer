@@ -1,0 +1,52 @@
+diff --git a/src/http.js b/src/http.js
+index f5b0f11..096db17 100644
+--- a/src/http.js
++++ b/src/http.js
+@@ -11,21 +11,36 @@ export class HttpError extends Error {
+ // A status worth a new try: the provider is busy or down. A 4xx is the caller's fault and never runs again.
+ const RETRYABLE = new Set([429, 502, 503, 504]);
+ 
++// One call, with its timeout. Returns the parsed body, or an HttpError for a status that is not ok.
++async function once(fetch, url, { method, body, timeoutMs }) {
++	const controller = new AbortController();
++	const timer = setTimeout(() => controller.abort(), timeoutMs);
++	try {
++		const response = await fetch(url, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { 'content-type': 'application/json' }, signal: controller.signal });
++		const text = await response.text();
++		if (response.ok) return { ok: true, value: text ? JSON.parse(text) : undefined };
++		return { ok: false, error: new HttpError(response.status, text) };
++	} finally {
++		clearTimeout(timer);
++	}
++}
++
++const backoff = (attempt) => 200 * 2 ** (attempt - 1);
++
+ export async function request(fetch, url, { method = 'GET', body, timeoutMs = 5000, retries = 2, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+-	for (let tried = 0; ; tried++) {
+-		const controller = new AbortController();
+-		const timer = setTimeout(() => controller.abort(), timeoutMs);
++	for (let attempt = 1; ; attempt++) {
++		let result;
+ 		try {
+-			const response = await fetch(url, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { 'content-type': 'application/json' }, signal: controller.signal });
+-			const text = await response.text();
+-			if (response.ok) return text ? JSON.parse(text) : undefined;
+-			if (!RETRYABLE.has(response.status) || tried >= retries) throw new HttpError(response.status, text);
++			result = await once(fetch, url, { method, body, timeoutMs });
+ 		} catch (error) {
+-			if (error instanceof HttpError || tried >= retries) throw error;
+-		} finally {
+-			clearTimeout(timer);
++			// A network error, a timeout or a body that is not JSON: worth a new try.
++			if (attempt > retries) throw error;
++			await sleep(backoff(attempt));
++			continue;
+ 		}
+-		await sleep(200 * 2 ** tried);
++		if (result.ok) return result.value;
++		if (!RETRYABLE.has(result.error.status) || attempt > retries) throw result.error;
++		await sleep(backoff(attempt));
+ 	}
+ }
+ 

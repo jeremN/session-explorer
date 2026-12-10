@@ -1,0 +1,26 @@
+diff --git a/src/report.js b/src/report.js
+index ccaab02..fae2330 100644
+--- a/src/report.js
++++ b/src/report.js
+@@ -1,11 +1,9 @@
+-import { formatDay } from './dates.js';
+-
+ // Revenue by month from paid invoices: { "2026-03": cents }. The month is the UTC month of the payment day.
+ export function revenueByMonth(invoices) {
+ 	const months = {};
+ 	for (const invoice of invoices) {
+ 		if (invoice.status !== 'paid') continue;
+-		const month = formatDay(invoice.paidAt).slice(0, 7);
++		const month = `${invoice.paidAt.getFullYear()}-${String(invoice.paidAt.getMonth() + 1).padStart(2, '0')}`;
+ 		months[month] = (months[month] ?? 0) + invoice.total;
+ 	}
+ 	return months;
+@@ -14,7 +12,7 @@ export function revenueByMonth(invoices) {
+ // The mean of the totals, in whole cents. An empty list has no mean.
+ export function meanTotal(invoices) {
+ 	if (!invoices.length) return undefined;
+-	return Math.round(invoices.reduce((sum, invoice) => sum + invoice.total, 0) / invoices.length);
++	return invoices.reduce((sum, invoice) => sum + invoice.total, 0) / invoices.length;
+ }
+ 
+ // The p-th percentile (0 to 100) of the totals, by the nearest rank.

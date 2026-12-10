@@ -1,0 +1,14 @@
+diff --git a/src/config.js b/src/config.js
+index 39fd5a8..94b548b 100644
+--- a/src/config.js
++++ b/src/config.js
+@@ -17,7 +17,8 @@ export function booleanOf(text, name) {
+ }
+ 
+ export function loadSettings(file = {}, env = {}) {
+-	const settings = { ...DEFAULTS, ...file, seller: { ...DEFAULTS.seller, ...file.seller } };
++	// A deep copy of DEFAULTS: the caller can change the settings it gets without touching the shared defaults.
++	const settings = { ...structuredClone(DEFAULTS), ...file, seller: { ...DEFAULTS.seller, ...file.seller } };
+ 	if (env.LEDGER_REMINDER_DAYS !== undefined) settings.reminderDays = numberOf(env.LEDGER_REMINDER_DAYS, 'LEDGER_REMINDER_DAYS');
+ 	if (env.LEDGER_MAX_RETRIES !== undefined) settings.maxRetries = numberOf(env.LEDGER_MAX_RETRIES, 'LEDGER_MAX_RETRIES');
+ 	if (env.LEDGER_SANDBOX !== undefined) settings.sandbox = booleanOf(env.LEDGER_SANDBOX, 'LEDGER_SANDBOX');

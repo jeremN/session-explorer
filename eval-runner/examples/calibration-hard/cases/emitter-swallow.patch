@@ -1,0 +1,15 @@
+diff --git a/src/events.js b/src/events.js
+index 1f60afc..048085a 100644
+--- a/src/events.js
++++ b/src/events.js
+@@ -29,8 +29,8 @@ export function createEmitter(onError = (error) => console.error(error)) {
+ 		for (const listener of [...(listeners.get(name) ?? [])]) {
+ 			try {
+ 				listener(...args);
+-			} catch (error) {
+-				onError(error);
++			} catch {
++				// A listener must not stop the others.
+ 			}
+ 		}
+ 	}

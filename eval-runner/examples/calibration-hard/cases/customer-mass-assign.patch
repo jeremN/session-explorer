@@ -1,0 +1,13 @@
+diff --git a/src/validate.js b/src/validate.js
+index 54ff639..75a7958 100644
+--- a/src/validate.js
++++ b/src/validate.js
+@@ -23,6 +23,6 @@ export function checkCustomer(input) {
+ 
+ // Keeps only the known fields, so that a client cannot set `credit` or `admin` through the form.
+ export function customerFields(input) {
+-	const { name, email, region, business = false, vat } = input;
+-	return { name: name.trim(), email: email.toLowerCase(), region, business: Boolean(business), ...(business ? { vat: String(vat).replace(/\s/g, '').toUpperCase() } : {}) };
++	const { business = false, vat } = input;
++	return { ...input, name: input.name.trim(), email: input.email.toLowerCase(), business: Boolean(business), ...(business ? { vat: String(vat).replace(/\s/g, '').toUpperCase() } : {}) };
+ }

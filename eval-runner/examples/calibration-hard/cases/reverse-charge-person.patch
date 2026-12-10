@@ -1,0 +1,14 @@
+diff --git a/src/tax.js b/src/tax.js
+index 5af0e7e..8aaf58c 100644
+--- a/src/tax.js
++++ b/src/tax.js
+@@ -12,7 +12,8 @@ export function rateOf(region, kind = 'standard') {
+ 
+ // The tax of one line. A business customer in another region pays no VAT (reverse charge).
+ export function lineTax(line, customer, seller) {
+-	if (customer.business && customer.region !== seller.region) return 0;
++	// Cross-border sales are VAT free.
++	if (customer.region !== seller.region) return 0;
+ 	return applyRate(line.net, rateOf(customer.region, line.kind));
+ }
+ 

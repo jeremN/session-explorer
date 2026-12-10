@@ -1,0 +1,13 @@
+diff --git a/src/queue.js b/src/queue.js
+index 0b7aca3..e7f1e4b 100644
+--- a/src/queue.js
++++ b/src/queue.js
+@@ -46,5 +46,7 @@ export function createQueue({ concurrency = 2, retries = 2, delayMs = 100, sleep
+ 
+ // Runs the jobs with the queue and gives their results in the order of the jobs, whatever order they end in.
+ export async function runAll(queue, jobs) {
+-	return Promise.all(jobs.map((job) => queue.push(job)));
++	const results = [];
++	await Promise.all(jobs.map(async (job) => results.push(await queue.push(job))));
++	return results;
+ }
