@@ -129,3 +129,27 @@ test('rescore: the grades of a pass, scored again with the current key; a change
 	assert.equal((await quiet(() => main([file, '--rescore', first.evalDir, '--force']))).value, 2);
 	assert.equal((await quiet(() => main([file, '--rescore', join(dir, 'nothing')]))).value, 2);
 });
+
+test('main --case: grades and scores the named cases only; an unknown id is an error with the usage', async () => {
+	const { file, out } = example();
+	const raw = JSON.parse(readFileSync(file, 'utf8'));
+	const [buggy, clean] = [raw.cases.find((entry: { bugs: unknown[] }) => entry.bugs.length), raw.cases.find((entry: { bugs: unknown[] }) => !entry.bugs.length)];
+	const run = await quiet(() => main([file, '--case', buggy.id, '--out', out, '--case', clean.id]));
+	assert.equal(run.value, 0);
+	const folder = run.lines.join('\n').match(/Folder: (.+)/)?.[1] ?? '';
+	const ev = JSON.parse(readFileSync(join(folder, 'eval.json'), 'utf8'));
+	assert.deepEqual(ev.runs.map((entry: { id: string }) => entry.id).sort(), [buggy.id, clean.id].sort());
+	const [score] = JSON.parse(readFileSync(join(folder, 'calibration.json'), 'utf8')).graders;
+	assert.deepEqual([score.recall.n, score.clean.n], [buggy.bugs.length, 1]);
+
+	// A rescore of a full pass with --case scores the named case only.
+	const { value: full } = await quiet(() => calibrate(loadCalibration(file), { out, now: new Date('2026-12-09T13:00:00Z') }));
+	assert.equal((await quiet(() => main([file, '--rescore', full.evalDir, '--case', clean.id]))).value, 0);
+	const [rescored] = JSON.parse(readFileSync(join(full.evalDir, 'calibration-rescore.json'), 'utf8')).graders;
+	assert.deepEqual([rescored.recall.n, rescored.clean.n, rescored.cases.length], [0, 1, 1]);
+
+	const unknown = await quiet(() => main([file, '--case', 'no-such-case']));
+	assert.equal(unknown.value, 2);
+	assert.match(unknown.lines.join('\n'), /--case no-such-case: no case has this id[\s\S]*Usage:/);
+	assert.equal((await quiet(() => main([file, '--case']))).value, 2);
+});

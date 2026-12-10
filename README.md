@@ -422,8 +422,8 @@ A grader count tells nothing when the grader is wrong. A calibration measures a 
 - the clean cases flagged: a clean case is a correct change with no bug.
 
 ```bash
-pnpm eval:calibrate <calibration.json> [--out DIR] [--docker P] [--force]
-pnpm eval:calibrate <calibration.json> --rescore <eval folder>   # no grader call, no cost
+pnpm eval:calibrate <calibration.json> [--case ID]... [--out DIR] [--docker P] [--force]
+pnpm eval:calibrate <calibration.json> [--case ID]... --rescore <eval folder>   # no grader call, no cost
 ```
 
 **Warning:** each case costs one grader call per sample and per grader. Set `budget.gradersUsd` before the first pass.
@@ -464,6 +464,7 @@ How it works:
 - Each rate has a 95 % Wilson interval. With fewer than 30 bugs, the output says that the interval is wide.
 - The output: one block per grader, then one line per case. `calibration.json` (schema `eval-runner/calibration/v1`) goes next to `eval.json`, with the score of each case.
 - `--rescore <eval folder>` scores the grades of an earlier pass again with the current answer key. It calls no grader. It writes `calibration-rescore.json` next to `eval.json` and keeps `calibration.json`. A case whose patch changed since the pass is stale: the output lists it, and it counts in no rate. A new base commit makes every grade stale: the command stops with exit 2.
+- `--case ID` keeps only the case with this id. Give it once per case. Use it to grade again the cases whose patch changed: the cost is these cases only. An unknown id stops the command with exit 2.
 - Exit codes: 0 done, 1 a grade has the status `error`, 2 an invalid file or option.
 
 **Example set.** `eval-runner/examples/calibration/` holds a small invented library (`toy/`), 8 patches that each seed one bug and 4 clean patches. The library has review rules in its `AGENTS.md`. Build its git repository first, then calibrate:
