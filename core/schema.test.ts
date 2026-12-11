@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { CALIBRATION, CAMPAIGN, CAMPAIGNS, EVAL, HARNESS, harnessHead, LABELS } from './schema.ts';
+import { CALIBRATION, CAMPAIGN, CAMPAIGNS, EVAL, HARNESS, harnessHead, LABEL_QUEUE, LABELS } from './schema.ts';
 
 test('harnessHead: the four first fields of a harness/v1 file, in order', () => {
 	assert.deepEqual(Object.entries(harnessHead('session-explorer', '2026-01-01T00:00:00.000Z', 30)), [
@@ -31,7 +31,7 @@ test('only core/schema.ts writes a version string', () => {
 		} catch {
 			return [];
 		}
-		return [HARNESS, EVAL, CAMPAIGN, CAMPAIGNS, CALIBRATION, LABELS].filter((version) => source.includes(`'${version}'`)).map((version) => `${file}: ${version}`);
+		return [HARNESS, EVAL, CAMPAIGN, CAMPAIGNS, CALIBRATION, LABELS, LABEL_QUEUE].filter((version) => source.includes(`'${version}'`)).map((version) => `${file}: ${version}`);
 	});
 	assert.deepEqual(found, []);
 });

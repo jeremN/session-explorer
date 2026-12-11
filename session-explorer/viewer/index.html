@@ -363,7 +363,7 @@ import { pill, stat, wireSeg } from './ui.mjs';
 import { mountLaunch } from './launch.mjs';
 import { renderGlossary } from './glossary.mjs';
 import { renderHits } from './search.mjs';
-import { editsPaths, evalPath, findingText, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderWatch } from './evals.mjs';
+import { editsPaths, evalPath, findingText, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderQueueStatus, renderWatch } from './evals.mjs';
 document.querySelectorAll('.seg').forEach(wireSeg);
 const $=s=>document.querySelector(s);
 const pad=n=>String(n).padStart(2,'0');
@@ -971,7 +971,39 @@ async function fetchEval(id){
   // The labels of a person on the grader output. No file: no label.
   let labels=[];
   try{const l=await fetch(base+'labels.json');if(l.ok)labels=(await l.json()).labels||[]}catch{}
-  return {data,patches,labels};
+  return {data,patches,labels,graders:await gradersOptions(id,labels)};
+}
+// The options of the "Correcteurs" panel: the blind mode, and the work queue (label-queue.json) of the eval folder or of
+// its campaign. The queue line counts the labelled runs of every eval of the queue.
+const BLIND_KEY='evShowGraders';
+function blindMode(){try{return localStorage.getItem(BLIND_KEY)!=='1'}catch{return true}}
+async function gradersOptions(id,labels){
+  const blind=blindMode();
+  const parts=String(id).split('/');
+  const places=[[id,'']];
+  if(parts[0]==='campaigns'&&parts.length===3)places.push([parts.slice(0,2).join('/'),parts[2]]);
+  for(const [folder,here] of places){
+    let queue;
+    try{const q=await fetch('evals/'+evalPath(folder)+'/label-queue.json');if(!q.ok)continue;queue=(await q.json()).runs||[]}catch{continue}
+    const labelled=new Set();
+    for(const name of [...new Set(queue.map(entry=>entry.eval))]){
+      let mine=labels;
+      if(name!==here){mine=[];try{const l=await fetch('evals/'+evalPath(name?folder+'/'+name:folder)+'/labels.json');if(l.ok)mine=(await l.json()).labels||[]}catch{}}
+      for(const label of mine)if(label.level==='run')labelled.add(name+'\u0000'+label.run);
+    }
+    const total=queue.length;
+    const entries=queue.map((entry,index)=>({...entry,index,total})).filter(entry=>entry.eval===here);
+    return {blind,queue:entries,status:renderQueueStatus(queue,labelled,folder)};
+  }
+  return {blind};
+}
+// The run to show after a click on the "next" link of the queue.
+let NEXT_RUN=null;
+function showNextRun(){
+  if(!NEXT_RUN)return;
+  const row=document.getElementById('lq-'+NEXT_RUN);
+  NEXT_RUN=null;
+  if(row){row.scrollIntoView({block:'center'});row.querySelector('button[data-label]')?.focus()}
 }
 async function loadEvals(){
   const seq=++evSeq,body=$('#evBody');
@@ -998,7 +1030,7 @@ async function loadEvals(){
     const back='<p class="wsum"><a href="#evals">← évaluations</a>'+(parts[2]?' · <a href="#evals/campaigns/'+esc(parts[1])+'">← campagne</a>':'')+'</p>';
     try{
       let html;
-      if(parts[2]){const {data,patches,labels}=await fetchEval(EVAL_ID);html=renderEval(data,patches,EVAL_ID,labels)}
+      if(parts[2]){const {data,patches,labels,graders}=await fetchEval(EVAL_ID);html=renderEval(data,patches,EVAL_ID,labels,graders)}
       else{
         const r=await fetch('evals/campaigns/'+encodeURIComponent(parts[1])+'/campaign.json');
         if(!r.ok)throw new Error(r.status);
@@ -1012,6 +1044,7 @@ async function loadEvals(){
       }
       if(seq!==evSeq)return;
       body.innerHTML=back+html;
+      showNextRun();
     }catch{
       if(seq!==evSeq)return;
       body.innerHTML=back+'<p class="wsum">Campagne illisible : evals/'+esc(EVAL_ID)+'</p>';
@@ -1028,10 +1061,11 @@ async function loadEvals(){
   $('#evPick').hidden=false;
   $('#evSel').innerHTML=renderEvalOptions(EVALS,id);
   try{
-    const {data,patches,labels}=await fetchEval(id);
+    const {data,patches,labels,graders}=await fetchEval(id);
     if(seq!==evSeq)return;
     LABEL_EVAL=id;
-    body.innerHTML=campaigns+WATCH+renderEval(data,patches,id,labels);
+    body.innerHTML=campaigns+WATCH+renderEval(data,patches,id,labels,graders);
+    showNextRun();
   }catch{
     if(seq!==evSeq)return;
     body.innerHTML='<p class="wsum">Évaluation illisible : evals/'+esc(id)+'/eval.json</p>';
@@ -1056,6 +1090,19 @@ async function sha16(text){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].slice(0,8).map(byte=>byte.toString(16).padStart(2,'0')).join('');
 }
+$('#evBody').addEventListener('click',ev=>{
+  const next=ev.target.closest('a[data-next-run]');
+  if(!next)return;
+  NEXT_RUN=next.dataset.nextRun;
+  // The next run is on this page: no new route, the page scrolls to it.
+  if(next.getAttribute('href')===location.hash){ev.preventDefault();showNextRun()}
+});
+// The blind mode: the grader output stays hidden until the run has a label. The choice stays in this browser.
+$('#evBody').addEventListener('change',ev=>{
+  if(!ev.target.matches('input.ev-blind'))return;
+  try{localStorage.setItem(BLIND_KEY,ev.target.checked?'1':'0')}catch{}
+  loadEvals();
+});
 $('#evBody').addEventListener('click',async ev=>{
   const button=ev.target.closest('button[data-label]');
   if(!button)return;
@@ -1064,6 +1111,11 @@ $('#evBody').addEventListener('click',async ev=>{
   const id=(EVAL_ID||'').startsWith('campaigns/')?EVAL_ID:LABEL_EVAL;
   const verdict=button.getAttribute('aria-pressed')==='true'?null:button.dataset.verdict;
   const note=button.parentElement.querySelector('.ev-note')?.value.trim();
+  const token=document.querySelector('meta[name="launch-token"]')?.content??'';
+  const send=async label=>{
+    const r=await fetch('/api/labels',{method:'POST',headers:{'x-launch-token':token,'content-type':'application/json'},body:JSON.stringify({eval:id,...label,verdict,...(note?{note}:{})})});
+    if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||String(r.status));
+  };
   try{
     if(target.level==='finding'){
       const r=await fetch('evals/'+evalPath(id)+'/eval.json');
@@ -1071,12 +1123,20 @@ $('#evBody').addEventListener('click',async ev=>{
       const finding=grade?.findings?.[target.finding];
       if(!finding)throw new Error('ce constat a changé : rechargez la page');
       target.key=await sha16(findingText(finding));
+      await send(target);
+    }else{
+      // One verdict of the person on the run: one label for each grader of the run.
+      const {graders,...run}=target;
+      for(const {grader,gradeId} of graders)await send({...run,grader,gradeId});
     }
-    const token=document.querySelector('meta[name="launch-token"]')?.content??'';
-    const r=await fetch('/api/labels',{method:'POST',headers:{'x-launch-token':token,'content-type':'application/json'},body:JSON.stringify({eval:id,...target,verdict,...(note?{note}:{})})});
-    if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||String(r.status));
     // No new render: the open lists of findings stay open.
     for(const other of button.parentElement.querySelectorAll('button[data-label]'))other.setAttribute('aria-pressed',String(other===button&&verdict!==null));
+    if(target.level==='run'&&verdict!==null){
+      const row=button.closest('tr');
+      for(const node of row.querySelectorAll('.ev-reveal,.ev-stratum'))node.hidden=false;
+      const masked=row.querySelector('.ev-masked');
+      if(masked)masked.hidden=true;
+    }
     if(status)status.textContent='';
   }catch(error){if(status)status.textContent='Étiquette non enregistrée : '+error.message}
 });

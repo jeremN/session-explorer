@@ -93,6 +93,38 @@ For each grader:
 
 With fewer than 30 labelled runs, the command says that the interval is wide. When all the pairs have the same verdict, the kappa has no value: the command says so.
 
+## Work queue and blind mode (2026-12-11)
+
+The first version showed the verdict and the findings of the grader next to the buttons. A person who sees them first tends to agree: the kappa goes up for a bad reason. And on a campaign of 100 runs, the person needs to know which runs to label.
+
+### Blind mode
+
+- The panel shows one row per run, not one row per run and grader. The person gives one verdict on the run. The page sends it as one label for each grader of the run, with its grade id. `labels.json` does not change.
+- By default, the panel hides the verdicts and the findings of the graders until the run has a label. Then it shows them, and the person labels each finding.
+- A box turns the blind mode off. The browser keeps the choice (`localStorage`). The server keeps nothing new.
+
+### Work queue
+
+`pnpm eval:agreement <folder> --pick N [--seed S] [--force]` writes `label-queue.json` (`eval-runner/label-queue/v1`) in the folder. The folder is an eval, or a campaign: a folder of eval folders.
+
+- It reads only the structured fields of `eval.json`: the run status, the diff counts and the grades. It never reads a transcript.
+- It leaves out a run that did not end ok, a run with no changed file, and a run with no grader verdict. It prints the count of each reason.
+- Stratum "disagreement": every run where two graders give a different `flagged` value. If there are more than N, it keeps N and counts the others.
+- Stratum "random": a draw of the other runs, one run of each eval and config in turn, until the queue holds N runs.
+- The draw uses a seeded generator (`mulberry32`, default seed 1): the same seed gives the same queue. The final order is shuffled, so the place of a run does not tell its stratum.
+- Each entry is `{ eval, run, stratum }`. `eval` is the eval folder relative to the queue folder (`''` for the queue folder itself), so the queue stays valid when the evals root moves.
+- The command refuses to replace a queue unless `--force`: a new draw changes the runs to label.
+
+The viewer reads the queue of the eval folder, else the queue of its campaign. With a queue, the panel shows only the queued runs, in the queue order, with their place (`4/30`) and a link to the next run with no label. It shows the stratum of a run only after the run label: before, the stratum tells that the graders disagree.
+
+### Agreement on a folder
+
+On a campaign folder, `pnpm eval:agreement` adds up the tables of its evals, then computes the kappa again. With a queue:
+
+- the kappa counts only the "random" stratum, because the disagreement runs are chosen on purpose;
+- for the "disagreement" stratum, the command gives per grader the runs where its verdict is the verdict of the person;
+- the labelled runs outside the queue are counted apart.
+
 ## Steps
 
 1. `core/labels.ts`: schema, read, upsert. Tests first.

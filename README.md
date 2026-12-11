@@ -500,12 +500,20 @@ pnpm eval:calibrate eval-runner/examples/calibration-hard/calibration.json
 
 A calibration measures a grader on seeded bugs. A real eval has no answer key: you give it. Design: `docs/superpowers/specs/2026-12-10-human-labels-design.md`.
 
-1. Start the viewer: `pnpm serve`. Open an eval. The "Correcteurs" panel shows each graded run, the verdict of each grader and its findings.
-2. For each run, click "défaut réel" or "pas de défaut": does the diff have a real defect? For each finding, click "réel" or "faux". Type a note if you want one (200 characters at most). Click the pressed button again to delete the label.
-3. Measure the agreement:
+1. Pick the runs to label (optional, recommended for 20 runs or more):
 
 ```bash
-pnpm eval:agreement eval-runner/out/<eval folder> [--json]
+pnpm eval:agreement eval-runner/out/<eval or campaign folder> --pick 30 [--seed 1]
+```
+
+   The command writes `label-queue.json` in that folder. It takes every run where two graders give different verdicts (the "disagreement" stratum), then a draw of the other runs, one run of each eval and config in turn (the "random" stratum). It leaves out a run that did not end ok, a run with an empty diff and a run with no grader verdict, and prints the count of each. The same seed gives the same queue. The queue is shuffled: its order does not tell the stratum. The command does not replace a queue that exists unless you add `--force`.
+2. Start the viewer: `pnpm serve`. Open an eval of the queue. The "Correcteurs" panel shows one row per run. With a queue, it shows only the runs of the queue, with their place (`4/30`), and a link to the next run to label.
+3. For each run, look at the diff and the check, then click "défaut réel" or "pas de défaut": does the diff have a real defect? This one verdict goes to every grader of the run. The panel is blind: it hides the verdicts and the findings of the graders until the run has your label, so they do not steer you. Then it shows them, with the stratum of the run. For each finding, click "réel" or "faux". Type a note if you want one (200 characters at most). Click the pressed button again to delete the label. The box "montrer les correcteurs avant mon avis" turns off the blind mode in this browser.
+4. Label in sessions of 10 runs: 30 runs take 3 sessions of 30 to 45 minutes.
+5. Measure the agreement:
+
+```bash
+pnpm eval:agreement eval-runner/out/<eval or campaign folder> [--json]
 ```
 
 For each grader, the command gives:
@@ -517,6 +525,7 @@ For each grader, the command gives:
 | real findings | The findings that you marked real, out of the labelled findings, with a 95 % Wilson interval |
 | not counted | The labels of an older grade (the run was graded again), and the run labels on a grade with no verdict (an error, a timeout, an unknown verdict) |
 
+- On a campaign folder, the command adds up the labels of its evals. With a queue, the kappa counts only the "random" stratum: the disagreement runs are chosen on purpose and would lower it. For the "disagreement" stratum, the command gives per grader the runs where its verdict is yours. It counts apart the labelled runs outside the queue.
 - The labels go to `labels.json` in the eval folder. A label holds ids, a verdict, a date and your note. It holds no transcript text and no finding text.
 - With fewer than 30 labelled runs, the interval of the kappa is wide. When the grader and you each gave one verdict only, the kappa has no value.
 - Only the page of this server can write a label: the route checks the token of the page, and it writes only `labels.json` in a folder of `eval-runner/out` that holds an `eval.json`.

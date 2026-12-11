@@ -7,9 +7,10 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import { parseOrThrow } from './zod.ts';
-import { LABELS } from './schema.ts';
+import { LABEL_QUEUE, LABELS } from './schema.ts';
 
 export const LABELS_FILE = 'labels.json';
+export const QUEUE_FILE = 'label-queue.json';
 const NOTE_MAX = 200;
 
 export type RunVerdict = 'defect' | 'no-defect';
@@ -127,4 +128,45 @@ export function saveLabel(dir: string, ev: LabelledEval, raw: unknown, now = new
 	writeFileSync(temporary, `${JSON.stringify(next, null, '\t')}\n`, { flag: 'wx' });
 	renameSync(temporary, file);
 	return next;
+}
+
+// The work queue of a person: the runs to label, in order (eval-runner/agreement.ts --pick). It sits in the folder that
+// was picked, an eval or a campaign. `eval`: the folder of the eval, relative to the queue folder ('' for the folder
+// itself). `stratum`: "disagreement" when two graders give a different verdict on the run, else "random".
+export type Stratum = 'disagreement' | 'random';
+export type QueueEntry = { eval: string; run: string; stratum: Stratum };
+// `excluded`: the count of runs left out, by reason. `truncated`: the disagreements left out because n is too small.
+export type LabelQueue = { schema: typeof LABEL_QUEUE; createdAt: string; seed: number; n: number; excluded: Record<string, number>; truncated: number; runs: QueueEntry[] };
+
+const plainPath = z.string({ error: 'required string' }).refine((path) => path === '' || path.split('/').every((part) => part !== '' && part !== '.' && part !== '..' && !/[\\\u0000]/.test(part)), 'required relative path of plain names');
+const queueSchema = z.strictObject({
+	schema: z.literal(LABEL_QUEUE, { error: `required "${LABEL_QUEUE}"` }),
+	createdAt: z.string({ error: 'required string' }),
+	seed: z.number({ error: 'required integer' }).int('required integer'),
+	n: z.number({ error: 'required integer' }).int('required integer').min(1, 'required integer >= 1'),
+	excluded: z.record(z.string(), z.number().int().min(0), { error: 'required object of counts' }),
+	truncated: z.number({ error: 'required integer' }).int('required integer').min(0, 'required integer >= 0'),
+	runs: z.array(z.strictObject({ eval: plainPath, run: id, stratum: z.enum(['disagreement', 'random'], { error: 'required "disagreement" or "random"' }) }), { error: 'required array' })
+});
+
+// No file: no queue.
+export function readQueue(dir: string): LabelQueue | undefined {
+	const file = join(dir, QUEUE_FILE);
+	if (!existsSync(file)) return undefined;
+	let raw: unknown;
+	try {
+		raw = JSON.parse(readFileSync(file, 'utf8'));
+	} catch {
+		throw new Error(`${file}: not valid JSON`);
+	}
+	return parseOrThrow(queueSchema, raw, QUEUE_FILE) as LabelQueue;
+}
+
+// Writes label-queue.json through a temporary file and a rename, as saveLabel does.
+export function writeQueue(dir: string, queue: LabelQueue): string {
+	const file = join(dir, QUEUE_FILE);
+	const temporary = `${file}.${randomBytes(8).toString('hex')}.tmp`;
+	writeFileSync(temporary, `${JSON.stringify(queue, null, '\t')}\n`, { flag: 'wx' });
+	renameSync(temporary, file);
+	return file;
 }
