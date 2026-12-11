@@ -324,35 +324,68 @@ function labelButtons(target, verdicts, current) {
 	return '<span class="ev-labels">' + buttons + note + '</span>';
 }
 
-/** The "Correcteurs" panel: for each graded run, the verdict and the findings of each grader, with the label buttons.
- * `labels`: the labels of labels.json. A label of an older grade shows no pressed button. */
-export function renderGraders(ev, labels = []) {
-	const rows = ev.runs.flatMap((run) =>
-		Object.entries(run.grades ?? {}).map(([grader, grade]) => {
-			const gradeId = grade.id ?? '';
-			const mine = labels.filter((label) => label.run === run.id && label.grader === grader && label.gradeId === gradeId);
-			const runLabel = mine.find((label) => label.level === 'run');
-			const verdict = grade.status !== 'ok' ? pill(grade.status, 'warning') : grade.unknown ? pill('inconnu', 'warning') : (grade.flagged ?? grade.findings.length > 0) ? pill('signalé', 'negative') : pill('rien', 'positive');
-			const findings = grade.findings.map((finding, index) => {
-				const place = finding.file ? ' <code>' + esc(finding.file) + (finding.line ? ':' + finding.line : '') + '</code>' : '';
-				const sample = finding.sample === undefined ? '' : ' <small class="ev-range">passage ' + (finding.sample + 1) + '</small>';
-				const current = mine.find((label) => label.level === 'finding' && label.finding === index);
-				return '<li><b>' + esc(finding.severity) + '</b>' + place + sample + ' ' + esc(finding.summary) + ' ' + labelButtons({ run: run.id, grader, gradeId, level: 'finding', finding: index }, FINDING_VERDICTS, current) + '</li>';
-			});
-			const list = findings.length ? '<details class="ev-why"><summary>' + findings.length + (findings.length > 1 ? ' constats' : ' constat') + '</summary><ul class="la-list">' + findings.join('') + '</ul></details>' : '';
-			return '<tr><td>' + esc(run.id) + '</td><td>' + esc(run.config ?? '') + '</td><td>' + esc(grader) + '</td><td>' + verdict + '</td><td>' + labelButtons({ run: run.id, grader, gradeId, level: 'run' }, RUN_VERDICTS, runLabel) + list + '</td></tr>';
-		})
-	);
+// The output of one grader on one run: its verdict and its findings, with a label pair on each finding.
+function graderOutput(run, grader, grade, mine) {
+	const verdict = grade.status !== 'ok' ? pill(grade.status, 'warning') : grade.unknown ? pill('inconnu', 'warning') : (grade.flagged ?? grade.findings.length > 0) ? pill('signalé', 'negative') : pill('rien', 'positive');
+	const gradeId = grade.id ?? '';
+	const findings = grade.findings.map((finding, index) => {
+		const place = finding.file ? ' <code>' + esc(finding.file) + (finding.line ? ':' + finding.line : '') + '</code>' : '';
+		const sample = finding.sample === undefined ? '' : ' <small class="ev-range">passage ' + (finding.sample + 1) + '</small>';
+		const current = mine.find((label) => label.grader === grader && label.level === 'finding' && label.finding === index);
+		return '<li><b>' + esc(finding.severity) + '</b>' + place + sample + ' ' + esc(finding.summary) + ' ' + labelButtons({ run: run.id, grader, gradeId, level: 'finding', finding: index }, FINDING_VERDICTS, current) + '</li>';
+	});
+	const list = findings.length ? '<details class="ev-why"><summary>' + findings.length + (findings.length > 1 ? ' constats' : ' constat') + '</summary><ul class="la-list">' + findings.join('') + '</ul></details>' : '';
+	return '<div class="ev-grader"><code>' + esc(grader) + '</code> ' + verdict + list + '</div>';
+}
+
+const STRATA = { disagreement: 'désaccord des correcteurs', random: 'tirage' };
+
+/** The "Correcteurs" panel: one row per graded run. The person says if the diff of the run has a real defect: one label
+ * for each grader of the run. Then each finding gets its own label.
+ * `labels`: the labels of labels.json. A label of an older grade shows no pressed button.
+ * `options.blind` (default true): the verdicts and the findings of the graders stay hidden until the run has a label, so
+ * they do not steer the person. `options.queue`: the entries of label-queue.json for this eval, with `index` and
+ * `total`: the panel then shows only these runs, in the queue order. The stratum shows after the run label only: before,
+ * it would tell that the graders disagree. `options.status`: a line of HTML on the queue (renderQueueStatus). */
+export function renderGraders(ev, labels = [], { blind = true, queue, status = '' } = {}) {
+	const graded = ev.runs.filter((run) => Object.keys(run.grades ?? {}).length);
+	const byId = new Map(graded.map((run) => [run.id, run]));
+	const shown = queue ? queue.flatMap((entry) => (byId.has(entry.run) ? [{ run: byId.get(entry.run), entry }] : [])) : graded.map((run) => ({ run, entry: undefined }));
+	const rows = shown.map(({ run, entry }) => {
+		const grades = Object.entries(run.grades);
+		const mine = labels.filter((label) => label.run === run.id && grades.some(([grader, grade]) => grader === label.grader && (grade.id ?? '') === label.gradeId));
+		const runLabels = mine.filter((label) => label.level === 'run');
+		const verdicts = new Set(runLabels.map((label) => label.verdict));
+		const current = verdicts.size === 1 ? { verdict: [...verdicts][0], note: runLabels.find((label) => label.note)?.note } : undefined;
+		const labelled = runLabels.length > 0;
+		const open = labelled || !blind;
+		const place = entry ? '<br><small class="ev-range">' + (entry.index + 1) + '/' + entry.total + '</small> <small class="ev-stratum"' + (labelled ? '' : ' hidden') + '>' + esc(STRATA[entry.stratum] ?? entry.stratum) + '</small>' : '';
+		const target = { run: run.id, level: 'run', graders: grades.map(([grader, grade]) => ({ grader, gradeId: grade.id ?? '' })) };
+		const output = '<span class="ev-masked"' + (open ? ' hidden' : '') + '>masqué jusqu’à votre avis</span><div class="ev-reveal"' + (open ? '' : ' hidden') + '>' + grades.map(([grader, grade]) => graderOutput(run, grader, grade, mine)).join('') + '</div>';
+		return '<tr id="lq-' + esc(run.id) + '"><td>' + esc(run.id) + place + '</td><td>' + esc(run.config ?? '') + '</td><td>' + labelButtons(target, RUN_VERDICTS, current) + '</td><td>' + output + '</td></tr>';
+	});
 	if (!rows.length) return '';
-	const head = '<tr><th scope="col">Run</th><th scope="col">Config</th><th scope="col">Correcteur</th><th scope="col">Verdict</th><th scope="col">Votre avis</th></tr>';
-	const done = labels.filter((label) => label.level === 'run').length;
-	return '<section class="panel"><h3>Correcteurs</h3><p class="ev-legend">Dites si le diff de chaque run a un vrai défaut, et si chaque constat est réel. ' + done + ' run' + (done > 1 ? 's' : '') + ' étiqueté' + (done > 1 ? 's' : '') + '. Accord : <code>pnpm eval:agreement</code> sur le dossier de l’évaluation.</p><p class="ev-label-status" role="status"></p><div class="ev-scroll"><table class="ev-table">' + head + rows.join('') + '</table></div></section>';
+	const head = '<tr><th scope="col">Run</th><th scope="col">Config</th><th scope="col">Votre avis</th><th scope="col">Correcteurs</th></tr>';
+	const done = new Set(labels.filter((label) => label.level === 'run').map((label) => label.run)).size;
+	const toggle = '<label class="ev-blind-toggle"><input type="checkbox" class="ev-blind"' + (blind ? '' : ' checked') + '> montrer les correcteurs avant mon avis</label>';
+	return '<section class="panel"><h3>Correcteurs</h3><p class="ev-legend">Dites si le diff de chaque run a un vrai défaut, puis si chaque constat est réel. ' + done + ' run' + (done > 1 ? 's' : '') + ' étiqueté' + (done > 1 ? 's' : '') + '. Accord : <code>pnpm eval:agreement</code> sur le dossier de l’évaluation ou de la campagne. ' + toggle + '</p>' + status + '<p class="ev-label-status" role="status"></p><div class="ev-scroll"><table class="ev-table">' + head + rows.join('') + '</table></div></section>';
+}
+
+/** The line on the work queue of label-queue.json. `queue`: its entries. `labelled`: the keys `eval + "\u0000" + run` of the
+ * runs with a run label. `folder`: the path of the queue folder under `evals/`. The link goes to the next run to label. */
+export function renderQueueStatus(queue, labelled, folder) {
+	const done = queue.filter((entry) => labelled.has(entry.eval + '\u0000' + entry.run)).length;
+	const next = queue.find((entry) => !labelled.has(entry.eval + '\u0000' + entry.run));
+	const line = 'File d’étiquetage : ' + done + '/' + queue.length + ' runs étiquetés. ';
+	if (!next) return '<p class="ev-queue">' + line + 'File terminée : lancez <code>pnpm eval:agreement</code> sur <code>' + esc(folder) + '</code>.</p>';
+	const hash = '#evals/' + evalPath(next.eval ? folder + '/' + next.eval : folder);
+	return '<p class="ev-queue">' + line + 'Prochain : <a href="' + esc(hash) + '" data-next-run="' + esc(next.run) + '">run ' + esc(next.run) + (next.eval ? ' (' + esc(next.eval) + ')' : '') + '</a>.</p>';
 }
 
 /** The whole view for one eval: header panel, what is evaluated, comparison panel, variants panel, runs panel.
  * `patches`: the text of each edits.patch, by config name. `base`: the folder of the eval under `evals/`. `labels`: the
- * labels of labels.json. */
-export function renderEval(ev, patches = {}, base = undefined, labels = []) {
+ * labels of labels.json. `graders`: the options of the "Correcteurs" panel (renderGraders). */
+export function renderEval(ev, patches = {}, base = undefined, labels = [], graders = {}) {
 	const started = ev.runs.filter((run) => run.status !== 'skipped' && run.status !== 'interrupted');
 	const passed = started.filter((run) => run.acceptance?.passed).length;
 	const seconds = started.reduce((total, run) => total + (run.wallSec ?? 0), 0);
@@ -373,7 +406,7 @@ export function renderEval(ev, patches = {}, base = undefined, labels = []) {
 		'<section class="panel"><h3>Comparaison</h3>' + termLine([['réussite', 'reussite'], ...(ev.configs.some((config) => config.grades) ? [['constats', 'remarques']] : [])]) + '<div class="ev-scroll">' + renderComparison(ev) + '</div></section>' +
 		renderEdits(ev, patches) +
 		'<section class="panel"><h3>Runs</h3><div class="ev-scroll">' + renderRuns(ev, base) + '</div></section>' +
-		renderGraders(ev, labels)
+		renderGraders(ev, labels, graders)
 	);
 }
 
