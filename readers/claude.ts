@@ -3,13 +3,14 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
+import { fileLines } from '../core/lines.ts';
 import type { AgentMeta, Reader } from './reader.ts';
 
 export const claudeProjects = () => join(homedir(), '.claude', 'projects');
 
 export function readLines(file: string): unknown[] {
 	const entries: unknown[] = [];
-	for (const line of readFileSync(file, 'utf8').split('\n')) {
+	for (const line of fileLines(file)) {
 		if (!line) continue;
 		try {
 			entries.push(JSON.parse(line));
