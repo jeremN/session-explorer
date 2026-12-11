@@ -1,13 +1,14 @@
 // The sessions of Grok, in `~/.grok/sessions/<working directory, URL-encoded>/<id>/` (or `$GROK_HOME/sessions`). The
 // reader reads `updates.jsonl` only: it holds the prompts, the tool calls and their results, and the usage of each turn,
 // with a time on each row. Experimental: checked on 7 sessions of Grok 1.0.88.
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 import { projectOf } from './codex.ts';
 import type { Reader, Unknown } from './reader.ts';
 import { count, text } from '../core/guards.ts';
+import { fileLines } from '../core/lines.ts';
 import type { Line } from '../core/guards.ts';
 
 export const grokSessions = () => join(process.env.GROK_HOME || join(homedir(), '.grok'), 'sessions');
@@ -27,7 +28,7 @@ const plain = (id: string) => /^[A-Za-z0-9_-]+$/.test(id);
 function lines(path: string): { rows: Line[]; bad: number } {
 	const rows: Line[] = [];
 	let bad = 0;
-	for (const line of readFileSync(path, 'utf8').split('\n')) {
+	for (const line of fileLines(path)) {
 		if (!line.trim()) continue;
 		try {
 			const value = JSON.parse(line);
