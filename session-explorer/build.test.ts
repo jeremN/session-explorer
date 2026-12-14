@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { allowedHost, priceEvents, resolveRequest, summarizeSession } from './build.ts';
+import { allowedHost, dirsOf, priceEvents, resolveRequest, summarizeSession } from './build.ts';
 import type { SessionEvent } from './parse.ts';
 
 const RATES = { 'model-a': { input: 1, output: 5 } };
@@ -124,4 +124,10 @@ test('resolveRequest refuses a symlink that leaves its root, in every root', () 
 	} finally {
 		rmSync(base, { recursive: true, force: true });
 	}
+});
+
+test('dirsOf: the folders of the repo, or the folders that the environment names', () => {
+	assert.deepEqual(dirsOf({}, '/r/session-explorer'), { outDir: '/r/session-explorer/out', evalDir: '/r/eval-runner/out' });
+	assert.deepEqual(dirsOf({ SESSION_EXPLORER_OUT_DIR: '/d/out', SESSION_EXPLORER_EVAL_DIR: '/d/evals' }, '/r/session-explorer'), { outDir: '/d/out', evalDir: '/d/evals' });
+	assert.deepEqual(dirsOf({ SESSION_EXPLORER_OUT_DIR: '' }, '/r/session-explorer').outDir, '/r/session-explorer/out');
 });

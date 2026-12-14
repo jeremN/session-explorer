@@ -5,3 +5,4 @@ node_modules/
 .pnpm-store/
 eval-runner/examples/calibration/toy-repo/
 eval-runner/examples/calibration-hard/toy-repo/
+demo-out/
