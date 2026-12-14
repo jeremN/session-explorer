@@ -18,6 +18,8 @@ export const CALIBRATION = 'eval-runner/calibration/v1';
 export const LABELS = 'eval-runner/labels/v1';
 // label-queue.json of an eval or a campaign: the runs that a person labels, in order (eval-runner/agreement.ts --pick).
 export const LABEL_QUEUE = 'eval-runner/label-queue/v1';
+// manifest.json of the log archive: the size and the change time of each archived file (log-archive/archive.ts).
+export const ARCHIVE_MANIFEST = 'log-archive/manifest/v1';
 
 export type HarnessTool = 'context-tracer' | 'hook-heartbeat' | 'session-explorer';
 

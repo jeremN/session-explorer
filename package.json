@@ -14,8 +14,8 @@
     "lint": "biome lint .",
     "knip": "knip --no-progress",
     "typecheck": "tsc -p .",
-    "deps": "depcruise --config .dependency-cruiser.cjs --ignore-known .dependency-cruiser-known-violations.json cache-warn context-tracer core eval-runner hook-heartbeat readers session-explorer",
-    "deps:baseline": "depcruise-baseline --config .dependency-cruiser.cjs --output-to .dependency-cruiser-known-violations.json cache-warn context-tracer core eval-runner hook-heartbeat readers session-explorer",
+    "deps": "depcruise --config .dependency-cruiser.cjs --ignore-known .dependency-cruiser-known-violations.json cache-warn context-tracer core eval-runner hook-heartbeat log-archive readers session-explorer",
+    "deps:baseline": "depcruise-baseline --config .dependency-cruiser.cjs --output-to .dependency-cruiser-known-violations.json cache-warn context-tracer core eval-runner hook-heartbeat log-archive readers session-explorer",
     "test": "node --test $(git ls-files --cached --others --exclude-standard '*.test.ts')",
     "build": "node session-explorer/build.ts",
     "waste": "node session-explorer/build.ts --waste",
@@ -36,6 +36,7 @@
     "eval:oracle": "node eval-runner/oracle.ts",
     "eval:calibrate": "node eval-runner/calibrate.ts",
     "eval:agreement": "node eval-runner/agreement.ts",
+    "archive-logs": "node log-archive/archive.ts",
     "demo": "node eval-runner/demo.ts"
   },
   "devDependencies": {

@@ -13,6 +13,7 @@
   "ignoreExportsUsedInFile": true,
   "ignoreBinaries": [
     "codex",
+    "sqlite3",
     "stryker"
   ]
 }
