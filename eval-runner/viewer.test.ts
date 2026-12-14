@@ -295,8 +295,8 @@ test('a campaign cell gives the findings per run of each grader, and skips a gra
 	const flags = { config: { flagged: 6, n: 10 }, reference: { flagged: 9, n: 10 }, diff: -0.3, p: 0.3, ci: [-0.6, 0] };
 	pooled.graders = { 'review-<lite>': { ...flags, findings: { config: 0.6, reference: 1.4, diff: -0.8, p: 0.057, ci: [-1.5, -0.2] } }, old: flags };
 	const cumul = renderCampaign(data).split('<tbody>')[1].split('<td').at(-1)!.split('</td>')[0];
-	assert.match(cumul, /remarques review-&lt;lite&gt;<\/span> <span class="pill" data-tone="positive">−0\.80<\/span> <span class="ev-range">\[−1\.50, −0\.20\]<\/span> <span class="ev-range">p 0\.06/);
-	assert.doesNotMatch(cumul, /remarques old/);
+	assert.match(cumul, /constats review-&lt;lite&gt;<\/span> <span class="pill" data-tone="positive">−0\.80<\/span> <span class="ev-range">\[−1\.50, −0\.20\]<\/span> <span class="ev-range">p 0\.06/);
+	assert.doesNotMatch(cumul, /constats old/);
 	assert.doesNotMatch(cumul, /inconnu/);
 	// The grades that cannot judge are out of the counts: the cell names them.
 	pooled.graders = { review: { ...flags, unknown: { config: 2, reference: 0 } } };

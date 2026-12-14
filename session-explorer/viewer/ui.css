@@ -10,7 +10,7 @@
   --grid:#2c2c2a; --axis:#3d3d3a; --line:rgba(255,255,255,.09);
   --s1:#3987e5; --s2:#d95926; --s3:#199e70;
   --crit:#d03b3b; --crit-text:#ef7774;
-  --positive:#5cc98f; --warning:#e3a548;
+  --positive:#5cc98f; --warning:#e3a548; --link:#5a9cf0;
   --r-panel:6px; --r-inset:4px; --r-pill:3px;
   --font-ui:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;
   --font-mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
@@ -18,6 +18,8 @@
   --ease-out:cubic-bezier(.23,1,.32,1);
   --ease-in-out:cubic-bezier(.77,0,.175,1);
   --dur-press:140ms; --dur-ui:200ms;
+  /* Type scale by role, in rem so that the zoom of the browser applies. No text under 12px. */
+  --text-caption:.75rem; --text-ui:.8125rem; --text-body:.875rem; --text-title:1.125rem;
 }
 @media (prefers-color-scheme:light){
   :root:not([data-theme="dark"]){
@@ -27,7 +29,7 @@
     --grid:#e6e5de; --axis:#c3c2b7; --line:rgba(11,11,11,.10);
     --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
     --crit:#d03b3b; --crit-text:#b02a2a;
-    --positive:#1a7f52; --warning:#96580a;
+    --positive:#1a7f52; --warning:#96580a; --link:#1f66c2;
   }
 }
 :root[data-theme="light"]{
@@ -37,7 +39,7 @@
   --grid:#e6e5de; --axis:#c3c2b7; --line:rgba(11,11,11,.10);
   --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
   --crit:#d03b3b; --crit-text:#b02a2a;
-  --positive:#1a7f52; --warning:#96580a;
+  --positive:#1a7f52; --warning:#96580a; --link:#1f66c2;
 }
 
 /* Surface: a panel sits on the page, an inset sits in a panel. */
@@ -49,15 +51,14 @@
 .seg{position:relative;display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:calc(var(--r-inset) + 3px);background:var(--inset)}
 .seg>button{position:relative;z-index:1;min-height:28px;min-width:28px;padding:0 10px;border:0;border-radius:var(--r-inset);background:none;color:var(--ink2);font:500 12px var(--font-mono);cursor:pointer;transition:color .15s}
 .seg[hidden]{display:none}
-.seg>button:hover{color:var(--ink)}
 .seg>button[aria-pressed="true"]{color:var(--ink)}
 .seg>button:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
-.seg-thumb{position:absolute;top:3px;bottom:3px;left:0;width:var(--w,0);transform:translateX(var(--x,0));border-radius:var(--r-inset);background:var(--thumb);box-shadow:0 1px 2px rgba(0,0,0,.12);transition:transform .2s cubic-bezier(.3,.7,.2,1),width .2s cubic-bezier(.3,.7,.2,1)}
+.seg-thumb{position:absolute;top:3px;bottom:3px;left:0;width:var(--w,0);transform:translateX(var(--x,0));border-radius:var(--r-inset);background:var(--thumb);box-shadow:0 1px 2px rgba(0,0,0,.12);transition:transform var(--dur-ui) var(--ease-out),width var(--dur-ui) var(--ease-out)}
 @media (prefers-reduced-motion:reduce){.seg-thumb{transition:none}}
 
 /* Status pill: a tone, a dot, a short label. The label carries the meaning; the colour only repeats it. */
-.pill{--tone:var(--muted);display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:2px 8px;border-radius:var(--r-pill);background:color-mix(in oklab,var(--tone) 14%,transparent);color:var(--tone);font:500 11px/1.5 var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pill::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill{--tone:var(--muted);display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:2px 8px;border-radius:var(--r-pill);background:color-mix(in oklab,var(--tone) 14%,transparent);color:var(--ink);font:500 12px/1.5 var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--tone)}
 .pill[data-tone="positive"]{--tone:var(--positive)}
 .pill[data-tone="warning"]{--tone:var(--warning)}
 .pill[data-tone="negative"]{--tone:var(--crit-text)}
@@ -67,13 +68,12 @@
 /* Stat grid: one tile per figure, label above, value in mono. */
 .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:6px}
 .stat{min-width:0;padding:10px 12px;border-radius:var(--r-inset);background:var(--surface)}
-.stat dt{font:500 10.5px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-wrap:balance}
+.stat dt{font:500 12px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-wrap:balance}
 .stat dd{margin:4px 0 0;font:500 18px var(--font-mono);font-variant-numeric:tabular-nums}
 
 /* Term: a "?" next to a term, and its definition in a native popover. */
-.term{position:relative;display:inline-grid;place-items:center;width:18px;height:18px;margin-inline-start:4px;padding:0;border:0;border-radius:var(--r-pill);background:var(--inset);color:var(--ink2);font:500 11px/1 var(--font-mono);vertical-align:middle;cursor:pointer}
+.term{position:relative;display:inline-grid;place-items:center;width:18px;height:18px;margin-inline-start:4px;padding:0;border:0;border-radius:var(--r-pill);background:var(--inset);color:var(--ink2);font:500 12px/1 var(--font-mono);vertical-align:middle;cursor:pointer}
 .term::after{content:"";position:absolute;inset:-4px}
-.term:hover{color:var(--ink)}
 .term:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 .gloss{max-width:min(340px,calc(100vw - 32px));padding:12px 14px;border:0;border-radius:var(--r-panel);background:var(--raise);color:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.28);font:400 13px/1.5 var(--font-ui)}
 .gloss p{margin:4px 0 0;color:var(--ink2);text-wrap:pretty}
@@ -102,9 +102,10 @@
 
 /* Press feedback: a pressable element scales down a little while it is pressed. */
 .btn,.seg>button,.term,.ev-lb{transition-property:transform,background-color,color,border-color;transition-duration:var(--dur-press),var(--dur-ui),var(--dur-ui),var(--dur-ui);transition-timing-function:var(--ease-out),ease,ease,ease}
-.btn:active,.seg>button:active,.term:active,.ev-lb:active{transform:scale(.97)}
+.btn:not(:disabled):active,.seg>button:not(:disabled):active,.term:active,.ev-lb:not(:disabled):active{transform:scale(.97)}
 /* Hover only on a device with a real pointer: a tap must not leave a hover state. */
 @media (hover:hover) and (pointer:fine){
+  .seg>button:hover,.term:hover{color:var(--ink)}
   .ev-lb:hover{color:var(--ink);border-color:var(--axis)}
   .ev-lb[aria-pressed="true"]:hover{color:var(--bg);border-color:var(--ink)}
 }

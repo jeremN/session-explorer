@@ -347,6 +347,9 @@ const STRATA = { disagreement: 'désaccord des correcteurs', random: 'tirage' };
  * they do not steer the person. `options.queue`: the entries of label-queue.json for this eval, with `index` and
  * `total`: the panel then shows only these runs, in the queue order. The stratum shows after the run label only: before,
  * it would tell that the graders disagree. `options.status`: a line of HTML on the queue (renderQueueStatus). */
+/** The count of labelled runs, as a whole sentence. */
+export const labelledRuns = (count) => (count === 0 ? 'Aucun run étiqueté.' : count === 1 ? '1 run étiqueté.' : count + ' runs étiquetés.');
+
 export function renderGraders(ev, labels = [], { blind = true, queue, status = '' } = {}) {
 	const graded = ev.runs.filter((run) => Object.keys(run.grades ?? {}).length);
 	const byId = new Map(graded.map((run) => [run.id, run]));
@@ -368,7 +371,7 @@ export function renderGraders(ev, labels = [], { blind = true, queue, status = '
 	const head = '<tr><th scope="col">Run</th><th scope="col">Config</th><th scope="col">Votre avis</th><th scope="col">Correcteurs</th></tr>';
 	const done = new Set(labels.filter((label) => label.level === 'run').map((label) => label.run)).size;
 	const toggle = '<label class="ev-blind-toggle"><input type="checkbox" class="ev-blind"' + (blind ? '' : ' checked') + '> montrer les correcteurs avant mon avis</label>';
-	return '<section class="panel"><h3>Correcteurs</h3><p class="ev-legend">Dites si le diff de chaque run a un vrai défaut, puis si chaque constat est réel. ' + done + ' run' + (done > 1 ? 's' : '') + ' étiqueté' + (done > 1 ? 's' : '') + '. Accord : <code>pnpm eval:agreement</code> sur le dossier de l’évaluation ou de la campagne. ' + toggle + '</p>' + status + '<p class="ev-label-status" role="status"></p><div class="ev-scroll"><table class="ev-table">' + head + rows.join('') + '</table></div></section>';
+	return '<section class="panel"><h3>Correcteurs</h3><p class="ev-legend">Dites si le diff de chaque run a un vrai défaut, puis si chaque constat est réel. <span class="ev-done">' + labelledRuns(done) + '</span> Accord : <code>pnpm eval:agreement</code> sur le dossier de l’évaluation ou de la campagne. ' + toggle + '</p>' + status + '<p class="ev-label-status" role="status"></p><div class="ev-scroll"><table class="ev-table">' + head + rows.join('') + '</table></div></section>';
 }
 
 /** The line on the work queue of label-queue.json. `queue`: its entries. `labelled`: the keys `eval + "\u0000" + run` of the
@@ -479,7 +482,7 @@ function campaignCell(cell, more = '') {
 	if (cell.metrics?.cost) lines.push(campaignLine('coût', cell.metrics.cost, dollars, true));
 	if (cell.metrics?.toolCalls) lines.push(campaignLine('appels', cell.metrics.toolCalls, (value) => signed(value, 1), true));
 	// The findings per run of each grader: a finer signal than the flagged runs. A report saved before the count has none.
-	for (const [name, grader] of Object.entries(cell.graders ?? {})) if (grader.findings) lines.push(campaignLine('remarques ' + esc(name), grader.findings, (value) => signed(value, 2), true));
+	for (const [name, grader] of Object.entries(cell.graders ?? {})) if (grader.findings) lines.push(campaignLine('constats ' + esc(name), grader.findings, (value) => signed(value, 2), true));
 	// The grades that cannot judge are out of the counts above.
 	for (const [name, grader] of Object.entries(cell.graders ?? {})) if (grader.unknown) lines.push('<span class="ev-range">' + esc(name) + ' : ' + grader.unknown.config + ' contre ' + grader.unknown.reference + ' inconnus, hors des comptes</span>');
 	// The share of runs that pass each trajectory expectation, in points.
@@ -534,5 +537,5 @@ export function renderCampaign(campaign, evals = {}) {
 		'<th scope="col">Cumul</th></tr>';
 	const rows = report.configs.map((config) => '<tr><th scope="row">' + esc(config.name) + '</th>' + specs.map((spec) => campaignCell(config.perSpec[spec.name], frequentFailure(evals[spec.name], config.name))).join('') + campaignCell(config.pooled) + '</tr>');
 	const note = 'Écart au regard de la config de référence (' + esc(report.reference) + '), intervalle à 95 % par rééchantillonnage (' + report.resamples + ' tirages). Réussite en points, coût médian en dollars, appels d\'outil en médiane ; p : test exact de Fisher (réussite) ou de permutation stratifié par tâche.';
-	return intro + renderVerdicts(report, evals) + evaluated + '<section class="panel"><h3>Comparaison à la référence</h3>' + termLine([['réussite', 'reussite'], ['référence', 'reference'], ['[IC 95 %]', 'ic95'], ['p', 'p'], ['remarques par run', 'remarques'], ['puissance', 'puissance']]) + '<div class="ev-scroll"><table class="ev-table"><thead>' + head + '</thead><tbody>' + rows.join('') + '</tbody></table></div><p class="ev-legend">' + note + '</p></section>';
+	return intro + renderVerdicts(report, evals) + evaluated + '<section class="panel"><h3>Comparaison à la référence</h3>' + termLine([['réussite', 'reussite'], ['référence', 'reference'], ['[IC 95 %]', 'ic95'], ['p', 'p'], ['constats par run', 'remarques'], ['puissance', 'puissance']]) + '<div class="ev-scroll"><table class="ev-table"><thead>' + head + '</thead><tbody>' + rows.join('') + '</tbody></table></div><p class="ev-legend">' + note + '</p></section>';
 }
