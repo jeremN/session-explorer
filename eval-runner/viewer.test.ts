@@ -68,6 +68,7 @@ test('the view is French, shows the totals and links a run to its session', () =
 	assert.match(html, /repo@1a2b3c4/);
 	assert.match(html, /4\.12 \$ dépensés/);
 	assert.match(html, /href="#sess-baseline-1"/);
+	assert.match(html, /aria-label="Ouvrir la session du run baseline-1"/);
 	assert.match(html, /délai dépassé/);
 	assert.match(html, /ignoré/);
 	assert.doesNotMatch(html, /href="#undefined"/);
@@ -297,6 +298,9 @@ test('a campaign cell gives the findings per run of each grader, and skips a gra
 	const cumul = renderCampaign(data).split('<tbody>')[1].split('<td').at(-1)!.split('</td>')[0];
 	assert.match(cumul, /constats review-&lt;lite&gt;<\/span> <span class="pill" data-tone="positive">−0\.80<\/span> <span class="ev-range">\[−1\.50, −0\.20\]<\/span> <span class="ev-range">p 0\.06/);
 	assert.doesNotMatch(cumul, /constats old/);
+	// One grid per cell, one row per line: the label, the difference, the interval and the p line up.
+	assert.match(cumul, /^>?<div class="ev-cg"><div class="ev-cl"><span class="ev-range">réussite<\/span>/);
+	assert.match(cumul, /<div class="ev-cl ev-wide"><span class="ev-range">\d+\/\d+ contre \d+\/\d+<\/span><\/div><\/div>$/);
 	assert.doesNotMatch(cumul, /inconnu/);
 	// The grades that cannot judge are out of the counts: the cell names them.
 	pooled.graders = { review: { ...flags, unknown: { config: 2, reference: 0 } } };
@@ -341,6 +345,11 @@ test('a failed run names its failing tests and offers its log; a run from the ca
 	assert.doesNotMatch(rows[3], /data-log=/);
 	// Without the folder of the eval, no log.
 	assert.doesNotMatch(renderRuns({ runs: [run('a-1', 'a', failed())] }), /data-log=/);
+	// One disclosure per check: the failing tests and the log, so the row stays on one line.
+	assert.equal(rows[0].split('<details').length, 2);
+	assert.match(rows[0], /<summary>2 tests en échec · journal<\/summary>/);
+	assert.match(rows[1], /<summary>journal<\/summary>/);
+	assert.doesNotMatch(renderRuns({ runs: [run('a-1', 'a', failed())] }), /<details/);
 });
 
 const evaluated = () => ({
@@ -508,4 +517,16 @@ test('renderQueueStatus: the count of labelled runs and a link to the next one',
 	assert.ok(!html.includes('disagreement') && !html.includes('désaccord'), 'the line tells no stratum');
 	assert.match(renderQueueStatus(queue, new Set(['one\u0000r1', 'two\u0000r <2>']), 'campaigns/c1'), /File terminée/);
 	assert.match(renderQueueStatus([{ eval: '', run: 'r1', stratum: 'random' }], new Set(), 'e1'), /href="#evals\/e1"/);
+	assert.match(html, /class="btn ev-next"[^>]*>Run suivant : r &lt;2&gt; \(two\)/);
+});
+
+test('renderEval with a work queue puts the labeling panel right after the header', () => {
+	const data = sample();
+	const ev = { ...data, runs: data.runs.map((item) => ({ ...item, grades: { review: { status: 'ok', id: 'g-' + item.id, flagged: false, findings: [] } } })) };
+	const queue = [{ eval: '', run: 'baseline-1', stratum: 'random', index: 0, total: 1 }];
+	const queued = renderEval(ev, {}, undefined, [], { queue, status: '<p class="ev-queue">q</p>' });
+	assert.ok(queued.indexOf('<h3>Correcteurs</h3>') < queued.indexOf('<h3>Comparaison</h3>'));
+	assert.equal(queued.split('<h3>Correcteurs</h3>').length, 2, 'the panel shows once');
+	const plain = renderEval(ev);
+	assert.ok(plain.indexOf('<h3>Correcteurs</h3>') > plain.indexOf('<h3>Runs</h3>'));
 });
