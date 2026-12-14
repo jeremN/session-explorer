@@ -1103,9 +1103,38 @@ $('#evBody').addEventListener('change',ev=>{
   try{localStorage.setItem(BLIND_KEY,ev.target.checked?'1':'0')}catch{}
   loadEvals();
 });
+// The result line of a label click. Saved: it fades out after a moment. Not saved: it stays until the next click.
+let STATUS_TIMER=0;
+function labelStatus(status,state,text){
+  if(!status)return;
+  clearTimeout(STATUS_TIMER);
+  status.dataset.state=state;
+  status.setAttribute('role',state==='error'?'alert':'status');
+  status.textContent=text;
+  if(state!=='ok')return;
+  STATUS_TIMER=setTimeout(()=>{
+    status.dataset.state='fading';
+    STATUS_TIMER=setTimeout(()=>{status.textContent='';delete status.dataset.state},220);
+  },1600);
+}
+// A refused label: the server answers 403 when the page holds the token of a server that stopped since.
+function labelError(error){
+  const text=String(error.message||error);
+  if(text==='interdit'||text==='403')return 'Étiquette non enregistrée : la page date d’avant le dernier démarrage du serveur. Rechargez la page (Cmd+R), puis refaites ce clic.';
+  return 'Étiquette non enregistrée : '+text;
+}
+// The queue line after a label: it counts the labelled runs again and points to the next run.
+async function refreshQueue(id){
+  const line=$('#evBody .ev-queue');
+  if(!line)return;
+  let labels=[];
+  try{const l=await fetch('evals/'+evalPath(id)+'/labels.json',{cache:'no-store'});if(l.ok)labels=(await l.json()).labels||[]}catch{}
+  const {status}=await gradersOptions(id,labels);
+  if(status)line.outerHTML=status;
+}
 $('#evBody').addEventListener('click',async ev=>{
   const button=ev.target.closest('button[data-label]');
-  if(!button)return;
+  if(!button||button.getAttribute('aria-busy')==='true')return;
   const status=button.closest('section')?.querySelector('.ev-label-status');
   const target=JSON.parse(button.dataset.label);
   const id=(EVAL_ID||'').startsWith('campaigns/')?EVAL_ID:LABEL_EVAL;
@@ -1116,6 +1145,7 @@ $('#evBody').addEventListener('click',async ev=>{
     const r=await fetch('/api/labels',{method:'POST',headers:{'x-launch-token':token,'content-type':'application/json'},body:JSON.stringify({eval:id,...label,verdict,...(note?{note}:{})})});
     if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||String(r.status));
   };
+  button.setAttribute('aria-busy','true');
   try{
     if(target.level==='finding'){
       const r=await fetch('evals/'+evalPath(id)+'/eval.json');
@@ -1137,8 +1167,10 @@ $('#evBody').addEventListener('click',async ev=>{
       const masked=row.querySelector('.ev-masked');
       if(masked)masked.hidden=true;
     }
-    if(status)status.textContent='';
-  }catch(error){if(status)status.textContent='Étiquette non enregistrée : '+error.message}
+    labelStatus(status,'ok',verdict===null?'Étiquette retirée.':'Étiquette enregistrée.');
+    if(target.level==='run')refreshQueue(id);
+  }catch(error){labelStatus(status,'error',labelError(error))}
+  finally{button.removeAttribute('aria-busy')}
 });
 $('#evSel').addEventListener('change',ev=>{
   EVAL_ID=ev.target.value;

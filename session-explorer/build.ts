@@ -315,6 +315,12 @@ export function ratesOf(prices: unknown): Record<string, Rate> {
 	return rates;
 }
 
+// The folders of the build. Eval results live apart from `outDir`: the build deletes `outDir` at each run.
+// SESSION_EXPLORER_OUT_DIR and SESSION_EXPLORER_EVAL_DIR replace them: the demo (demo.ts) points the build at invented data.
+export function dirsOf(env: NodeJS.ProcessEnv, base: string): { outDir: string; evalDir: string } {
+	return { outDir: resolve(env.SESSION_EXPLORER_OUT_DIR || join(base, 'out')), evalDir: resolve(env.SESSION_EXPLORER_EVAL_DIR || join(base, '..', 'eval-runner', 'out')) };
+}
+
 function optionsOf(argv: string[]) {
 	try {
 		// Before anything is deleted: a flag that does not exist stops the build.
@@ -336,10 +342,8 @@ function optionsOf(argv: string[]) {
 
 function main() {
 	const { days, projects, port, readers, rates, expectations, knowledge, ...flags } = optionsOf(process.argv.slice(2));
-	const outDir = join(import.meta.dirname, 'out');
+	const { outDir, evalDir } = dirsOf(process.env, import.meta.dirname);
 	const viewerDir = join(import.meta.dirname, 'viewer');
-	// Eval results live apart from `outDir`: the build deletes `outDir` at each run.
-	const evalDir = join(import.meta.dirname, '..', 'eval-runner', 'out');
 	const { rows, waste, wasteByAgent, totalCost, unpriced, problems } = buildSessions({ readers, outDir, days, projects, now: Date.now(), rates, expectations, knowledge });
 
 	console.log(`${rows.length} sessions written to ${outDir}`);
