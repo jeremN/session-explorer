@@ -13,7 +13,7 @@ const findings = (diff: number, p: number, ci: [number, number]) => ({ config: {
 test('a net result comes first, then the trend, then the measures with no difference', () => {
 	const verdict = verdictOf('hook', cell({ metrics: { cost: metric(0.43, 0.001, [0.2, 0.6]), toolCalls: metric(-0.5, 0.8, [-4, 3]) }, graders: { review: findings(-0.48, 0.057, [-1.5, -0.2]) } }));
 	assert.equal(verdict.level, 'net');
-	assert.ok(verdict.text.startsWith('hook coûte 0,43 $ de plus par run et tend à avoir moins de remarques review (−0,48 par run), à confirmer, sans écart mesurable sur la réussite ni les appels d’outils. '), verdict.text);
+	assert.ok(verdict.text.startsWith('hook coûte 0,43 $ de plus par run et tend à avoir moins de constats review (−0,48 par run), à confirmer, sans écart mesurable sur la réussite ni les appels d’outils. '), verdict.text);
 });
 
 test('the levels: net needs both the interval and p < 0.05, a trend needs p < 0.20', () => {
@@ -37,10 +37,10 @@ test('each measure has its words in both directions', () => {
 	assert.match(text({ metrics: { cost: metric(0.004, 0.001, [0.001, 0.006]) } }), /^x coûte 0,0040 \$ de plus/);
 	assert.match(text({ metrics: { toolCalls: metric(1, 0.1, [-1, 2]) } }), /^x tend à faire 1 appel d’outil de plus par run, à confirmer/);
 	assert.match(text({ metrics: { toolCalls: metric(-2.5, 0.001, [-3, -1]) } }), /^x fait 2,5 appels d’outils de moins par run/);
-	assert.match(text({ graders: { review: findings(0.5, 0.001, [0.2, 0.8]) } }), /^x a plus de remarques review \(\+0,5 par run\)/);
+	assert.match(text({ graders: { review: findings(0.5, 0.001, [0.2, 0.8]) } }), /^x a plus de constats review \(\+0,5 par run\)/);
 	// A report saved before the count of findings: the share of flagged runs.
 	const flags = { config: { flagged: 20, n: 25 }, reference: { flagged: 5, n: 25 }, diff: 0.6, p: 0.001, ci: [0.3, 0.8] };
-	assert.match(text({ graders: { old: flags } }), /^x a plus de runs avec remarques old \(\+60 points\)/);
+	assert.match(text({ graders: { old: flags } }), /^x a plus de runs avec constats old \(\+60 points\)/);
 });
 
 test('several trends share one verb, and no difference at all is one sentence', () => {

@@ -24,7 +24,7 @@ function measuresOf(cell) {
 	}
 	for (const [name, grader] of Object.entries(cell.graders ?? {})) {
 		// A report saved before the count of findings has the share of flagged runs only.
-		const what = grader.findings ? 'remarques ' + name : 'runs avec remarques ' + name;
+		const what = grader.findings ? 'constats ' + name : 'runs avec constats ' + name;
 		const rest = (diff) => ' ' + more(diff) + ' de ' + what + ' (' + (grader.findings ? signed(diff, plain(Math.abs(diff)) + ' par run') : points(diff)) + ')';
 		list.push({ label: 'les ' + what, stat: grader.findings ?? grader, net: (diff) => 'a' + rest(diff), trend: (diff) => 'avoir' + rest(diff) });
 	}

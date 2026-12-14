@@ -7,7 +7,7 @@ export const GLOSSARY = {
 	verdict: ['Net, tendance', 'Net : l’intervalle à 95 % ne contient pas 0 et p est sous 0,05. Tendance : p est sous 0,20, donc à confirmer avec plus de runs. Sinon, pas d’écart mesurable : cela ne prouve pas que les configs se valent.'],
 	ic95: ['IC 95 %', 'Intervalle de confiance : les valeurs de l’écart compatibles avec les runs. S’il contient 0, l’écart peut venir du hasard.'],
 	p: ['p', 'Chance d’observer un écart au moins aussi grand si les deux configs se valaient. Plus p est petit, moins le hasard suffit à expliquer l’écart.'],
-	remarques: ['Remarques par run', 'Nombre moyen de problèmes qu’un correcteur trouve dans le diff d’un run. Moins il y en a, mieux c’est.'],
+	remarques: ['Constats par run', 'Nombre moyen de constats, c’est-à-dire de problèmes, qu’un correcteur trouve dans le diff d’un run. Moins il y en a, mieux c’est.'],
 	puissance: ['Puissance', 'Nombre de runs par config qu’il faudrait pour confirmer l’écart observé 4 fois sur 5. Avec peu de runs, seul un grand écart se voit.']
 };
 
