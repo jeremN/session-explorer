@@ -173,7 +173,7 @@ export function renderComparison(ev) {
 				.join('') +
 			'</tr>'
 		: '';
-	return '<table class="ev-table"><thead>' + head + '</thead><tbody>' + pass + tests + graded.join('') + expected.join('') + rows.join('') + lintEnd + redEnd + '</tbody></table>';
+	return '<table class="ev-table ev-compare"><thead>' + head + '</thead><tbody>' + pass + tests + graded.join('') + expected.join('') + rows.join('') + lintEnd + redEnd + '</tbody></table>';
 }
 
 // The check of one run: the verdict, the share of its tests, and a mark when the check ran again on the saved diff.
@@ -194,9 +194,14 @@ function checkCell(run) {
 function failure(run, base) {
 	const check = run.acceptance;
 	if (check.passed) return '';
-	const names = check.failed?.length ? '<details class="ev-why"><summary>' + check.failed.length + (check.failed.length > 1 ? ' tests' : ' test') + ' en échec</summary><ul class="la-list">' + check.failed.map((name) => '<li>' + esc(name) + '</li>').join('') + '</ul></details>' : '';
-	const log = base === undefined || run.cached ? '' : '<details class="ev-why" data-log="' + esc('evals/' + evalPath(base) + '/runs/' + encodeURIComponent(run.id) + '/acceptance.log') + '"><summary>fin du journal</summary><pre class="la-pre">Chargement…</pre></details>';
-	return names + log;
+	const names = check.failed ?? [];
+	const log = base === undefined || run.cached ? '' : 'evals/' + evalPath(base) + '/runs/' + encodeURIComponent(run.id) + '/acceptance.log';
+	if (!names.length && !log) return '';
+	// One disclosure for the failing tests and the log: the row stays on one line until the person opens it.
+	const summary = [names.length ? names.length + (names.length > 1 ? ' tests' : ' test') + ' en échec' : '', log ? 'journal' : ''].filter(Boolean).join(' · ');
+	const list = names.length ? '<ul class="la-list">' + names.map((name) => '<li>' + esc(name) + '</li>').join('') + '</ul>' : '';
+	const pre = log ? '<pre class="la-pre">Chargement…</pre>' : '';
+	return '<details class="ev-why"' + (log ? ' data-log="' + esc(log) + '"' : '') + '><summary>' + summary + '</summary>' + list + pre + '</details>';
 }
 
 /** The share of the tests that passed, per configuration, from the runs that report a test count. */
@@ -229,18 +234,21 @@ function legend(classes) {
 	return '<p class="ev-legend">' + items.join('') + '</p>';
 }
 
+// An arrow out of a box: the link opens the session of the run.
+const OPEN_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9 3h4v4M13 3 7.5 8.5M11 9.5V13H3V5h3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 /** The "Runs" panel: one row per planned run, and the legend of the step bands. `base`: the folder of the eval under `evals/`. */
 export function renderRuns(ev, base) {
 	const head = '<tr><th scope="col">Run</th><th scope="col">Config</th><th scope="col">Statut</th><th scope="col">Vérif</th><th scope="col">Coût</th><th scope="col">Durée</th><th scope="col">Diff</th><th scope="col">Étapes</th><th scope="col"></th></tr>';
 	const seen = new Set(ev.runs.flatMap((run) => (Array.isArray(run.steps) ? run.steps.map(stepClass) : [])));
 	const rows = ev.runs.map((run) => {
 		const [label, tone] = STATUS[run.status] ?? [run.status, 'neutral'];
-		const check = run.acceptance ? checkCell(run) + failure(run, base) : '—';
+		const check = run.acceptance ? '<div class="ev-check">' + checkCell(run) + failure(run, base) + '</div>' : '—';
 		// A codex run with no price in its config has no cost.
 		const cost = typeof run.metrics?.cost === 'number' ? money(run.metrics.cost) + ' $' : '—';
 		const wall = run.wallSec === undefined ? '—' : Math.round(run.wallSec) + ' s';
 		const diff = run.diff ? '+' + run.diff.added + '−' + run.diff.deleted : '—';
-		const link = run.sessionId && run.status !== 'skipped' ? '<a href="#' + esc(run.sessionId) + '">→ session</a>' : '';
+		const link = run.sessionId && run.status !== 'skipped' ? '<a class="ev-open" href="#' + esc(run.sessionId) + '" aria-label="Ouvrir la session du run ' + esc(run.id) + '" title="Ouvrir la session">' + OPEN_ICON + '</a>' : '';
 		const hosts = run.blockedHosts?.length ? ' <small class="ev-range" title="' + esc(run.blockedHosts.join(', ')) + '">' + run.blockedHosts.length + ' hôte' + (run.blockedHosts.length > 1 ? 's' : '') + ' bloqué' + (run.blockedHosts.length > 1 ? 's' : '') + '</small>' : '';
 		const steps = (Array.isArray(run.steps) && run.steps.length ? band(run.steps) : '—') + brokenRules(run);
 		return '<tr><td>' + esc(run.id) + '</td><td>' + esc(run.config) + '</td><td>' + pill(label, tone) + hosts + '</td><td>' + check + '</td><td>' + cost + '</td><td>' + wall + '</td><td>' + diff + '</td><td>' + steps + '</td><td>' + link + '</td></tr>';
@@ -382,7 +390,7 @@ export function renderQueueStatus(queue, labelled, folder) {
 	const line = 'File d’étiquetage : ' + done + '/' + queue.length + ' runs étiquetés. ';
 	if (!next) return '<p class="ev-queue">' + line + 'File terminée : lancez <code>pnpm eval:agreement</code> sur <code>' + esc(folder) + '</code>.</p>';
 	const hash = '#evals/' + evalPath(next.eval ? folder + '/' + next.eval : folder);
-	return '<p class="ev-queue">' + line + 'Prochain : <a href="' + esc(hash) + '" data-next-run="' + esc(next.run) + '">run ' + esc(next.run) + (next.eval ? ' (' + esc(next.eval) + ')' : '') + '</a>.</p>';
+	return '<p class="ev-queue">' + line + '<a class="btn ev-next" href="' + esc(hash) + '" data-next-run="' + esc(next.run) + '">Run suivant : ' + esc(next.run) + (next.eval ? ' (' + esc(next.eval) + ')' : '') + ' <span aria-hidden="true">→</span></a></p>';
 }
 
 /** The whole view for one eval: header panel, what is evaluated, comparison panel, variants panel, runs panel.
@@ -403,13 +411,17 @@ export function renderEval(ev, patches = {}, base = undefined, labels = [], grad
 		(infra ? stat('Échecs infra', String(infra)) : '') +
 		stat('Coût total', ev.spent.toFixed(2) + ' $') +
 		stat('Durée', Math.round(seconds / 60) + ' min');
+	// With a work queue, the labeling panel comes first: the person came to label.
+	const labelling = renderGraders(ev, labels, graders);
+	const first = graders.queue ? labelling : '';
 	return (
 		'<section class="panel"><p class="ev-line">' + line + '</p><dl class="stat-grid">' + stats + '</dl></section>' +
+		first +
 		renderEvaluated([{ ev, base }]) +
 		'<section class="panel"><h3>Comparaison</h3>' + termLine([['réussite', 'reussite'], ...(ev.configs.some((config) => config.grades) ? [['constats', 'remarques']] : [])]) + '<div class="ev-scroll">' + renderComparison(ev) + '</div></section>' +
 		renderEdits(ev, patches) +
 		'<section class="panel"><h3>Runs</h3><div class="ev-scroll">' + renderRuns(ev, base) + '</div></section>' +
-		renderGraders(ev, labels, graders)
+		(graders.queue ? '' : labelling)
 	);
 }
 
@@ -476,6 +488,8 @@ function campaignLine(label, stat, format, lowIsGood) {
 
 // One cell of the campaign table: the pass rate, the median cost, the median tool calls and the findings per run of each
 // grader, each against the reference.
+const wide = (html) => '<div class="ev-cl ev-wide">' + html + '</div>';
+
 function campaignCell(cell, more = '') {
 	if (!cell) return '<td>—</td>';
 	const lines = [campaignLine('réussite', cell.pass, points, false)];
@@ -484,11 +498,12 @@ function campaignCell(cell, more = '') {
 	// The findings per run of each grader: a finer signal than the flagged runs. A report saved before the count has none.
 	for (const [name, grader] of Object.entries(cell.graders ?? {})) if (grader.findings) lines.push(campaignLine('constats ' + esc(name), grader.findings, (value) => signed(value, 2), true));
 	// The grades that cannot judge are out of the counts above.
-	for (const [name, grader] of Object.entries(cell.graders ?? {})) if (grader.unknown) lines.push('<span class="ev-range">' + esc(name) + ' : ' + grader.unknown.config + ' contre ' + grader.unknown.reference + ' inconnus, hors des comptes</span>');
+	for (const [name, grader] of Object.entries(cell.graders ?? {})) if (grader.unknown) lines.push(wide('<span class="ev-range">' + esc(name) + ' : ' + grader.unknown.config + ' contre ' + grader.unknown.reference + ' inconnus, hors des comptes</span>'));
 	// The share of runs that pass each trajectory expectation, in points.
 	for (const [name, rule] of Object.entries(cell.expectations ?? {})) lines.push(campaignLine('règle ' + esc(name), rule, points, false));
-	lines.push('<span class="ev-range">' + cell.pass.config.passed + '/' + cell.pass.config.n + ' contre ' + cell.pass.reference.passed + '/' + cell.pass.reference.n + '</span>');
-	return '<td>' + lines.join('<br>') + more + '</td>';
+	lines.push(wide('<span class="ev-range">' + cell.pass.config.passed + '/' + cell.pass.config.n + ' contre ' + cell.pass.reference.passed + '/' + cell.pass.reference.n + '</span>'));
+	// A grid aligns the label, the difference, the interval and the p of each line.
+	return '<td><div class="ev-cg">' + lines.map((line) => (line.startsWith('<div') ? line : '<div class="ev-cl">' + line + '</div>')).join('') + '</div>' + more + '</td>';
 }
 
 // The test that most failed runs of a config share. An infra failure says nothing about the config.
@@ -537,5 +552,5 @@ export function renderCampaign(campaign, evals = {}) {
 		'<th scope="col">Cumul</th></tr>';
 	const rows = report.configs.map((config) => '<tr><th scope="row">' + esc(config.name) + '</th>' + specs.map((spec) => campaignCell(config.perSpec[spec.name], frequentFailure(evals[spec.name], config.name))).join('') + campaignCell(config.pooled) + '</tr>');
 	const note = 'Écart au regard de la config de référence (' + esc(report.reference) + '), intervalle à 95 % par rééchantillonnage (' + report.resamples + ' tirages). Réussite en points, coût médian en dollars, appels d\'outil en médiane ; p : test exact de Fisher (réussite) ou de permutation stratifié par tâche.';
-	return intro + renderVerdicts(report, evals) + evaluated + '<section class="panel"><h3>Comparaison à la référence</h3>' + termLine([['réussite', 'reussite'], ['référence', 'reference'], ['[IC 95 %]', 'ic95'], ['p', 'p'], ['constats par run', 'remarques'], ['puissance', 'puissance']]) + '<div class="ev-scroll"><table class="ev-table"><thead>' + head + '</thead><tbody>' + rows.join('') + '</tbody></table></div><p class="ev-legend">' + note + '</p></section>';
+	return intro + renderVerdicts(report, evals) + evaluated + '<section class="panel"><h3>Comparaison à la référence</h3>' + termLine([['réussite', 'reussite'], ['référence', 'reference'], ['[IC 95 %]', 'ic95'], ['p', 'p'], ['constats par run', 'remarques'], ['puissance', 'puissance']]) + '<div class="ev-scroll"><table class="ev-table ev-campaign"><thead>' + head + '</thead><tbody>' + rows.join('') + '</tbody></table></div><p class="ev-legend">' + note + '</p></section>';
 }

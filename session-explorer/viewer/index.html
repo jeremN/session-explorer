@@ -16,7 +16,7 @@ button{font:inherit;color:inherit}
 .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .top h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.01em}
 .badge{font:500 12px var(--font-mono);color:var(--muted);border:1px solid var(--axis);border-radius:var(--r-pill);padding:2px 10px}
-.panel h3{margin:0 0 8px;font:500 12px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.panel h3{margin:0 0 10px;font:600 var(--text-heading)/1.3 var(--font-ui);color:var(--ink)}
 .picker{position:relative;flex:1 1 420px;max-width:760px;min-width:0}
 .picker ol[hidden]{display:none}
 .picker ol{list-style:none;margin:4px 0 0;padding:6px;display:flex;flex-direction:column;gap:2px;position:absolute;z-index:5;left:0;right:0;max-height:min(70vh,640px);overflow-y:auto;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--axis);border-radius:var(--r-inset);box-shadow:0 12px 32px rgba(0,0,0,.35)}
@@ -154,7 +154,7 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 .la-task{flex:1;min-width:0;padding:2px 0;background:none}
 .la-task summary{letter-spacing:0;overflow-wrap:anywhere;color:var(--ink)}
 .la-task summary .la-text{font-family:var(--font-ui);font-weight:400;margin-left:6px}
-:is(.la-view,#viewEvals) h4{margin:12px 0 4px;font:500 12px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+:is(.la-view,#viewEvals) h4{margin:14px 0 6px;font:600 var(--text-caption)/1.4 var(--font-ui);color:var(--muted)}
 .la-pre{margin:0;max-height:320px;overflow:auto;padding:10px;background:var(--inset);border-radius:var(--r-inset);font:400 12px/1.5 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink2)}
 .la-log{max-height:min(60vh,520px);min-height:80px}
 .la-list{margin:4px 0 0;padding-left:18px;font:400 12px/1.6 var(--font-mono);color:var(--ink2);overflow-wrap:anywhere}
@@ -175,11 +175,29 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 .ev-line{margin:0 0 10px;font:500 12px var(--font-mono);color:var(--ink2)}
 .ev-scroll{overflow-x:auto}
 .ev-table{border-collapse:collapse;width:100%;min-width:520px;font:400 12px var(--font-mono);font-variant-numeric:tabular-nums}
-.ev-table th{padding:6px 8px;text-align:left;font-weight:500;color:var(--muted);border-bottom:1px solid var(--axis)}
-.ev-table td{padding:6px 8px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--grid)}
-.ev-table tbody th{color:var(--ink2)}
+.ev-table th{padding:8px 12px;text-align:left;font:500 var(--text-caption) var(--font-ui);color:var(--muted);border-bottom:1px solid var(--axis)}
+.ev-table td{padding:8px 12px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--grid)}
+.ev-table tbody th{color:var(--ink2);font-weight:500;border-bottom:1px solid var(--grid);vertical-align:middle}
 .ev-table td[data-best] .ev-med{color:var(--positive);font-weight:600}
-.ev-med{color:var(--ink)}
+.ev-med{color:var(--ink);font-weight:600}
+/* Comparison: the figures of a column line up on the right, the median first, the range after, the dots under. */
+.ev-compare :is(td,thead th:not(:first-child)){text-align:right}
+.ev-compare td{white-space:nowrap}
+.ev-compare .ev-range{margin-inline-start:6px}
+.ev-compare .ev-dots{margin:6px 0 0 auto}
+/* Campaign cell: one grid per cell, so the label, the difference, the interval and the p line up. */
+.ev-campaign td{vertical-align:top}
+.ev-cg{display:grid;grid-template-columns:repeat(4,max-content);gap:4px 8px;align-items:center}
+.ev-cl{display:contents}
+.ev-cl>:first-child{grid-column-start:1}
+.ev-cl.ev-wide{display:block;grid-column:1/-1;margin-top:2px}
+/* Runs: one line per run. The check cell holds the verdict, the test count and one disclosure. */
+.ev-check{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.ev-runs td{white-space:nowrap;vertical-align:top}
+.ev-runs td .pill{vertical-align:middle}
+.ev-open{display:inline-grid;place-items:center;min-width:24px;min-height:24px;border-radius:var(--r-inset);color:var(--muted)}
+.ev-queue{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.ev-next{min-height:30px;background:var(--ink);color:var(--bg);text-decoration:none;font:500 var(--text-caption) var(--font-ui)}
 .ev-range{color:var(--muted);margin-inline-start:4px}
 .ev-dots{display:block;margin-top:4px}
 .ev-runs a{color:var(--link)}
@@ -188,12 +206,12 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 .ev-band i,.ev-legend i{display:inline-block;flex:none;width:6px;height:12px;border-radius:1px;background:var(--step)}
 .ev-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:10px 0 0;font:400 var(--text-caption)/1.5 var(--font-ui);color:var(--muted)}
 .ev-legend span{display:inline-flex;align-items:center;gap:5px}
-.ev-why{margin-top:4px;padding:0;background:none}
+.ev-why{padding:0;background:none}
 .ev-why summary{margin:0;font-size:12px;letter-spacing:0}
 .ev-why[open] summary{margin-bottom:4px}
 .ev-why :is(.la-list,.la-pre){min-width:280px;max-width:70ch}
 .ev-why li{white-space:normal}
-.ev-top{margin:4px 0 0;max-width:40ch;color:var(--ink2);overflow-wrap:anywhere}
+.ev-top{margin:8px 0 0;max-width:40ch;color:var(--ink2);font:400 var(--text-caption)/1.45 var(--font-ui);white-space:normal;overflow-wrap:anywhere}
 .ev-terms{margin:0 0 10px}
 .ev-terms span{gap:0}
 .ev-verdicts{margin:10px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
@@ -231,8 +249,23 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
   .wtbl tr:hover td{background:var(--raise)}
   .btn:not(:disabled):hover{background:color-mix(in oklab,var(--ink) 8%,transparent)}
   .help button:hover{color:var(--ink);border-color:var(--ink);outline:none}
+  .ev-open:hover{color:var(--ink);background:var(--inset)}
+  .ev-next:not(:disabled):hover{background:color-mix(in oklab,var(--ink) 86%,var(--bg))}
 }
 [role="region"][tabindex]:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+:root{interpolate-size:allow-keywords}
+/* A panel of the evals view fades in when the view renders. Not when the person goes to the next run: that is repeated. */
+#evBody:not([data-instant])>.panel{transition:opacity var(--dur-ui) var(--ease-out),transform var(--dur-ui) var(--ease-out)}
+@starting-style{#evBody:not([data-instant])>.panel{opacity:0;transform:translateY(4px)}}
+/* A disclosure of the evals view opens by its height. A browser without ::details-content opens it at once. */
+#viewEvals details::details-content{block-size:0;overflow:clip;transition:block-size var(--dur-ui) var(--ease-out),content-visibility var(--dur-ui) allow-discrete}
+#viewEvals details[open]::details-content{block-size:auto}
+@media (prefers-reduced-motion:reduce){
+  #evBody>.panel{transition:opacity var(--dur-ui) ease}
+  @starting-style{#evBody>.panel{transform:none}}
+  #viewEvals details::details-content{transition:none}
+}
+.ev-open:focus-visible,.ev-next:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 </style>
 </head>
@@ -1014,6 +1047,8 @@ function showNextRun(){
 }
 async function loadEvals(){
   const seq=++evSeq,body=$('#evBody');
+  // Going to the next run of the queue renders the page again: no entrance then, the person does it many times.
+  body.toggleAttribute('data-instant',Boolean(NEXT_RUN));
   if(!EVALS){
     try{
       const r=await fetch('evals/index.json');
