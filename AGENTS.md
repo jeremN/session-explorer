@@ -21,6 +21,7 @@ Run `pnpm check`. It runs the type check, the lint (Biome), the import rules, th
 | `eval-runner/` | Runs, grades, campaigns | the folders above, `session-explorer/` analysis |
 | `hook-heartbeat/` | Hook trace check | `core/`, `readers/`, `context-tracer/` |
 | `cache-warn/` | Hook: warning before a cold cache | `core/`, `session-explorer/` prices |
+| `log-archive/` | Compressed copy of the session files of each agent | `core/`, `readers/` paths |
 
 - `.dependency-cruiser.cjs` holds the rules. `pnpm deps` checks them. Do not add a rule exception: fix the import.
 - Known violation: `session-explorer/launcher.ts` imports `eval-runner/`. Do not add another one.

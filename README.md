@@ -1069,6 +1069,36 @@ Each agent has its own waste table, and no total joins two agents. For Codex, op
 
   The rule uses the first mention because GitLab prints the same `remote:` line for a merge request that already exists.
 
+## Log archive
+
+An agent can delete its old session files. Claude Code deletes a transcript older than `cleanupPeriodDays` (30 days by default). `pnpm archive-logs` keeps a compressed copy, so that a long eval keeps its sessions.
+
+```bash
+pnpm archive-logs                      # copy to ~/Archives/agent-logs
+pnpm archive-logs --dest /Volumes/x    # copy to another folder
+pnpm archive-logs --min-age-days 0     # copy the files that changed today too
+```
+
+- Claude (`~/.claude/projects`), Codex (`sessions` and `archived_sessions`) and Grok (`~/.grok/sessions`): the command copies each file that did not change for 2 days to `<dest>/<agent>/<path>.zst`. A file that changes later is copied again. `manifest.json` holds the size and the change time of each copy.
+- opencode: the command takes a snapshot of `opencode.db` with `sqlite3 .backup` once a week, and keeps the 8 newest snapshots.
+- The command never removes a copy. The removal of an opencode snapshot older than the 8 newest is the only exception.
+- The command never reads a session and never changes a source file. The folders are `0700` and the files `0600`.
+- The copy stays on the same disk as the sources. Copy the archive to another disk to survive a disk failure.
+
+Run the command every day at 03:30 with launchd:
+
+```bash
+pnpm -s archive-logs --print-plist > ~/Library/LaunchAgents/com.session-explorer.archive-logs.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.session-explorer.archive-logs.plist
+```
+
+The job writes its log to `~/Library/Logs/agent-logs-archive.log`. To stop it:
+
+```bash
+launchctl bootout gui/$(id -u)/com.session-explorer.archive-logs
+rm ~/Library/LaunchAgents/com.session-explorer.archive-logs.plist
+```
+
 ## Hook heartbeat
 
 A hook can die without a sound: a renamed script, a broken `jq` pipe, a timeout. Claude Code goes on, and nothing tells you that the gate stopped. `hook-heartbeat/heartbeat.ts` reads the configured hooks and the transcripts, and gives one verdict per hook.
