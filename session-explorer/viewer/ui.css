@@ -14,6 +14,10 @@
   --r-panel:6px; --r-inset:4px; --r-pill:3px;
   --font-ui:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;
   --font-mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  /* Motion: strong curves, short durations. Enter and exit use --ease-out, movement on screen uses --ease-in-out. */
+  --ease-out:cubic-bezier(.23,1,.32,1);
+  --ease-in-out:cubic-bezier(.77,0,.175,1);
+  --dur-press:140ms; --dur-ui:200ms;
 }
 @media (prefers-color-scheme:light){
   :root:not([data-theme="dark"]){
@@ -78,14 +82,38 @@
 
 /* The label buttons of the "Correcteurs" panel: a pressed button is the verdict of the person. */
 .ev-labels{display:inline-flex;gap:4px;align-items:center;margin-left:6px;vertical-align:middle}
-.ev-lb{min-height:24px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-inset);background:none;color:var(--ink2);font:500 12px var(--font-mono);cursor:pointer}
-.ev-lb:hover{color:var(--ink)}
+.ev-lb{min-height:28px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-inset);background:none;color:var(--ink2);font:500 12px var(--font-ui);cursor:pointer}
 .ev-lb[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ev-lb[aria-busy="true"]{opacity:.6;cursor:progress}
 .ev-lb:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 .ev-note{width:12em;min-height:24px;padding:0 6px;border:1px solid var(--line);border-radius:var(--r-inset);background:none;color:var(--ink);font:12px var(--font-mono)}
+/* The result of a label click. Saved: a short line that fades out. Not saved: a line that stays, in the negative tone. */
+.ev-label-status{margin:8px 0;padding:6px 10px;border-radius:var(--r-inset);font:500 12px/1.45 var(--font-ui);transition:opacity var(--dur-ui) var(--ease-out),transform var(--dur-ui) var(--ease-out)}
 .ev-label-status:empty{display:none}
+.ev-label-status[data-state="ok"]{background:color-mix(in oklab,var(--positive) 14%,transparent);color:var(--positive)}
+.ev-label-status[data-state="error"]{background:color-mix(in oklab,var(--crit) 16%,transparent);color:var(--crit-text)}
+.ev-label-status[data-state="fading"]{opacity:0;transform:translateY(-2px)}
+@starting-style{.ev-label-status[data-state]{opacity:0;transform:translateY(-2px)}}
 .ev-grader+.ev-grader{margin-top:6px}
 .ev-masked{color:var(--ink2);font-style:italic}
 .ev-stratum{color:var(--ink2)}
 .ev-blind-toggle{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
 .ev-queue{margin:6px 0}
+
+/* Press feedback: a pressable element scales down a little while it is pressed. */
+.btn,.seg>button,.term,.ev-lb{transition-property:transform,background-color,color,border-color;transition-duration:var(--dur-press),var(--dur-ui),var(--dur-ui),var(--dur-ui);transition-timing-function:var(--ease-out),ease,ease,ease}
+.btn:active,.seg>button:active,.term:active,.ev-lb:active{transform:scale(.97)}
+/* Hover only on a device with a real pointer: a tap must not leave a hover state. */
+@media (hover:hover) and (pointer:fine){
+  .ev-lb:hover{color:var(--ink);border-color:var(--axis)}
+  .ev-lb[aria-pressed="true"]:hover{color:var(--bg);border-color:var(--ink)}
+}
+/* A glossary popover grows from its trigger. */
+.gloss{transition:opacity var(--dur-ui) var(--ease-out),transform var(--dur-ui) var(--ease-out),overlay var(--dur-ui) allow-discrete,display var(--dur-ui) allow-discrete;transform-origin:top left}
+.gloss:not(:popover-open){opacity:0;transform:scale(.97)}
+@starting-style{.gloss:popover-open{opacity:0;transform:scale(.97)}}
+@media (prefers-reduced-motion:reduce){
+  .btn:active,.seg>button:active,.term:active,.ev-lb:active{transform:none}
+  .gloss,.gloss:not(:popover-open){transform:none}
+  .ev-label-status[data-state="fading"]{transform:none}
+}
