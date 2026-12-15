@@ -220,6 +220,10 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 .ev-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:10px 0 0;font:400 var(--text-caption)/1.5 var(--font-ui);color:var(--muted)}
 .ev-legend span{display:inline-flex;align-items:center;gap:5px}
 .ev-why{padding:0;background:none}
+.ev-diff-row td{padding-top:0;border-top:0}
+.ev-diff{display:inline-block;padding:0;background:none}
+.ev-diff summary{margin:0;font-size:var(--text-caption)}
+.ev-diff .ev-patch{max-width:min(100ch,calc(100vw - 64px))}
 .ev-why summary{margin:0;font-size:12px;letter-spacing:0}
 .ev-why[open] summary{margin-bottom:4px}
 .ev-why :is(.la-list,.la-pre){min-width:280px;max-width:70ch}
@@ -416,7 +420,7 @@ import { pill, stat, wireSeg } from './ui.mjs';
 import { mountLaunch } from './launch.mjs';
 import { renderGlossary } from './glossary.mjs';
 import { renderHits } from './search.mjs';
-import { editsPaths, evalPath, findingText, labelledRuns, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderQueueStatus, renderWatch } from './evals.mjs';
+import { editsPaths, evalPath, findingText, labelledRuns, renderCampaign, renderPatch, renderCampaignList, renderEval, renderEvalOptions, renderQueueStatus, renderWatch } from './evals.mjs';
 document.querySelectorAll('.seg').forEach(wireSeg);
 const $=s=>document.querySelector(s);
 const pad=n=>String(n).padStart(2,'0');
@@ -1234,6 +1238,19 @@ $('#evBody').addEventListener('click',async ev=>{
   }catch(error){labelStatus(status,'error',labelError(error))}
   finally{button.removeAttribute('aria-busy')}
 });
+// The diff of a run loads on the first open of its disclosure. "toggle" does not bubble: the listener captures it.
+$('#evBody').addEventListener('toggle',async ev=>{
+  const box=ev.target;
+  if(!box.matches?.('details.ev-diff')||!box.open||box.dataset.loaded)return;
+  box.dataset.loaded='1';
+  const pre=box.querySelector('pre');
+  try{
+    const r=await fetch(box.dataset.diff);
+    if(!r.ok)throw new Error(r.status);
+    const text=await r.text();
+    pre.innerHTML=text.trim()?renderPatch(text):'Diff vide : le run ne change aucun fichier.';
+  }catch(error){pre.textContent='Diff illisible ('+error.message+'). Ouvrez le patch dans un onglet, ou rechargez la page.';delete box.dataset.loaded}
+},true);
 $('#evSel').addEventListener('change',ev=>{
   EVAL_ID=ev.target.value;
   history.pushState(null,'','#evals/'+EVAL_ID);

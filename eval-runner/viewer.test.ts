@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 
 import { findingKey } from '../core/labels.ts';
-import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderGraders, renderQueueStatus, renderRuns, renderWatch, testShares } from '../session-explorer/viewer/evals.mjs';
+import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderGraders, renderPatch, renderQueueStatus, renderRuns, renderWatch, testShares } from '../session-explorer/viewer/evals.mjs';
 
 const spread = (values: number[]) => {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -529,4 +529,18 @@ test('renderEval with a work queue puts the labeling panel right after the heade
 	assert.equal(queued.split('<h3>Correcteurs</h3>').length, 2, 'the panel shows once');
 	const plain = renderEval(ev);
 	assert.ok(plain.indexOf('<h3>Correcteurs</h3>') > plain.indexOf('<h3>Runs</h3>'));
+});
+
+test('renderGraders with a base: a diff row under each run, the cached run reads the diff of the run it reuses', () => {
+	const grades = { review: { status: 'ok', id: 'g', findings: [] } };
+	const ev = { runs: [{ id: 'r1', diff: { added: 3, deleted: 1 }, grades }, { id: 'r2', cached: { evalId: 'other', id: 'x 1' }, grades }] };
+	const html = renderGraders(ev, [], { base: 'campaigns/c/task' });
+	assert.match(html, /data-diff="evals\/campaigns\/c\/task\/runs\/r1\/diff\.patch"/);
+	assert.match(html, /\+3 −1/);
+	assert.match(html, /data-diff="evals\/campaigns\/c\/other\/runs\/x%201\/diff\.patch"/);
+	assert.doesNotMatch(renderGraders(ev, []), /ev-diff/, 'no base, no diff row');
+});
+
+test('renderPatch: added lines in ins, deleted lines in del, the file headers plain and escaped', () => {
+	assert.equal(renderPatch('--- a/x\n+++ b/x\n-<a>\n+b'), '--- a/x\n+++ b/x\n<del>-&lt;a&gt;</del>\n<ins>+b</ins>');
 });

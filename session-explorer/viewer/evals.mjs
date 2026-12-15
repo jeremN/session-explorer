@@ -272,12 +272,14 @@ export function editsPaths(ev) {
 }
 
 const patchLine = (line) => (line.startsWith('+') && !line.startsWith('+++') ? '<ins>' + esc(line) + '</ins>' : line.startsWith('-') && !line.startsWith('---') ? '<del>' + esc(line) + '</del>' : esc(line));
+/** The lines of a patch as HTML: the added lines in <ins>, the deleted lines in <del>. */
+export const renderPatch = (text) => String(text).split('\n').map(patchLine).join('\n');
 
 /** The "Variantes" panel: for each config with edits, the diff of its edited files against the base. */
 export function renderEdits(ev, patches = {}) {
 	const blocks = Object.entries(editsPaths(ev)).map(([name, path]) => {
 		const text = patches[name];
-		const body = typeof text === 'string' ? text.split('\n').map(patchLine).join('\n') : 'diff illisible : ' + esc(path);
+		const body = typeof text === 'string' ? renderPatch(text) : 'diff illisible : ' + esc(path);
 		return '<details class="ev-edits"><summary>' + esc(name) + ' · ' + esc(path) + '</summary><pre class="ev-patch">' + body + '</pre></details>';
 	});
 	return blocks.length ? '<section class="panel"><h3>Variantes</h3>' + blocks.join('') + '</section>' : '';
@@ -358,7 +360,24 @@ const STRATA = { disagreement: 'désaccord des correcteurs', random: 'tirage' };
 /** The count of labelled runs, as a whole sentence. */
 export const labelledRuns = (count) => (count === 0 ? 'Aucun run étiqueté.' : count === 1 ? '1 run étiqueté.' : count + ' runs étiquetés.');
 
-export function renderGraders(ev, labels = [], { blind = true, queue, status = '' } = {}) {
+// The diff.patch of a run under `evals/`. A cached run reads the diff of the run it reuses, in a sibling eval folder.
+function diffPath(run, base) {
+	if (base === undefined) return undefined;
+	if (!run.cached) return 'evals/' + evalPath(base) + '/runs/' + encodeURIComponent(run.id) + '/diff.patch';
+	const parent = String(base).split('/').slice(0, -1);
+	return 'evals/' + evalPath([...parent, run.cached.evalId].join('/')) + '/runs/' + encodeURIComponent(run.cached.id) + '/diff.patch';
+}
+
+// The diff of the run under its label row. The page loads the patch when the person opens it (data-diff).
+function diffRow(run, base) {
+	const path = diffPath(run, base);
+	if (!path) return '';
+	const size = run.diff ? ' <span class="ev-range">+' + run.diff.added + ' −' + run.diff.deleted + '</span>' : '';
+	const raw = ' <a href="' + esc(path) + '" target="_blank" rel="noopener">ouvrir le patch <span aria-hidden="true">↗</span></a>';
+	return '<tr class="ev-diff-row"><td colspan="4"><details class="ev-diff" data-diff="' + esc(path) + '"><summary>Diff du run ' + esc(run.id) + size + '</summary><pre class="ev-patch">Chargement du diff…</pre></details>' + raw + '</td></tr>';
+}
+
+export function renderGraders(ev, labels = [], { blind = true, queue, status = '', base } = {}) {
 	const graded = ev.runs.filter((run) => Object.keys(run.grades ?? {}).length);
 	const byId = new Map(graded.map((run) => [run.id, run]));
 	const shown = queue ? queue.flatMap((entry) => (byId.has(entry.run) ? [{ run: byId.get(entry.run), entry }] : [])) : graded.map((run) => ({ run, entry: undefined }));
@@ -373,7 +392,7 @@ export function renderGraders(ev, labels = [], { blind = true, queue, status = '
 		const place = entry ? '<br><small class="ev-range">' + (entry.index + 1) + '/' + entry.total + '</small> <small class="ev-stratum"' + (labelled ? '' : ' hidden') + '>' + esc(STRATA[entry.stratum] ?? entry.stratum) + '</small>' : '';
 		const target = { run: run.id, level: 'run', graders: grades.map(([grader, grade]) => ({ grader, gradeId: grade.id ?? '' })) };
 		const output = '<span class="ev-masked"' + (open ? ' hidden' : '') + '>masqué jusqu’à votre avis</span><div class="ev-reveal"' + (open ? '' : ' hidden') + '>' + grades.map(([grader, grade]) => graderOutput(run, grader, grade, mine)).join('') + '</div>';
-		return '<tr id="lq-' + esc(run.id) + '"><td>' + esc(run.id) + place + '</td><td>' + esc(run.config ?? '') + '</td><td>' + labelButtons(target, RUN_VERDICTS, current) + '</td><td>' + output + '</td></tr>';
+		return '<tr id="lq-' + esc(run.id) + '"><td>' + esc(run.id) + place + '</td><td>' + esc(run.config ?? '') + '</td><td>' + labelButtons(target, RUN_VERDICTS, current) + '</td><td>' + output + '</td></tr>' + diffRow(run, base);
 	});
 	if (!rows.length) return '';
 	const head = '<tr><th scope="col">Run</th><th scope="col">Config</th><th scope="col">Votre avis</th><th scope="col">Correcteurs</th></tr>';
@@ -412,7 +431,7 @@ export function renderEval(ev, patches = {}, base = undefined, labels = [], grad
 		stat('Coût total', ev.spent.toFixed(2) + ' $') +
 		stat('Durée', Math.round(seconds / 60) + ' min');
 	// With a work queue, the labeling panel comes first: the person came to label.
-	const labelling = renderGraders(ev, labels, graders);
+	const labelling = renderGraders(ev, labels, { ...graders, base });
 	const first = graders.queue ? labelling : '';
 	return (
 		'<section class="panel"><p class="ev-line">' + line + '</p><dl class="stat-grid">' + stats + '</dl></section>' +
