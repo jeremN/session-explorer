@@ -132,3 +132,12 @@ On a campaign folder, `pnpm eval:agreement` adds up the tables of its evals, the
 3. `POST /api/labels` in `session-explorer/api.ts`. Tests: no token, path traversal, unknown run, stale key, long note.
 4. The "Correcteurs" panel in the viewer.
 5. README section "Label grader output by hand".
+
+## Revision 2026-12-15: relevance of each finding
+
+The first session gave "no defect" on all 30 runs of a campaign, while the graders flagged nearly all of them. The person found the run verdict subjective: a defect in the code is a matter of opinion. What the person can decide is whether a finding deserves an action.
+
+- A finding label is now `relevant` or `not-relevant`, with an optional `reason`: `rare`, `theoretical` (only a bot or an agent triggers it), `false`, `off-topic`. The verdicts `real` and `false` of the first version stay readable: `real` counts as relevant.
+- The panel no longer asks a run verdict and has no blind mode: nobody can judge a finding without reading it. A run is complete when every finding of its ok grades has a label. The person flags a complete run when one finding of any grader is relevant.
+- The report gives per grader the share of relevant findings, the reasons of the others, and the kappa between the grader verdict and the person flag on complete runs. The person judges only what the graders raised: the report measures precision, not recall.
+- The run labels of the first version stay in `labels.json` and are reported apart, under "Old run labels".

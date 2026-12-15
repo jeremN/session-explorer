@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 
 import { findingKey } from '../core/labels.ts';
-import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, niceMax, renderDistribution, renderGraders, renderPatch, renderQueueStatus, renderRuns, renderWatch, testShares } from '../session-explorer/viewer/evals.mjs';
+import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, niceMax, renderDistribution, progressText, renderGraders, renderPatch, renderQueueStatus, runProgress, renderRuns, renderWatch, testShares } from '../session-explorer/viewer/evals.mjs';
 
 const spread = (values: number[]) => {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -436,72 +436,64 @@ test('findingText: the page hashes the same text as core/labels.ts, so its key m
 	}
 });
 
-// One row per run: the person gives one verdict on the run, sent as one label for each grader. Before, there was one row
-// per run and grader: with the blind mode, the person would have judged the same diff once per grader.
-test('renderGraders: one row per graded run, the pressed label of the current grade, escaped findings', () => {
+// One row per run. The person labels each finding of the graders: relevant, or not relevant with a reason.
+test('renderGraders: one row per graded run, the choice of the current grade, escaped findings', () => {
 	const evil = '<img src=x onerror=alert(1)>';
+	const finding = (summary: string) => ({ severity: 'important', summary, file: 'src/a.js', line: 4, sample: 0 });
 	const ev = {
 		runs: [
-			{ id: 'r1', config: 'a', grades: { review: { status: 'ok', id: 'g1', flagged: true, findings: [{ severity: 'important', summary: evil, file: 'src/a.js', line: 4, sample: 0 }] }, lint: { status: 'ok', id: 'l1', flagged: false, findings: [] } } },
-			{ id: 'r2', config: 'a', grades: { review: { status: 'error', id: 'g2', findings: [] } } },
+			{ id: 'r1', config: 'a', grades: { review: { status: 'ok', id: 'g1', flagged: true, findings: [finding(evil), finding('b')] }, lint: { status: 'ok', id: 'l1', flagged: false, findings: [] } } },
+			{ id: 'r2', config: 'a', grades: { review: { status: 'error', id: 'g2', findings: [finding('c')] } } },
 			{ id: 'r3', config: 'b' }
 		]
 	};
 	const labels = [
-		{ run: 'r1', grader: 'review', gradeId: 'g1', level: 'run', verdict: 'no-defect', note: 'a "note"', at: 'x' },
-		{ run: 'r1', grader: 'lint', gradeId: 'l1', level: 'run', verdict: 'no-defect', at: 'x' },
-		{ run: 'r1', grader: 'review', gradeId: 'g1', level: 'finding', finding: 0, key: 'k', verdict: 'false', at: 'x' },
-		{ run: 'r2', grader: 'review', gradeId: 'old', level: 'run', verdict: 'defect', at: 'x' }
+		{ run: 'r1', grader: 'review', gradeId: 'g1', level: 'finding', finding: 0, key: 'k', verdict: 'relevant', note: 'a "note"', at: 'x' },
+		{ run: 'r1', grader: 'review', gradeId: 'g1', level: 'finding', finding: 1, key: 'k', verdict: 'not-relevant', reason: 'theoretical', at: 'x' },
+		{ run: 'r1', grader: 'review', gradeId: 'g1', level: 'run', verdict: 'defect', at: 'x' }
 	];
 	const html = renderGraders(ev, labels);
 	assert.match(html, /<h3>Correcteurs<\/h3>/);
 	assert.equal((html.match(/<tr id="lq-/g) ?? []).length, 2, 'a run with no grade has no row');
 	assert.ok(!html.includes(evil), 'the summary is escaped');
-	assert.match(html, /data-verdict="no-defect" aria-pressed="true"/);
-	assert.match(html, /data-verdict="false" aria-pressed="true"/);
-	assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 2, 'the label of an older grade presses nothing');
+	assert.equal((html.match(/data-verdict="relevant" aria-pressed="true"/g) ?? []).length, 1);
+	assert.match(html, /<option value="theoretical" selected>/);
 	assert.match(html, /value="a &quot;note&quot;"/);
-	assert.match(html, /2 runs étiquetés/);
-	// The run buttons name every grader of the run, with its grade id.
-	assert.match(html, /&quot;graders&quot;:\[\{&quot;grader&quot;:&quot;review&quot;,&quot;gradeId&quot;:&quot;g1&quot;\},\{&quot;grader&quot;:&quot;lint&quot;,&quot;gradeId&quot;:&quot;l1&quot;\}\]/);
+	assert.match(html, /à signaler · 1 pertinent/);
+	assert.match(html, /1 run entièrement jugé/);
+	assert.ok(!html.includes('défaut réel'), 'no run verdict any more');
+	assert.match(html, /data-bulk="/, 'a grader with several findings has a bulk button');
+	// A grade that is not ok shows its findings with no choice: there is nothing to judge.
+	const r2 = html.split('<tr id="lq-r2"')[1];
+	assert.ok(!r2.split('</tr>')[0].includes('ev-reason'));
 	assert.equal(renderGraders({ runs: [{ id: 'r1' }] }), '');
-	assert.match(renderGraders({ runs: [{ id: 'r1', grades: { review: { status: 'ok', id: 'g', unknown: 'no diff to judge', findings: [] } } }] }, [], { blind: false }), /inconnu/);
+	assert.match(renderGraders({ runs: [{ id: 'r1', grades: { review: { status: 'ok', id: 'g', unknown: 'no diff to judge', findings: [] } } }] }, []), /inconnu/);
 	assert.match(renderEval(sample()), /Runs/);
 });
 
-test('renderGraders: blind by default, the grader output stays hidden until the run has a label', () => {
-	const ev = {
-		runs: [
-			{ id: 'r1', config: 'a', grades: { review: { status: 'ok', id: 'g1', flagged: true, findings: [{ severity: 'important', summary: 'null deref', file: 'src/a.js', line: 4 }] } } },
-			{ id: 'r2', config: 'a', grades: { review: { status: 'ok', id: 'g2', flagged: false, findings: [] } } }
-		]
-	};
-	const labels = [{ run: 'r2', grader: 'review', gradeId: 'g2', level: 'run', verdict: 'defect', at: 'x' }];
-	const rows = renderGraders(ev, labels).split('<tr id="lq-').slice(1);
-	assert.match(rows[0], /<span class="ev-masked">masqué/);
-	assert.match(rows[0], /<div class="ev-reveal" hidden>/);
-	assert.match(rows[1], /<span class="ev-masked" hidden>/);
-	assert.match(rows[1], /<div class="ev-reveal">/);
-	assert.match(renderGraders(ev, labels), /class="ev-blind">/, 'the toggle is off');
-	const open = renderGraders(ev, [], { blind: false });
-	assert.ok(!open.includes('<div class="ev-reveal" hidden>'));
-	assert.match(open, /class="ev-blind" checked>/);
+test('runProgress and progressText: the findings left, then "à signaler" or "rien de pertinent"', () => {
+	const run = { id: 'r1', grades: { review: { status: 'ok', id: 'g1', findings: [{ summary: 'a' }, { summary: 'b' }] }, old: { status: 'error', id: 'o', findings: [{ summary: 'c' }] } } };
+	const label = (finding: number, verdict: string, gradeId = 'g1') => ({ run: 'r1', grader: 'review', gradeId, level: 'finding', finding, key: 'k', verdict, at: 'x' });
+	assert.equal(progressText(runProgress(run, [label(0, 'relevant'), label(1, 'relevant', 'stale')])), '1/2 constats jugés');
+	assert.equal(progressText(runProgress(run, [label(0, 'not-relevant'), label(1, 'false')])), 'rien de pertinent');
+	assert.equal(progressText(runProgress(run, [label(0, 'real'), label(1, 'relevant')])), 'à signaler · 2 pertinents');
+	assert.equal(progressText(runProgress({ id: 'r2', grades: {} }, [])), 'aucun constat');
 });
 
-test('renderGraders with a queue: only the queued runs, in order, the stratum after the run label only', () => {
-	const grade = (id: string) => ({ status: 'ok', id, flagged: true, findings: [] });
+test('renderGraders with a queue: only the queued runs, in order, the stratum once every finding is judged', () => {
+	const grade = (id: string) => ({ status: 'ok', id, flagged: true, findings: [{ severity: 'minor', summary: 's' }] });
 	const ev = { runs: ['r1', 'r2', 'r3'].map((id) => ({ id, config: 'a', grades: { review: grade(`g-${id}`) } })) };
 	const queue = [
 		{ eval: 'spec', run: 'r3', stratum: 'disagreement', index: 0, total: 4 },
 		{ eval: 'spec', run: 'r1', stratum: 'random', index: 2, total: 4 }
 	];
-	const labels = [{ run: 'r1', grader: 'review', gradeId: 'g-r1', level: 'run', verdict: 'defect', at: 'x' }];
+	const labels = [{ run: 'r1', grader: 'review', gradeId: 'g-r1', level: 'finding', finding: 0, key: 'k', verdict: 'relevant', at: 'x' }];
 	const html = renderGraders(ev, labels, { queue, status: '<p class="ev-queue">q</p>' });
 	assert.deepEqual(
 		[...html.matchAll(/<tr id="lq-([^"]+)"/g)].map((match) => match[1]),
 		['r3', 'r1']
 	);
-	assert.match(html, /1\/4<\/small> <small class="ev-stratum" hidden>désaccord/, 'no hint before the label');
+	assert.match(html, /1\/4<\/small> <small class="ev-stratum" hidden>désaccord/, 'no hint before the findings are judged');
 	assert.match(html, /3\/4<\/small> <small class="ev-stratum">tirage/);
 	assert.match(html, /<p class="ev-queue">q<\/p>/);
 });

@@ -1,5 +1,7 @@
 // The agreement between a person and a grader on a real eval. The person labels the grader output in the viewer
-// (labels.json, core/labels.ts). Per grader: Cohen's kappa on the runs, and the share of the findings that are real.
+// (labels.json, core/labels.ts): each finding is relevant or not, with a reason. Per grader: the share of relevant
+// findings, the reasons of the others, and Cohen's kappa on the runs to report. The run labels of the first version
+// (one blind verdict per run) are reported apart.
 // Design: docs/superpowers/specs/2026-12-10-human-labels-design.md. It calls no grader: it costs nothing.
 // The folder is an eval or a campaign (a folder of evals). --pick writes the work queue of the person (label-queue.json).
 // Usage: node eval-runner/agreement.ts <folder> [--json] [--pick N [--seed S] [--force]]
@@ -7,8 +9,8 @@
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
-import { findingKey, QUEUE_FILE, readLabels, readQueue, writeQueue } from '../core/labels.ts';
-import type { Label, LabelQueue } from '../core/labels.ts';
+import { findingKey, isRelevant, QUEUE_FILE, REASONS, readLabels, readQueue, writeQueue } from '../core/labels.ts';
+import type { Label, LabelQueue, Reason } from '../core/labels.ts';
 import { LABEL_QUEUE } from '../core/schema.ts';
 import { wilson } from './calibration.ts';
 import type { Rate } from './calibration.ts';
@@ -75,7 +77,7 @@ export function agreement(ev: AgreementEval, all: Label[], only?: Set<string>): 
 				if (!finding || findingKey(finding) !== label.key) stale++;
 				else {
 					judged++;
-					if (label.verdict === 'real') real++;
+					if (isRelevant(label.verdict)) real++;
 				}
 				continue;
 			}
@@ -95,6 +97,101 @@ export function agreement(ev: AgreementEval, all: Label[], only?: Set<string>): 
 	});
 }
 
+// Relevance: the person labels each finding as relevant (it deserves an action) or not, with a reason. A run is complete
+// when every finding of every ok grade has a current label. The person flags a complete run when one finding of any
+// grader is relevant: the person judges only what the graders raised, so a defect that no grader saw stays invisible.
+// `findings`: the share of the findings of the grader that are relevant. `reasons`: the findings that are not, by reason
+// ("none" when the person gave no reason). `table`: the grader verdict against the person flag, on complete runs.
+// `incomplete`: the runs with a finding of this grader that has no label yet.
+export type GraderRelevance = { grader: string; findings: Rate; reasons: Record<Reason | 'none', number>; table: Table; kappa?: Kappa; incomplete: number };
+
+type RunFindings = { complete: boolean; flagged?: boolean; byGrader: Map<string, { flagged: boolean; labels: (Label & { level: 'finding' })[]; total: number }> };
+
+// The findings of each ok grade of a run and their current labels.
+function runFindings(run: AgreementEval['runs'][number], labels: Label[]): RunFindings {
+	const byGrader: RunFindings['byGrader'] = new Map();
+	let complete = true;
+	let any = false;
+	let relevant = false;
+	for (const [grader, grade] of Object.entries(run.grades ?? {})) {
+		if (grade.status !== 'ok' || grade.unknown) continue;
+		const current = grade.findings.map((finding, index) =>
+			labels.find((label): label is Label & { level: 'finding' } => label.level === 'finding' && label.run === run.id && label.grader === grader && label.gradeId === (grade.id ?? '') && label.finding === index && label.key === findingKey(finding))
+		);
+		const found = current.filter((label) => label !== undefined);
+		if (found.length < current.length) complete = false;
+		if (current.length) any = true;
+		if (found.some((label) => isRelevant(label.verdict))) relevant = true;
+		byGrader.set(grader, { flagged: grade.flagged ?? grade.findings.length > 0, labels: found, total: current.length });
+	}
+	return { complete: complete && any, ...(complete && any ? { flagged: relevant } : {}), byGrader };
+}
+
+/** Per grader with a finding, in name order. `only`: the runs that the table counts (the findings count all runs). */
+export function relevance(ev: AgreementEval, labels: Label[], only?: Set<string>): GraderRelevance[] {
+	const result = new Map<string, GraderRelevance & { hits: number; n: number }>();
+	for (const run of ev.runs) {
+		const state = runFindings(run, labels);
+		for (const [grader, { flagged, labels: mine, total }] of state.byGrader) {
+			const item = result.get(grader) ?? { grader, hits: 0, n: 0, findings: { hits: 0, n: 0, low: 0, high: 0 }, reasons: { rare: 0, theoretical: 0, false: 0, 'off-topic': 0, none: 0 }, table: { both: 0, graderOnly: 0, personOnly: 0, neither: 0 }, incomplete: 0 };
+			for (const label of mine) {
+				item.n++;
+				if (isRelevant(label.verdict)) item.hits++;
+				else item.reasons[label.reason ?? (label.verdict === 'false' ? 'false' : 'none')]++;
+			}
+			if (mine.length < total) item.incomplete++;
+			if (state.flagged !== undefined && (!only || only.has(run.id))) {
+				if (flagged && state.flagged) item.table.both++;
+				else if (flagged) item.table.graderOnly++;
+				else if (state.flagged) item.table.personOnly++;
+				else item.table.neither++;
+			}
+			result.set(grader, item);
+		}
+	}
+	return [...result.values()]
+		.filter((item) => item.n > 0 || item.incomplete > 0 || item.table.both + item.table.graderOnly + item.table.personOnly + item.table.neither > 0)
+		.sort((a, b) => a.grader.localeCompare(b.grader))
+		.map(({ hits, n, ...item }) => {
+			const [low, high] = wilson(hits, n);
+			const kappa = cohenKappa(item.table);
+			return { ...item, findings: { hits, n, low, high }, ...(kappa ? { kappa } : {}) };
+		});
+}
+
+/** The relevance of several evals, per grader: the counts add up, then the rates are computed again. */
+export function sumRelevance(lists: GraderRelevance[][]): GraderRelevance[] {
+	const byGrader = new Map<string, GraderRelevance[]>();
+	for (const item of lists.flat()) byGrader.set(item.grader, [...(byGrader.get(item.grader) ?? []), item]);
+	return [...byGrader.keys()].sort().map((grader) => {
+		const items = byGrader.get(grader) ?? [];
+		const add = (pick: (item: GraderRelevance) => number) => items.reduce((total, item) => total + pick(item), 0);
+		const hits = add((item) => item.findings.hits);
+		const n = add((item) => item.findings.n);
+		const [low, high] = wilson(hits, n);
+		const table: Table = { both: add((item) => item.table.both), graderOnly: add((item) => item.table.graderOnly), personOnly: add((item) => item.table.personOnly), neither: add((item) => item.table.neither) };
+		const reasons = Object.fromEntries([...REASONS, 'none'].map((key) => [key, add((item) => item.reasons[key as Reason | 'none'])])) as GraderRelevance['reasons'];
+		const kappa = cohenKappa(table);
+		return { grader, findings: { hits, n, low, high }, reasons, table, ...(kappa ? { kappa } : {}), incomplete: add((item) => item.incomplete) };
+	});
+}
+
+const REASON_TEXT: Record<Reason | 'none', string> = { rare: 'rare', theoretical: 'theoretical', false: 'false', 'off-topic': 'off-topic', none: 'no reason' };
+
+export function renderRelevance(title: string, graders: GraderRelevance[]): string {
+	if (!graders.some((item) => item.findings.n)) return `Relevance ${title}: no labelled finding yet: label the findings on the eval page of the viewer (pnpm serve).`;
+	const lines = [`Relevance ${title}: is each finding worth an action? Intervals are 95 %.`];
+	for (const { grader, findings, reasons, table, kappa, incomplete } of graders) {
+		lines.push(`\n${grader}: relevant findings ${findings.hits}/${findings.n}${findings.n ? ` ${percent(findings.hits / findings.n)} [${percent(findings.low)}, ${percent(findings.high)}]` : ''}.`);
+		const rejected = (Object.keys(reasons) as (Reason | 'none')[]).filter((key) => reasons[key]).map((key) => `${REASON_TEXT[key]} ${reasons[key]}`);
+		if (rejected.length) lines.push(`  Not relevant: ${rejected.join(', ')}.`);
+		if (kappa) lines.push(`  Run to report (a relevant finding of any grader), on ${plural(kappa.n, 'complete run')}: grader and person ${table.both}, grader only ${table.graderOnly}, person only ${table.personOnly}, neither ${table.neither}; ${kappa.kappa === undefined ? `agreement ${percent(kappa.observed)}, kappa: no value` : `kappa ${kappa.kappa.toFixed(2)} [${kappa.low?.toFixed(2)}, ${kappa.high?.toFixed(2)}]`}.`);
+		if (incomplete) lines.push(`  ${plural(incomplete, 'run')} with a finding of this grader still to label.`);
+	}
+	lines.push('\nThe person judges only the findings of the graders: a defect that no grader raised is not counted.');
+	return lines.join('\n');
+}
+
 // The sum of the agreements of several evals, per grader: the tables and the counts add up, then the kappa and the
 // interval of the real findings are computed again.
 export function sumAgreements(lists: GraderAgreement[][]): GraderAgreement[] {
@@ -112,51 +209,60 @@ export function sumAgreements(lists: GraderAgreement[][]): GraderAgreement[] {
 	});
 }
 
-// On the runs where the graders disagree: per grader, the runs where its verdict is the verdict of the person.
+// On the runs where the graders disagree: per grader, the complete runs where its verdict is the flag of the person.
 export type DisagreementScore = { grader: string; right: number; n: number };
 
 function disagreementScores(evals: FolderEval<AgreementEval>[], labelsOf: Map<string, Label[]>, queue: LabelQueue): DisagreementScore[] {
 	const scores = new Map<string, DisagreementScore>();
 	for (const entry of queue.runs.filter((item) => item.stratum === 'disagreement')) {
 		const run = evals.find((item) => item.path === entry.eval)?.ev.runs.find((item) => item.id === entry.run);
-		for (const label of (labelsOf.get(entry.eval) ?? []).filter((item) => item.run === entry.run && item.level === 'run')) {
-			const grade = own(run?.grades, label.grader);
-			if (!grade || (grade.id ?? '') !== label.gradeId || grade.status !== 'ok' || typeof grade.flagged !== 'boolean') continue;
-			const score = scores.get(label.grader) ?? { grader: label.grader, right: 0, n: 0 };
+		if (!run) continue;
+		const state = runFindings(run, labelsOf.get(entry.eval) ?? []);
+		if (state.flagged === undefined) continue;
+		for (const [grader, { flagged }] of state.byGrader) {
+			const score = scores.get(grader) ?? { grader, right: 0, n: 0 };
 			score.n++;
-			if (grade.flagged === (label.verdict === 'defect')) score.right++;
-			scores.set(label.grader, score);
+			if (flagged === state.flagged) score.right++;
+			scores.set(grader, score);
 		}
 	}
 	return [...scores.values()].sort((a, b) => a.grader.localeCompare(b.grader));
 }
 
-// The agreement on a folder: an eval or a campaign. With a queue, the kappa counts only the "random" stratum: the
-// disagreement runs are chosen on purpose, so they would lower the kappa. They are scored apart. `outside`: the labelled
-// runs that are not in the queue, not counted.
-export type FolderAgreement = { folder: string; evals: number; graders: GraderAgreement[]; queue?: { runs: number; labelled: number; disagreement: DisagreementScore[]; outside: number } };
+// The agreement on a folder: an eval or a campaign. With a queue, the run table counts only the "random" stratum: the
+// disagreement runs are chosen on purpose. They are scored apart. `labelled`: the complete runs of the queue. `outside`:
+// the complete runs that are not in the queue. `legacy`: the run labels of the first version (one blind verdict per run).
+export type FolderAgreement = { folder: string; evals: number; relevance: GraderRelevance[]; legacy: GraderAgreement[]; queue?: { runs: number; labelled: number; disagreement: DisagreementScore[]; outside: number } };
 
 export function folderAgreement(dir: string): FolderAgreement {
 	const evals = evalsOf<AgreementEval>(dir);
 	const labelsOf = new Map(evals.map(({ path }) => [path, readLabels(join(dir, path))?.labels ?? []]));
+	const legacyOf = (path: string) => (labelsOf.get(path) ?? []).filter((label) => label.level === 'run');
 	const queue = readQueue(dir);
-	if (!queue) return { folder: basename(dir), evals: evals.length, graders: sumAgreements(evals.map(({ path, ev }) => agreement(ev, labelsOf.get(path) ?? []))) };
+	if (!queue) return { folder: basename(dir), evals: evals.length, relevance: sumRelevance(evals.map(({ path, ev }) => relevance(ev, labelsOf.get(path) ?? []))), legacy: sumAgreements(evals.map(({ path, ev }) => agreement(ev, legacyOf(path)))) };
 	const random = (path: string) => new Set(queue.runs.filter((entry) => entry.eval === path && entry.stratum === 'random').map((entry) => entry.run));
-	const graders = sumAgreements(evals.map(({ path, ev }) => agreement(ev, labelsOf.get(path) ?? [], random(path))));
-	const labelledRuns = new Set(evals.flatMap(({ path }) => (labelsOf.get(path) ?? []).filter((label) => label.level === 'run').map((label) => `${path}\u0000${label.run}`)));
+	const complete = new Set(evals.flatMap(({ path, ev }) => ev.runs.filter((run) => runFindings(run, labelsOf.get(path) ?? []).complete).map((run) => `${path}\u0000${run.id}`)));
 	const queued = new Set(queue.runs.map((entry) => `${entry.eval}\u0000${entry.run}`));
-	const labelled = [...queued].filter((key) => labelledRuns.has(key)).length;
-	const outside = [...labelledRuns].filter((key) => !queued.has(key)).length;
-	return { folder: basename(dir), evals: evals.length, graders, queue: { runs: queue.runs.length, labelled, disagreement: disagreementScores(evals, labelsOf, queue), outside } };
+	return {
+		folder: basename(dir),
+		evals: evals.length,
+		relevance: sumRelevance(evals.map(({ path, ev }) => relevance(ev, labelsOf.get(path) ?? [], random(path)))),
+		legacy: sumAgreements(evals.map(({ path, ev }) => agreement(ev, legacyOf(path), random(path)))),
+		queue: { runs: queue.runs.length, labelled: [...queued].filter((key) => complete.has(key)).length, disagreement: disagreementScores(evals, labelsOf, queue), outside: [...complete].filter((key) => !queued.has(key)).length }
+	};
 }
+
+// The run labels of the first version: one verdict per run, given before the person saw the findings.
+const renderLegacy = (title: string, graders: GraderAgreement[]) => (graders.some((item) => item.kappa) ? `\nOld run labels (one blind verdict per run, kept apart):\n${renderAgreement(title, graders)}` : '');
 
 export function renderFolderAgreement(result: FolderAgreement): string {
 	const title = `${result.folder} (${plural(result.evals, 'eval')})`;
-	if (!result.queue) return renderAgreement(title, result.graders);
+	if (!result.queue) return renderRelevance(title, result.relevance) + renderLegacy(title, result.legacy);
 	const { runs, labelled, disagreement, outside } = result.queue;
-	const lines = [`Queue: ${labelled}/${runs} runs labelled. The kappa below counts the "random" stratum only.`, result.graders.length ? renderAgreement(title, result.graders) : `Agreement ${title}: no labelled run in the "random" stratum yet.`];
-	lines.push(disagreement.length ? `\nDisagreement stratum (the graders give different verdicts):\n${disagreement.map(({ grader, right, n }) => `  ${grader}: right on ${right}/${n} runs, by the person.`).join('\n')}` : '\nDisagreement stratum: no labelled run.');
-	if (outside) lines.push(`\nNot counted: ${plural(outside, 'labelled run')} outside the queue.`);
+	const lines = [`Queue: ${labelled}/${runs} runs with every finding labelled. The run table counts the "random" stratum only.`, renderRelevance(title, result.relevance)];
+	lines.push(disagreement.length ? `\nDisagreement stratum (the graders give different verdicts), on complete runs:\n${disagreement.map(({ grader, right, n }) => `  ${grader}: right on ${right}/${n} runs, by the person.`).join('\n')}` : '\nDisagreement stratum: no complete run.');
+	if (outside) lines.push(`\nNot counted in the queue: ${plural(outside, 'complete run')} outside the queue.`);
+	lines.push(renderLegacy(title, result.legacy));
 	return lines.join('\n');
 }
 
@@ -239,8 +345,10 @@ export function main(argv: string[]): number {
 		// One eval with no queue: the output of the first version, with the eval id.
 		if (existsSync(join(dir, 'eval.json')) && !existsSync(join(dir, QUEUE_FILE))) {
 			const [{ ev }] = evalsOf<AgreementEval>(dir);
-			const graders = agreement(ev, readLabels(dir)?.labels ?? []);
-			console.log(json ? JSON.stringify({ evalId: ev.id, graders }, null, '\t') : renderAgreement(ev.id, graders));
+			const labels = readLabels(dir)?.labels ?? [];
+			const found = relevance(ev, labels);
+			const graders = agreement(ev, labels.filter((label) => label.level === 'run'));
+			console.log(json ? JSON.stringify({ evalId: ev.id, relevance: found, graders }, null, '\t') : (labels.length ? renderRelevance(ev.id, found) + renderLegacy(ev.id, graders) : renderAgreement(ev.id, [])));
 			return 0;
 		}
 		const result = folderAgreement(dir);

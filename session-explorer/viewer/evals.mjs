@@ -316,49 +316,85 @@ export function findingText(finding) {
 	return JSON.stringify([finding.file ?? '', finding.line ?? 0, finding.sample ?? 0, finding.summary]);
 }
 
-const RUN_VERDICTS = [
-	['defect', 'défaut réel'],
-	['no-defect', 'pas de défaut']
+// The reasons a finding is not relevant (core/labels.ts REASONS). "none": not relevant, with no reason.
+const REASONS = [
+	['rare', 'cas trop rare'],
+	['theoretical', 'théorique : seul un bot ou un agent le déclenche'],
+	['false', 'faux'],
+	['off-topic', 'hors sujet ou goût'],
+	['none', 'sans raison']
 ];
-const FINDING_VERDICTS = [
-	['real', 'réel'],
-	['false', 'faux']
-];
+const isRelevant = (verdict) => verdict === 'relevant' || verdict === 'real';
 
-// Two buttons and a note for one label. The page sends the data-label fields to POST /api/labels. A second click on the
-// pressed button deletes the label.
-function labelButtons(target, verdicts, current) {
-	const data = esc(JSON.stringify(target));
-	const buttons = verdicts.map(([verdict, text]) => '<button type="button" class="ev-lb" data-label="' + data + '" data-verdict="' + verdict + '" aria-pressed="' + (current?.verdict === verdict) + '">' + text + '</button>').join('');
-	const note = '<input class="ev-note" type="text" maxlength="200" placeholder="note" aria-label="note" value="' + esc(current?.note ?? '') + '">';
-	return '<span class="ev-labels">' + buttons + note + '</span>';
+// The finding labels of the current grades of a run, by "grader index". A label of an older grade does not count.
+function currentLabels(run, labels) {
+	const found = new Map();
+	for (const label of labels) {
+		if (label.level !== 'finding' || label.run !== run.id) continue;
+		const grade = run.grades?.[label.grader];
+		if (grade && (grade.id ?? '') === label.gradeId) found.set(label.grader + '\u0000' + label.finding, label);
+	}
+	return found;
 }
 
-// The output of one grader on one run: its verdict and its findings, with a label pair on each finding.
-function graderOutput(run, grader, grade, mine) {
+/** The findings of a run to judge: `total` findings of its ok grades, `done` with a label, `relevant` judged relevant.
+ * The run is complete when `done` equals `total` and `total` is not 0. */
+export function runProgress(run, labels) {
+	const found = currentLabels(run, labels);
+	let total = 0;
+	let done = 0;
+	let relevant = 0;
+	for (const [grader, grade] of Object.entries(run.grades ?? {})) {
+		if (grade.status !== 'ok' || grade.unknown) continue;
+		grade.findings.forEach((_, index) => {
+			total++;
+			const label = found.get(grader + '\u0000' + index);
+			if (!label) return;
+			done++;
+			if (isRelevant(label.verdict)) relevant++;
+		});
+	}
+	return { total, done, relevant, complete: total > 0 && done === total };
+}
+
+/** The state of a run in the panel: the findings left to judge, then "à signaler" or "rien de pertinent". */
+export function progressText({ total, done, relevant, complete }) {
+	if (!total) return 'aucun constat';
+	if (!complete) return done + '/' + total + ' constats jugés';
+	return relevant ? 'à signaler · ' + relevant + ' pertinent' + (relevant > 1 ? 's' : '') : 'rien de pertinent';
+}
+
+// The relevance controls of one finding: a "pertinent" button, and a list of the reasons it is not. The page sends the
+// data-label fields to POST /api/labels. A second click on the pressed button, or the empty choice, deletes the label.
+function relevanceControls(target, current) {
+	const data = esc(JSON.stringify(target));
+	const pressed = current !== undefined && isRelevant(current.verdict);
+	const chosen = current && !pressed ? (current.reason ?? (current.verdict === 'false' ? 'false' : 'none')) : '';
+	const options = ['<option value="">pas pertinent…</option>', ...REASONS.map(([value, text]) => '<option value="' + value + '"' + (value === chosen ? ' selected' : '') + '>pas pertinent : ' + text + '</option>')].join('');
+	return '<span class="ev-labels"><button type="button" class="ev-lb" data-label="' + data + '" data-verdict="relevant" aria-pressed="' + pressed + '">pertinent</button><select class="ev-reason" data-label="' + data + '" aria-label="raison : pas pertinent">' + options + '</select><input class="ev-note" type="text" maxlength="200" placeholder="note" aria-label="note" value="' + esc(current?.note ?? '') + '"></span>';
+}
+
+// The output of one grader on one run: its verdict and its findings, each with its relevance controls.
+function graderOutput(run, grader, grade, found) {
 	const verdict = grade.status !== 'ok' ? pill(grade.status, 'warning') : grade.unknown ? pill('inconnu', 'warning') : (grade.flagged ?? grade.findings.length > 0) ? pill('signalé', 'negative') : pill('rien', 'positive');
 	const gradeId = grade.id ?? '';
+	const judged = grade.status === 'ok' && !grade.unknown;
 	const findings = grade.findings.map((finding, index) => {
 		const place = finding.file ? ' <code>' + esc(finding.file) + (finding.line ? ':' + finding.line : '') + '</code>' : '';
 		const sample = finding.sample === undefined ? '' : ' <small class="ev-range">passage ' + (finding.sample + 1) + '</small>';
-		const current = mine.find((label) => label.grader === grader && label.level === 'finding' && label.finding === index);
-		return '<li><b>' + esc(finding.severity) + '</b>' + place + sample + ' ' + esc(finding.summary) + ' ' + labelButtons({ run: run.id, grader, gradeId, level: 'finding', finding: index }, FINDING_VERDICTS, current) + '</li>';
+		const controls = judged ? relevanceControls({ run: run.id, grader, gradeId, level: 'finding', finding: index }, found.get(grader + '\u0000' + index)) : '';
+		return '<li><b>' + esc(finding.severity) + '</b>' + place + sample + ' ' + esc(finding.summary) + ' ' + controls + '</li>';
 	});
-	const list = findings.length ? '<details class="ev-why"><summary>' + findings.length + (findings.length > 1 ? ' constats' : ' constat') + '</summary><ul class="la-list">' + findings.join('') + '</ul></details>' : '';
-	return '<div class="ev-grader"><code>' + esc(grader) + '</code> ' + verdict + list + '</div>';
+	// Every finding of the grader at once: a grader that raises many findings of one kind (surviving mutants, say).
+	const bulk = judged && findings.length > 1 ? ' <button type="button" class="ev-lb ev-bulk" data-bulk="' + esc(JSON.stringify({ run: run.id, grader, gradeId, count: findings.length })) + '">tout : pas pertinent</button>' : '';
+	const list = findings.length ? '<details class="ev-why" open><summary>' + findings.length + (findings.length > 1 ? ' constats' : ' constat') + '</summary><ul class="la-list">' + findings.join('') + '</ul></details>' : '';
+	return '<div class="ev-grader"><code>' + esc(grader) + '</code> ' + verdict + bulk + list + '</div>';
 }
 
 const STRATA = { disagreement: 'désaccord des correcteurs', random: 'tirage' };
 
-/** The "Correcteurs" panel: one row per graded run. The person says if the diff of the run has a real defect: one label
- * for each grader of the run. Then each finding gets its own label.
- * `labels`: the labels of labels.json. A label of an older grade shows no pressed button.
- * `options.blind` (default true): the verdicts and the findings of the graders stay hidden until the run has a label, so
- * they do not steer the person. `options.queue`: the entries of label-queue.json for this eval, with `index` and
- * `total`: the panel then shows only these runs, in the queue order. The stratum shows after the run label only: before,
- * it would tell that the graders disagree. `options.status`: a line of HTML on the queue (renderQueueStatus). */
-/** The count of labelled runs, as a whole sentence. */
-export const labelledRuns = (count) => (count === 0 ? 'Aucun run étiqueté.' : count === 1 ? '1 run étiqueté.' : count + ' runs étiquetés.');
+/** The count of complete runs, as a whole sentence. */
+export const labelledRuns = (count) => (count === 0 ? 'Aucun run entièrement jugé.' : count === 1 ? '1 run entièrement jugé.' : count + ' runs entièrement jugés.');
 
 // The diff.patch of a run under `evals/`. A cached run reads the diff of the run it reuses, in a sibling eval folder.
 function diffPath(run, base) {
@@ -377,28 +413,30 @@ function diffRow(run, base) {
 	return '<tr class="ev-diff-row"><td colspan="4"><details class="ev-diff" data-diff="' + esc(path) + '"><summary>Diff du run ' + esc(run.id) + size + '</summary><pre class="ev-patch">Chargement du diff…</pre></details>' + raw + '</td></tr>';
 }
 
-export function renderGraders(ev, labels = [], { blind = true, queue, status = '', base } = {}) {
+/** The "Correcteurs" panel: one row per graded run. The person says if each finding of the graders is relevant (it
+ * deserves an action), or why not. A run is "à signaler" when one of its findings is relevant.
+ * `labels`: the labels of labels.json. A label of an older grade shows no choice.
+ * `options.queue`: the entries of label-queue.json for this eval, with `index` and `total`: the panel then shows only
+ * these runs, in the queue order. The stratum shows when the run is complete: before, it would tell that the graders
+ * disagree. `options.status`: a line of HTML on the queue (renderQueueStatus). `options.base`: the eval folder. */
+export function renderGraders(ev, labels = [], { queue, status = '', base } = {}) {
 	const graded = ev.runs.filter((run) => Object.keys(run.grades ?? {}).length);
 	const byId = new Map(graded.map((run) => [run.id, run]));
 	const shown = queue ? queue.flatMap((entry) => (byId.has(entry.run) ? [{ run: byId.get(entry.run), entry }] : [])) : graded.map((run) => ({ run, entry: undefined }));
+	let complete = 0;
 	const rows = shown.map(({ run, entry }) => {
-		const grades = Object.entries(run.grades);
-		const mine = labels.filter((label) => label.run === run.id && grades.some(([grader, grade]) => grader === label.grader && (grade.id ?? '') === label.gradeId));
-		const runLabels = mine.filter((label) => label.level === 'run');
-		const verdicts = new Set(runLabels.map((label) => label.verdict));
-		const current = verdicts.size === 1 ? { verdict: [...verdicts][0], note: runLabels.find((label) => label.note)?.note } : undefined;
-		const labelled = runLabels.length > 0;
-		const open = labelled || !blind;
-		const place = entry ? '<br><small class="ev-range">' + (entry.index + 1) + '/' + entry.total + '</small> <small class="ev-stratum"' + (labelled ? '' : ' hidden') + '>' + esc(STRATA[entry.stratum] ?? entry.stratum) + '</small>' : '';
-		const target = { run: run.id, level: 'run', graders: grades.map(([grader, grade]) => ({ grader, gradeId: grade.id ?? '' })) };
-		const output = '<span class="ev-masked"' + (open ? ' hidden' : '') + '>masqué jusqu’à votre avis</span><div class="ev-reveal"' + (open ? '' : ' hidden') + '>' + grades.map(([grader, grade]) => graderOutput(run, grader, grade, mine)).join('') + '</div>';
-		return '<tr id="lq-' + esc(run.id) + '"><td>' + esc(run.id) + place + '</td><td>' + esc(run.config ?? '') + '</td><td>' + labelButtons(target, RUN_VERDICTS, current) + '</td><td>' + output + '</td></tr>' + diffRow(run, base);
+		const found = currentLabels(run, labels);
+		const progress = runProgress(run, labels);
+		if (progress.complete) complete++;
+		const place = entry ? '<br><small class="ev-range">' + (entry.index + 1) + '/' + entry.total + '</small> <small class="ev-stratum"' + (progress.complete ? '' : ' hidden') + '>' + esc(STRATA[entry.stratum] ?? entry.stratum) + '</small>' : '';
+		const output = Object.entries(run.grades)
+			.map(([grader, grade]) => graderOutput(run, grader, grade, found))
+			.join('');
+		return '<tr id="lq-' + esc(run.id) + '"><td>' + esc(run.id) + place + '</td><td>' + esc(run.config ?? '') + '</td><td class="ev-progress">' + progressText(progress) + '</td><td>' + output + '</td></tr>' + diffRow(run, base);
 	});
 	if (!rows.length) return '';
-	const head = '<tr><th scope="col">Run</th><th scope="col">Config</th><th scope="col">Votre avis</th><th scope="col">Correcteurs</th></tr>';
-	const done = new Set(labels.filter((label) => label.level === 'run').map((label) => label.run)).size;
-	const toggle = '<label class="ev-blind-toggle"><input type="checkbox" class="ev-blind"' + (blind ? '' : ' checked') + '> montrer les correcteurs avant mon avis</label>';
-	return '<section class="panel"><h3>Correcteurs</h3><p class="ev-legend">Dites si le diff de chaque run a un vrai défaut, puis si chaque constat est réel. <span class="ev-done">' + labelledRuns(done) + '</span> Accord : <code>pnpm eval:agreement</code> sur le dossier de l’évaluation ou de la campagne. ' + toggle + '</p>' + status + '<p class="ev-label-status" role="status"></p><div class="ev-scroll"><table class="ev-table">' + head + rows.join('') + '</table></div></section>';
+	const head = '<tr><th scope="col">Run</th><th scope="col">Config</th><th scope="col">État</th><th scope="col">Constats des correcteurs</th></tr>';
+	return '<section class="panel"><h3>Correcteurs</h3><p class="ev-legend">Pour chaque constat : pertinent (il mérite une action), ou pas pertinent et pourquoi. Un run est « à signaler » dès qu’un constat est pertinent. <span class="ev-done">' + labelledRuns(complete) + '</span> Accord : <code>pnpm eval:agreement</code> sur le dossier de l’évaluation ou de la campagne.</p>' + status + '<p class="ev-label-status" role="status"></p><div class="ev-scroll"><table class="ev-table">' + head + rows.join('') + '</table></div></section>';
 }
 
 /** The line on the work queue of label-queue.json. `queue`: its entries. `labelled`: the keys `eval + "\u0000" + run` of the

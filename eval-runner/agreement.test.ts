@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { findingKey } from '../core/labels.ts';
 import type { Label } from '../core/labels.ts';
 import { LABELS } from '../core/schema.ts';
-import { agreement, cohenKappa, renderAgreement } from './agreement.ts';
+import { agreement, cohenKappa, relevance, renderAgreement, renderRelevance } from './agreement.ts';
 
 test('cohenKappa: a known table gives the known kappa and interval', () => {
 	// 50 runs: both flag 20, grader only 5, person only 10, neither 15. Observed 0.7, expected by chance 0.5.
@@ -86,4 +86,24 @@ test('the command reads the eval folder and prints the agreement, or JSON', () =
 	const json = JSON.parse(cli(dir, '--json'));
 	assert.equal(json.graders.length, 2);
 	assert.equal(json.evalId, 'demo');
+});
+
+const relevant = (id: string, gradeId: string, index: number, summary: string, verdict: 'relevant' | 'not-relevant', reason?: 'rare' | 'theoretical' | 'false' | 'off-topic'): Label => ({ run: id, grader: 'review', gradeId, level: 'finding', finding: index, key: findingKey(finding(summary)), verdict, ...(reason ? { reason } : {}), at });
+
+test('relevance: the share of relevant findings, the reasons of the others, the run flag on complete runs only', () => {
+	const labels = [relevant('r1', 'g1', 0, 'x', 'relevant'), relevant('r1', 'g1', 1, 'y', 'not-relevant', 'theoretical'), relevant('r2', 'g2', 0, 'z', 'not-relevant', 'rare')];
+	const [lint, review] = relevance(EV, labels);
+	assert.deepEqual([review.findings.hits, review.findings.n], [1, 3]);
+	assert.deepEqual(review.reasons, { rare: 1, theoretical: 1, false: 0, 'off-topic': 0, none: 0 });
+	// r1: a relevant finding, the person flags it; r2: every finding not relevant. r3 has no finding: not counted.
+	assert.deepEqual(review.table, { both: 1, graderOnly: 1, personOnly: 0, neither: 0 });
+	assert.equal(lint.grader, 'lint');
+	assert.deepEqual(lint.table, { both: 0, graderOnly: 0, personOnly: 1, neither: 0 }, 'lint missed the relevant finding of review on r1');
+	assert.equal(relevance(EV, [labels[0]]).find((item) => item.grader === 'review')?.incomplete, 2, 'r1 and r2 still have a finding to label');
+});
+
+test('relevance: a legacy "real" finding label counts as relevant, a run label does not count', () => {
+	const [review] = relevance(EV, [real('r2', 'g2', 0, 'z', 'real'), run('r2', 'review', 'g2', 'no-defect')]);
+	assert.deepEqual([review.findings.hits, review.findings.n], [1, 1]);
+	assert.match(renderRelevance('demo', [review]), /review: relevant findings 1\/1/);
 });

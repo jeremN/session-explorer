@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { readQueue } from '../core/labels.ts';
+import { findingKey, readQueue } from '../core/labels.ts';
 import type { Label } from '../core/labels.ts';
 import { LABEL_QUEUE, LABELS } from '../core/schema.ts';
 import { folderAgreement, renderFolderAgreement } from './agreement.ts';
@@ -134,7 +134,7 @@ test('the command --pick writes label-queue.json once, prints the counts, and re
 	assert.match(readFileSync(join(dir, 'label-queue.json'), 'utf8'), /"seed": 1/);
 });
 
-test('folderAgreement: a campaign sums its evals; with a queue the kappa counts the random stratum and the disagreements apart', () => {
+test('folderAgreement: the old run labels of a campaign are summed and reported apart; with a queue, the random stratum only', () => {
 	const dir = campaign();
 	const at = '2026-12-11T10:00:00.000Z';
 	const label = (evalRun: QueueRun, grader: 'a' | 'b', verdict: 'defect' | 'no-defect'): Label => ({ run: evalRun.id, grader, gradeId: `${evalRun.id}-${grader}`, level: 'run', verdict, at });
@@ -146,7 +146,7 @@ test('folderAgreement: a campaign sums its evals; with a queue the kappa counts 
 	writeFileSync(join(dir, 'two', 'labels.json'), JSON.stringify({ schema: LABELS, evalId: 'e2', labels: [...both(runOf(two, 'y0'), 'no-defect'), ...both(runOf(two, 'd2'), 'defect')] }));
 	const all = folderAgreement(dir);
 	assert.equal(all.queue, undefined);
-	const a = all.graders.find((item) => item.grader === 'a');
+	const a = all.legacy.find((item) => item.grader === 'a');
 	assert.deepEqual(a?.table, { both: 1, graderOnly: 2, personOnly: 2, neither: 0 }, 'all the labels of the two evals');
 	writeFileSync(
 		join(dir, 'label-queue.json'),
@@ -166,17 +166,41 @@ test('folderAgreement: a campaign sums its evals; with a queue the kappa counts 
 		})
 	);
 	const queued = folderAgreement(dir);
-	assert.deepEqual(queued.graders.find((item) => item.grader === 'a')?.table, { both: 1, graderOnly: 1, personOnly: 0, neither: 0 }, 'the random stratum only');
-	assert.deepEqual(queued.queue?.disagreement, [
-		{ grader: 'a', right: 0, n: 2 },
-		{ grader: 'b', right: 2, n: 2 }
-	]);
-	assert.equal(queued.queue?.labelled, 4);
-	assert.equal(queued.queue?.outside, 1, 'y0 of one is labelled but not in the queue');
+	assert.deepEqual(queued.legacy.find((item) => item.grader === 'a')?.table, { both: 1, graderOnly: 1, personOnly: 0, neither: 0 }, 'the random stratum only');
+	// The runs have no finding: no run is complete, the old run labels do not make one.
+	assert.equal(queued.queue?.labelled, 0);
+	assert.deepEqual(queued.queue?.disagreement, []);
 	const text = renderFolderAgreement(queued);
-	assert.match(text, /Queue: 4\/4 runs labelled/);
-	assert.match(text, /b: right on 2\/2 runs/);
-	assert.match(text, /1 labelled run outside the queue/);
+	assert.match(text, /Queue: 0\/4 runs with every finding labelled/);
+	assert.match(text, /Old run labels \(one blind verdict per run, kept apart\)/);
 	const json = JSON.parse(execFileSync(process.execPath, [join(import.meta.dirname, 'agreement.ts'), dir, '--json'], { encoding: 'utf8' }));
 	assert.equal(json.evals, 2);
+});
+
+test('folderAgreement: with finding labels, the complete runs of the queue, the disagreements scored on the person flag', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'relevance-'));
+	const finding = { severity: 'important', summary: 's', file: 'a.js', line: 1 };
+	const graded = (id: string, a: number, b: number) => ({ id, config: 'x', status: 'ok', diff: { files: 1 }, grades: { a: { status: 'ok', id: `${id}-a`, flagged: a > 0, findings: Array(a).fill(finding) }, b: { status: 'ok', id: `${id}-b`, flagged: b > 0, findings: Array(b).fill(finding) } } });
+	mkdirSync(join(dir, 'one'));
+	writeFileSync(join(dir, 'one', 'eval.json'), JSON.stringify({ id: 'e1', runs: [graded('d1', 1, 0), graded('r1', 1, 1), graded('r2', 2, 0)] }));
+	writeFileSync(join(dir, 'campaign.json'), '{}');
+	const at = '2026-12-15T10:00:00.000Z';
+	const key = findingKey(finding);
+	const mark = (run: string, grader: string, index: number, verdict: 'relevant' | 'not-relevant', reason?: 'rare'): Label => ({ run, grader, gradeId: `${run}-${grader}`, level: 'finding', finding: index, key, verdict, ...(reason ? { reason } : {}), at });
+	// d1: the finding of a is not relevant, so b (no flag) is right. r1: a relevant finding. r2: one finding left.
+	writeFileSync(join(dir, 'one', 'labels.json'), JSON.stringify({ schema: LABELS, evalId: 'e1', labels: [mark('d1', 'a', 0, 'not-relevant', 'rare'), mark('r1', 'a', 0, 'relevant'), mark('r1', 'b', 0, 'not-relevant'), mark('r2', 'a', 0, 'relevant')] }));
+	writeFileSync(
+		join(dir, 'label-queue.json'),
+		JSON.stringify({ schema: LABEL_QUEUE, createdAt: at, seed: 1, n: 3, excluded: {}, truncated: 0, runs: [{ eval: 'one', run: 'd1', stratum: 'disagreement' }, { eval: 'one', run: 'r1', stratum: 'random' }, { eval: 'one', run: 'r2', stratum: 'random' }] })
+	);
+	const result = folderAgreement(dir);
+	assert.equal(result.queue?.labelled, 2, 'd1 and r1 are complete, r2 is not');
+	assert.deepEqual(result.queue?.disagreement, [
+		{ grader: 'a', right: 0, n: 1 },
+		{ grader: 'b', right: 1, n: 1 }
+	]);
+	const a = result.relevance.find((item) => item.grader === 'a');
+	assert.deepEqual([a?.findings.hits, a?.findings.n, a?.reasons.rare, a?.incomplete], [2, 3, 1, 1]);
+	assert.deepEqual(a?.table, { both: 1, graderOnly: 0, personOnly: 0, neither: 0 }, 'r1 only: the random stratum, complete runs');
+	assert.match(renderFolderAgreement(result), /a: relevant findings 2\/3/);
 });

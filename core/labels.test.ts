@@ -99,3 +99,12 @@ test('readLabels: no file is no label, a broken file is an error that names the 
 	writeFileSync(join(dir, 'labels.json'), JSON.stringify({ schema: LABELS, evalId: 'demo', labels: [{ run: 'a-1' }] }));
 	assert.throws(() => readLabels(dir), /labels\.json\.labels\[0\]/);
 });
+
+test('checkLabel: a relevance verdict, a reason with "not-relevant" only, an unknown reason is a 400', () => {
+	const key = findingKey(EV.runs[0].grades.review.findings[0]);
+	const base = { run: 'a-1', grader: 'review', gradeId: 'g1', level: 'finding', finding: 0, key };
+	assert.equal(checkLabel(EV, { ...base, verdict: 'relevant' }).verdict, 'relevant');
+	assert.deepEqual(checkLabel(EV, { ...base, verdict: 'not-relevant', reason: 'theoretical' }), { ...base, verdict: 'not-relevant', reason: 'theoretical' });
+	assert.throws(() => checkLabel(EV, { ...base, verdict: 'relevant', reason: 'rare' }), (error: LabelError) => error.status === 400 && /reason/.test(error.message));
+	assert.throws(() => checkLabel(EV, { ...base, verdict: 'not-relevant', reason: 'boring' }), (error: LabelError) => error.status === 400 && /reason/.test(error.message));
+});
