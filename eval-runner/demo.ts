@@ -238,13 +238,18 @@ function evalOf(task: (typeof TASKS)[number], id: string, generatedAt: string) {
 	return { ev, patch };
 }
 
+const RUN_DIFF = 'diff --git a/src/money.ts b/src/money.ts\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -1,4 +1,5 @@\n export function formatDollars(cents: number): string {\n-\treturn `$${(cents / 100).toFixed(2)}`;\n+\tconst sign = cents < 0 ? \'-\' : \'\';\n+\treturn `${sign}$${(Math.abs(cents) / 100).toFixed(2)}`;\n }\n';
+
 function writeEval(dir: string, built: ReturnType<typeof evalOf>) {
 	mkdirSync(join(dir, 'configs', 'terse', '0a1b2c3'), { recursive: true });
 	writeFileSync(join(dir, 'eval.json'), JSON.stringify(built.ev));
 	writeFileSync(join(dir, built.patch), 'diff --git a/AGENTS.md b/AGENTS.md\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -1,3 +1,2 @@\n-Explain each change at length.\n+Be brief.\n+Run the tests before you stop.\n');
 	for (const run of built.ev.runs) {
-		if (run.acceptance?.passed !== false || run.status !== 'ok') continue;
+		if (run.status === 'error') continue;
+		// The diff of the run, that the labeling panel shows.
 		mkdirSync(join(dir, 'runs', run.id), { recursive: true });
+		writeFileSync(join(dir, 'runs', run.id, 'diff.patch'), RUN_DIFF);
+		if (run.acceptance?.passed !== false || run.status !== 'ok') continue;
 		writeFileSync(join(dir, 'runs', run.id, 'acceptance.log'), '✖ money > keeps the sign of a negative amount\n  expected "-$0.50", got "$0.50"\nℹ tests 12\nℹ pass 11\nℹ fail 1\n');
 	}
 }
