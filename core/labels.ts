@@ -14,9 +14,13 @@ export const QUEUE_FILE = 'label-queue.json';
 const NOTE_MAX = 200;
 
 export type RunVerdict = 'defect' | 'no-defect';
-export type FindingVerdict = 'real' | 'false';
+// A finding is relevant when it deserves an action. A finding that is not relevant can name its reason. "real" and
+// "false" are the verdicts of the first version: they stay readable.
+export type FindingVerdict = 'relevant' | 'not-relevant' | 'real' | 'false';
+export const REASONS = ['rare', 'theoretical', 'false', 'off-topic'] as const;
+export type Reason = (typeof REASONS)[number];
 type Base = { run: string; grader: string; gradeId: string; note?: string; at: string };
-export type Label = (Base & { level: 'run'; verdict: RunVerdict }) | (Base & { level: 'finding'; finding: number; key: string; verdict: FindingVerdict });
+export type Label = (Base & { level: 'run'; verdict: RunVerdict }) | (Base & { level: 'finding'; finding: number; key: string; verdict: FindingVerdict; reason?: Reason });
 export type Labels = { schema: typeof LABELS; evalId: string; labels: Label[] };
 
 // The parts of eval.json that a label names. A grade of an older runner has no id: its id is ''.
@@ -26,6 +30,9 @@ export type LabelledEval = { id: string; runs: { id: string; grades?: Record<str
 
 // A label that the page sends. A null verdict deletes the label.
 export type LabelInput = (Omit<Extract<Label, { level: 'run' }>, 'at' | 'verdict'> & { verdict: RunVerdict | null }) | (Omit<Extract<Label, { level: 'finding' }>, 'at' | 'verdict'> & { verdict: FindingVerdict | null });
+
+/** True when a finding label says the finding deserves an action. */
+export const isRelevant = (verdict: FindingVerdict) => verdict === 'relevant' || verdict === 'real';
 
 // `status`: the HTTP status of the write route. 400: the request is wrong. 409: the page shows old data.
 export class LabelError extends Error {
@@ -53,6 +60,8 @@ const note = z
 const common = { run: id, grader: id, gradeId: z.string({ error: 'required string' }).max(200, 'at most 200 characters'), note: note.optional() };
 const runFields = { ...common, level: z.literal('run') };
 const findingFields = { ...common, level: z.literal('finding'), finding: z.number({ error: 'required integer' }).int('required integer').min(0, 'required integer >= 0'), key: z.string({ error: 'required string' }).regex(/^[0-9a-f]{16}$/, 'required key of 16 hex characters') };
+const findingVerdict = z.enum(['relevant', 'not-relevant', 'real', 'false'], { error: 'required "relevant", "not-relevant" or null' });
+const reason = z.enum(REASONS, { error: `required one of ${REASONS.join(', ')}` });
 const levelOf = (raw: unknown) => (typeof raw === 'object' && raw !== null && 'level' in raw ? raw.level : undefined);
 
 const inputSchema = z.unknown().transform((raw, context): LabelInput => {
@@ -61,7 +70,7 @@ const inputSchema = z.unknown().transform((raw, context): LabelInput => {
 		level === 'run'
 			? z.strictObject({ ...runFields, verdict: z.enum(['defect', 'no-defect'], { error: 'required "defect", "no-defect" or null' }).nullable() })
 			: level === 'finding'
-				? z.strictObject({ ...findingFields, verdict: z.enum(['real', 'false'], { error: 'required "real", "false" or null' }).nullable() })
+				? z.strictObject({ ...findingFields, verdict: findingVerdict.nullable(), reason: reason.optional() }).refine((input) => !input.reason || input.verdict === 'not-relevant', { path: ['reason'], message: 'a reason goes with "not-relevant" only' })
 				: undefined;
 	if (!schema) {
 		context.addIssue({ code: 'custom', path: ['level'], message: 'required "run" or "finding"' });
@@ -74,7 +83,7 @@ const inputSchema = z.unknown().transform((raw, context): LabelInput => {
 	return z.NEVER;
 });
 
-const labelSchema = z.union([z.strictObject({ ...runFields, verdict: z.enum(['defect', 'no-defect']), at: z.string() }), z.strictObject({ ...findingFields, verdict: z.enum(['real', 'false']), at: z.string() })], { error: 'required run or finding label' });
+const labelSchema = z.union([z.strictObject({ ...runFields, verdict: z.enum(['defect', 'no-defect']), at: z.string() }), z.strictObject({ ...findingFields, verdict: findingVerdict, reason: reason.optional(), at: z.string() })], { error: 'required run or finding label' });
 const labelsSchema = z.strictObject({ schema: z.literal(LABELS, { error: `required "${LABELS}"` }), evalId: z.string({ error: 'required string' }), labels: z.array(labelSchema, { error: 'required array' }) });
 
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined => (record && Object.hasOwn(record, key) ? record[key] : undefined);

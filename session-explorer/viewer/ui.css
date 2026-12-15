@@ -86,6 +86,12 @@
 .ev-lb[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .ev-lb[aria-busy="true"]{opacity:.6;cursor:progress}
 .ev-lb:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.ev-reason{max-width:16em;min-height:28px;padding:0 6px;border:1px solid var(--line);border-radius:var(--r-inset);background:var(--surface);color:var(--ink2);font:500 12px var(--font-ui);cursor:pointer}
+.ev-reason:has(option:checked:not([value=""])){border-color:var(--ink2);color:var(--ink)}
+.ev-reason:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.ev-bulk{min-height:24px;margin-left:6px}
+.ev-progress{white-space:nowrap;color:var(--ink2)}
+.ev-labels{flex-wrap:wrap}
 .ev-note{width:12em;min-height:24px;padding:0 6px;border:1px solid var(--line);border-radius:var(--r-inset);background:none;color:var(--ink);font:12px var(--font-mono)}
 /* The result of a label click. Saved: a short line that fades out. Not saved: a line that stays, in the negative tone. */
 .ev-label-status{margin:8px 0;padding:6px 10px;border-radius:var(--r-inset);font:500 12px/1.45 var(--font-ui);transition:opacity var(--dur-ui) var(--ease-out),transform var(--dur-ui) var(--ease-out)}
@@ -95,9 +101,7 @@
 .ev-label-status[data-state="fading"]{opacity:0;transform:translateY(-2px)}
 @starting-style{.ev-label-status[data-state]{opacity:0;transform:translateY(-2px)}}
 .ev-grader+.ev-grader{margin-top:6px}
-.ev-masked{color:var(--ink2);font-style:italic}
 .ev-stratum{color:var(--ink2)}
-.ev-blind-toggle{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
 .ev-queue{margin:6px 0}
 
 /* Small print keeps the 12px floor: the browser default for <small> is smaller. */

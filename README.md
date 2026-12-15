@@ -508,8 +508,8 @@ pnpm eval:agreement eval-runner/out/<eval or campaign folder> --pick 30 [--seed 
 
    The command writes `label-queue.json` in that folder. It takes every run where two graders give different verdicts (the "disagreement" stratum), then a draw of the other runs, one run of each eval and config in turn (the "random" stratum). It leaves out a run that did not end ok, a run with an empty diff and a run with no grader verdict, and prints the count of each. The same seed gives the same queue. The queue is shuffled: its order does not tell the stratum. The command does not replace a queue that exists unless you add `--force`.
 2. Start the viewer: `pnpm serve`. Open an eval of the queue. The "Correcteurs" panel shows one row per run. With a queue, it shows only the runs of the queue, with their place (`4/30`), and a link to the next run to label.
-3. For each run, look at the diff and the check, then click "défaut réel" or "pas de défaut": does the diff have a real defect? This one verdict goes to every grader of the run. The panel is blind: it hides the verdicts and the findings of the graders until the run has your label, so they do not steer you. Then it shows them, with the stratum of the run. For each finding, click "réel" or "faux". Type a note if you want one (200 characters at most). Click the pressed button again to delete the label. The box "montrer les correcteurs avant mon avis" turns off the blind mode in this browser.
-4. Label in sessions of 10 runs: 30 runs take 3 sessions of 30 to 45 minutes.
+3. For each run, open the diff, then judge each finding of the graders. Is the finding relevant, that is, does it deserve an action? Click "pertinent". If it does not, choose the reason in the list: a case too rare, a theoretical case that only a bot or an agent triggers, a false finding, an off-topic finding or a matter of taste, or no reason. "tout : pas pertinent" marks every finding of one grader that has no label yet. Type a note if you want one (200 characters at most). Click the pressed button again, or choose the empty line of the list, to delete the label. A run is complete when every finding has a label. It is "à signaler" when one finding is relevant. The stratum of the run shows when the run is complete.
+4. Label in sessions of 10 runs. A run can hold many findings: count them before a session.
 5. Measure the agreement:
 
 ```bash
@@ -520,14 +520,17 @@ For each grader, the command gives:
 
 | Value | Meaning |
 |---|---|
-| both flag, grader only, person only, neither | The runs, by the verdict of the grader (`flagged`) and of the person |
-| agreement, kappa | Cohen's kappa with a 95 % interval: 1 is full agreement, 0 is the agreement by chance |
-| real findings | The findings that you marked real, out of the labelled findings, with a 95 % Wilson interval |
-| not counted | The labels of an older grade (the run was graded again), and the run labels on a grade with no verdict (an error, a timeout, an unknown verdict) |
+| relevant findings | The findings that you marked relevant, out of the labelled findings, with a 95 % Wilson interval |
+| not relevant | The other findings, by reason: rare, theoretical, false, off-topic, no reason |
+| run to report | On the complete runs: the verdict of the grader (`flagged`) against your flag (a relevant finding of any grader), and Cohen's kappa with a 95 % interval |
+| still to label | The runs with a finding of this grader that has no label yet |
 
-- On a campaign folder, the command adds up the labels of its evals. With a queue, the kappa counts only the "random" stratum: the disagreement runs are chosen on purpose and would lower it. For the "disagreement" stratum, the command gives per grader the runs where its verdict is yours. It counts apart the labelled runs outside the queue.
+You judge only the findings that the graders raise. A defect that no grader raised is not counted: the report measures how relevant the findings are, not what the graders miss.
+
+- On a campaign folder, the command adds up the labels of its evals. With a queue, the run table counts only the "random" stratum: the disagreement runs are chosen on purpose and would lower the kappa. For the "disagreement" stratum, the command gives per grader the complete runs where its verdict is your flag. It counts apart the complete runs outside the queue.
+- The first version asked one blind verdict per run ("défaut réel" or "pas de défaut"). The command still reads these labels and reports them apart, under "Old run labels". The panel no longer writes them.
 - The labels go to `labels.json` in the eval folder. A label holds ids, a verdict, a date and your note. It holds no transcript text and no finding text.
-- With fewer than 30 labelled runs, the interval of the kappa is wide. When the grader and you each gave one verdict only, the kappa has no value.
+- With fewer than 30 complete runs, the interval of the kappa is wide. When the grader and you each gave one verdict only, the kappa has no value.
 - Only the page of this server can write a label: the route checks the token of the page, and it writes only `labels.json` in a folder of `eval-runner/out` that holds an `eval.json`.
 
 ### Measure a change to a CLAUDE.md, an AGENTS.md or a skill
