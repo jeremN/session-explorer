@@ -22,6 +22,7 @@ export function renderHits(result, known) {
 		return '<li><a class="sess" href="#' + esc(hit.session) + '@0">' + body + '</a></li>';
 	});
 	const sessions = result.scanned + (result.scanned > 1 ? ' sessions lues' : ' session lue');
-	const head = '<li class="note">' + (result.hits.length ? result.hits.length + ' résultat' + (result.hits.length > 1 ? 's' : '') + ', ' : 'Aucun résultat, ') + sessions + '.' + (result.stopped ? ' ' + STOPPED[result.stopped] : '') + '</li>';
+	const found = result.hits.length ? result.hits.length + ' résultat' + (result.hits.length > 1 ? 's' : '') + ', ' + sessions + '.' : 'Aucun résultat dans ' + result.scanned + (result.scanned > 1 ? ' sessions lues' : ' session lue') + '. Essayez un autre mot ou une partie du mot.';
+	const head = '<li class="note">' + found + (result.stopped ? ' ' + STOPPED[result.stopped] : '') + '</li>';
 	return head + items.join('');
 }
