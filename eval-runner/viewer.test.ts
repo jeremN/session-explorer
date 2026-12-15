@@ -550,7 +550,7 @@ test('niceMax: the first round value at or above the max', () => {
 });
 
 test('renderDistribution: a strip per config and metric, the median, filled and hollow dots by the check', () => {
-	const run = (id, config, cost, passed) => ({ id, config, status: 'ok', wallSec: 60, metrics: { cost }, acceptance: { passed } });
+	const run = (id: string, config: string, cost: number, passed: boolean) => ({ id, config, status: 'ok', wallSec: 60, metrics: { cost }, acceptance: { passed } });
 	const ev = { configs: [{ name: 'base' }, { name: 'terse' }], runs: [run('b1', 'base', 1, true), run('b2', 'base', 3, false), run('t1', 'terse', 2, true), { id: 's', config: 'terse', status: 'skipped' }] };
 	const html = renderDistribution(ev);
 	assert.match(html, /<figcaption>Coût<\/figcaption>/);
