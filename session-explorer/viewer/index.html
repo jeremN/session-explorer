@@ -221,6 +221,26 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 .ev-legend span{display:inline-flex;align-items:center;gap:5px}
 .ev-why{padding:0;background:none}
 .ev-diff-row td{padding-top:0;border-top:0}
+/* Distribution: one strip per config, a dot per run, a bar on the median. Positions in %, so the dots stay round at any width. */
+.ev-dist-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px 32px}
+.ev-dist{margin:0}
+.ev-dist figcaption{font:600 var(--text-ui)/1.4 var(--font-ui);color:var(--ink);margin-bottom:6px}
+.ev-dist-row{display:grid;grid-template-columns:minmax(48px,max-content) 1fr 64px;gap:10px;align-items:center}
+.ev-dist-name{font:400 var(--text-caption)/1.3 var(--font-mono);color:var(--ink2);overflow-wrap:anywhere}
+.ev-dist-mid{font:400 var(--text-caption)/1.3 var(--font-mono);color:var(--ink2);text-align:right;font-variant-numeric:tabular-nums}
+.ev-strip{position:relative;height:30px;border-bottom:1px solid var(--grid)}
+.ev-dot{position:absolute;top:calc(50% + var(--lane,0) * 4px);width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--s1);box-shadow:0 0 0 2px var(--surface)}
+.ev-dot[data-state="fail"]{background:var(--surface);box-shadow:inset 0 0 0 2px var(--s1),0 0 0 2px var(--surface)}
+.ev-dot[data-state="none"]{background:var(--muted)}
+.ev-median{position:absolute;top:4px;bottom:4px;width:2px;margin-left:-1px;background:var(--ink);border-radius:1px}
+.ev-axis{position:relative;height:18px}
+.ev-axis span{position:absolute;top:2px;transform:translateX(-50%);font:400 var(--text-caption)/1 var(--font-mono);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ev-axis span[data-edge="start"]{transform:none}
+.ev-axis span[data-edge="end"]{transform:translateX(-100%)}
+.ev-dist-key{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 14px;font:400 var(--text-caption)/1.5 var(--font-ui);color:var(--muted)}
+.ev-dist-key span{display:inline-flex;align-items:center;gap:6px}
+.ev-dist-key .ev-dot,.ev-dist-key .ev-median{position:static;display:inline-block;flex:none;margin:0}
+.ev-dist-key .ev-median{height:12px}
 .ev-diff{display:inline-block;padding:0;background:none}
 .ev-diff summary{margin:0;font-size:var(--text-caption)}
 .ev-diff .ev-patch{max-width:min(100ch,calc(100vw - 64px))}

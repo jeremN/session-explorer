@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 
 import { findingKey } from '../core/labels.ts';
-import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, renderGraders, renderPatch, renderQueueStatus, renderRuns, renderWatch, testShares } from '../session-explorer/viewer/evals.mjs';
+import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, niceMax, renderDistribution, renderGraders, renderPatch, renderQueueStatus, renderRuns, renderWatch, testShares } from '../session-explorer/viewer/evals.mjs';
 
 const spread = (values: number[]) => {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -543,4 +543,19 @@ test('renderGraders with a base: a diff row under each run, the cached run reads
 
 test('renderPatch: added lines in ins, deleted lines in del, the file headers plain and escaped', () => {
 	assert.equal(renderPatch('--- a/x\n+++ b/x\n-<a>\n+b'), '--- a/x\n+++ b/x\n<del>-&lt;a&gt;</del>\n<ins>+b</ins>');
+});
+
+test('niceMax: the first round value at or above the max', () => {
+	assert.deepEqual([0, 0.7, 1, 1.3, 2.2, 3, 7, 870].map(niceMax), [1, 1, 1, 2, 2.5, 5, 10, 1000]);
+});
+
+test('renderDistribution: a strip per config and metric, the median, filled and hollow dots by the check', () => {
+	const run = (id: string, config: string, cost: number, passed: boolean) => ({ id, config, status: 'ok', wallSec: 60, metrics: { cost }, acceptance: { passed } });
+	const ev = { configs: [{ name: 'base' }, { name: 'terse' }], runs: [run('b1', 'base', 1, true), run('b2', 'base', 3, false), run('t1', 'terse', 2, true), { id: 's', config: 'terse', status: 'skipped' }] };
+	const html = renderDistribution(ev);
+	assert.match(html, /<figcaption>Coût<\/figcaption>/);
+	assert.match(html, /aria-label="Coût par run\. base : médiane 2\.00 \$, terse : médiane 2\.00 \$\."/);
+	assert.match(html, /data-state="fail" style="left:60\.00%/, 'cost 3 on an axis to 5');
+	assert.doesNotMatch(html, /Appels/, 'a metric with no value has no figure');
+	assert.equal(renderDistribution({ configs: [], runs: [] }), '');
 });

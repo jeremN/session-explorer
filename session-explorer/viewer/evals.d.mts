@@ -8,6 +8,8 @@ export declare const renderEvalOptions: any;
 export declare const editsPaths: any;
 export declare const renderEdits: any;
 export declare const renderPatch: any;
+export declare const renderDistribution: any;
+export declare const niceMax: any;
 export declare const renderEvaluated: any;
 export declare const renderEval: any;
 export declare const renderGraders: any;
