@@ -71,7 +71,7 @@ main[hidden]{display:none}
 .help{position:relative;display:inline-flex;margin-left:6px;vertical-align:middle}
 .help button{width:18px;height:18px;padding:0;border-radius:50%;border:1px solid var(--axis);background:transparent;color:var(--muted);font:500 12px var(--font-mono);line-height:1;cursor:help}
 .help button:focus-visible{color:var(--ink);border-color:var(--ink);outline:none}
-.help [role="tooltip"]{display:block;visibility:hidden;opacity:0;transform:translateY(-4px);transform-origin:top left;transition:opacity 120ms var(--ease-out),transform 120ms var(--ease-out),visibility 0s linear 120ms;position:absolute;z-index:6;top:calc(100% + 6px);left:0;width:300px;padding:10px 12px;background:var(--raise);border:1px solid var(--axis);border-radius:var(--r-inset);box-shadow:0 6px 20px rgba(0,0,0,.28);font:400 12px/1.45 var(--font-ui);letter-spacing:0;text-transform:none;color:var(--ink2);text-align:left;white-space:normal}
+.help [role="tooltip"]{display:block;visibility:hidden;opacity:0;transform:translateY(-4px);transform-origin:top left;transition:opacity 120ms var(--ease-out),transform 120ms var(--ease-out),visibility 0s linear 120ms;position:absolute;z-index:6;top:calc(100% + 6px);left:0;width:min(300px,calc(100vw - 32px));padding:10px 12px;background:var(--raise);border:1px solid var(--axis);border-radius:var(--r-inset);box-shadow:0 6px 20px rgba(0,0,0,.28);font:400 12px/1.45 var(--font-ui);letter-spacing:0;text-transform:none;color:var(--ink2);text-align:left;white-space:normal}
 .help.end [role="tooltip"]{left:auto;right:0;transform-origin:top right}
 .help:focus-within [role="tooltip"]{visibility:visible;opacity:1;transform:none;transition-delay:0s}
 @media (hover:hover) and (pointer:fine){.help:hover [role="tooltip"]{visibility:visible;opacity:1;transform:none;transition-delay:0s}}
@@ -1257,7 +1257,8 @@ new MutationObserver(()=>scrollRegions(document.body)).observe(document.body,{ch
 const VIEW_NAMES={session:'Sessions',waste:'Gaspillage',launch:'Lancer',evals:'Résultats',running:'En cours'};
 const UNIVERSE={session:'observation',waste:'observation',launch:'evaluations',evals:'evaluations',running:'evaluations'};
 async function showView(view){
-  if(view===VIEW)return;
+  // The first view keeps VIEW: its name still goes into the tab title.
+  if(view===VIEW){document.title=VIEW_NAMES[view]+' · Session Explorer';return}
   VIEW=view;
   $('#viewSession').hidden=view!=='session';$('#viewWaste').hidden=view!=='waste';$('#viewEvals').hidden=view!=='evals';$('#viewLaunch').hidden=view!=='launch';$('#viewRunning').hidden=view!=='running';
   const universe=UNIVERSE[view];

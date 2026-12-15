@@ -29,7 +29,7 @@
     --grid:#e6e5de; --axis:#c3c2b7; --line:rgba(11,11,11,.10);
     --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
     --crit:#d03b3b; --crit-text:#b02a2a;
-    --positive:#1a7f52; --warning:#96580a; --link:#1f66c2;
+    --positive:#177449; --warning:#96580a; --link:#1f66c2;
   }
 }
 :root[data-theme="light"]{
@@ -39,7 +39,7 @@
   --grid:#e6e5de; --axis:#c3c2b7; --line:rgba(11,11,11,.10);
   --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
   --crit:#d03b3b; --crit-text:#b02a2a;
-  --positive:#1a7f52; --warning:#96580a; --link:#1f66c2;
+  --positive:#177449; --warning:#96580a; --link:#1f66c2;
 }
 
 /* Surface: a panel sits on the page, an inset sits in a panel. */
@@ -99,6 +99,9 @@
 .ev-stratum{color:var(--ink2)}
 .ev-blind-toggle{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
 .ev-queue{margin:6px 0}
+
+/* Small print keeps the 12px floor: the browser default for <small> is smaller. */
+small{font-size:var(--text-caption)}
 
 /* Press feedback: a pressable element scales down a little while it is pressed. */
 .btn,.seg>button,.term,.ev-lb{transition-property:transform,background-color,color,border-color;transition-duration:var(--dur-press),var(--dur-ui),var(--dur-ui),var(--dur-ui);transition-timing-function:var(--ease-out),ease,ease,ease}
