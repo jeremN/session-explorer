@@ -412,6 +412,61 @@ export function renderQueueStatus(queue, labelled, folder) {
 	return '<p class="ev-queue">' + line + '<a class="btn ev-next" href="' + esc(hash) + '" data-next-run="' + esc(next.run) + '">Run suivant : ' + esc(next.run) + (next.eval ? ' (' + esc(next.eval) + ')' : '') + ' <span aria-hidden="true">→</span></a></p>';
 }
 
+// The metrics of the "Distribution" panel: the label, the value of one run, the format of a value.
+const SPREAD = [
+	['Coût', (run) => run.metrics?.cost, (n) => money(n) + ' $'],
+	['Durée', (run) => (typeof run.wallSec === 'number' ? run.wallSec / 60 : undefined), (n) => (n < 10 ? String(Math.round(n * 10) / 10) : String(Math.round(n))) + ' min'],
+	['Appels d’outils', (run) => run.metrics?.toolCalls, (n) => String(Math.round(n))],
+	['Lignes changées', (run) => (run.diff ? run.diff.added + run.diff.deleted : undefined), (n) => String(Math.round(n))]
+];
+
+// The end of an axis from 0: the first round value at or above `max` (1, 2, 2.5 or 5 times a power of 10).
+export function niceMax(max) {
+	if (!(max > 0)) return 1;
+	const power = 10 ** Math.floor(Math.log10(max));
+	return [1, 2, 2.5, 5, 10].map((step) => step * power).find((end) => end >= max);
+}
+
+const median = (values) => {
+	const sorted = [...values].sort((a, b) => a - b);
+	const middle = sorted.length >> 1;
+	return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+
+/** The "Distribution" panel: for each metric, a strip per config with one dot per run and a mark on the median. A filled
+ * dot is a run whose check passed, a hollow dot a run whose check failed. The Runs table holds the same values as text. */
+export function renderDistribution(ev) {
+	const started = ev.runs.filter((run) => run.status !== 'skipped' && run.status !== 'interrupted');
+	const names = (ev.configs ?? []).map((config) => config.name);
+	const figures = SPREAD.flatMap(([label, metricOf, format]) => {
+		const points = started.flatMap((run) => {
+			const value = metricOf(run);
+			return typeof value === 'number' && Number.isFinite(value) ? [{ run, value }] : [];
+		});
+		if (points.length < 2) return [];
+		const end = niceMax(Math.max(...points.map((point) => point.value)));
+		const at = (n) => ((n / end) * 100).toFixed(2) + '%';
+		const summary = [];
+		const rows = names.flatMap((name) => {
+			const own = points.filter((point) => point.run.config === name);
+			if (!own.length) return [];
+			const middle = median(own.map((point) => point.value));
+			summary.push(name + ' : médiane ' + format(middle));
+			const dots = own.map(({ run, value }, index) => {
+				const state = run.acceptance?.passed === true ? 'pass' : run.acceptance?.passed === false ? 'fail' : 'none';
+				const verdict = state === 'pass' ? 'réussi' : state === 'fail' ? 'échoué' : 'non vérifié';
+				return '<i class="ev-dot" data-state="' + state + '" style="left:' + at(value) + ';--lane:' + ((index % 5) - 2) + '" title="' + esc(run.id) + ' · ' + esc(format(value)) + ' · ' + verdict + '"></i>';
+			});
+			return ['<div class="ev-dist-row"><span class="ev-dist-name">' + esc(name) + '</span><div class="ev-strip"><i class="ev-median" style="left:' + at(middle) + '" title="médiane ' + esc(format(middle)) + '"></i>' + dots.join('') + '</div><span class="ev-dist-mid">' + esc(format(middle)) + '</span></div>'];
+		});
+		const ticks = [0, end / 2, end].map((n, index) => '<span style="left:' + at(n) + '" data-edge="' + ['start', 'middle', 'end'][index] + '">' + esc(format(n)) + '</span>');
+		return ['<figure class="ev-dist" role="img" aria-label="' + esc(label + ' par run. ' + summary.join(', ') + '.') + '"><figcaption>' + esc(label) + '</figcaption>' + rows.join('') + '<div class="ev-dist-row" aria-hidden="true"><span></span><div class="ev-axis">' + ticks.join('') + '</div><span></span></div></figure>'];
+	});
+	if (!figures.length) return '';
+	const key = '<p class="ev-dist-key"><span><i class="ev-dot" data-state="pass"></i>vérification réussie</span><span><i class="ev-dot" data-state="fail"></i>vérification échouée</span><span><i class="ev-median"></i>médiane, sa valeur à droite</span><span>Valeurs exactes : tableau Runs.</span></p>';
+	return '<section class="panel"><h3>Distribution</h3>' + key + '<div class="ev-dist-grid">' + figures.join('') + '</div></section>';
+}
+
 /** The whole view for one eval: header panel, what is evaluated, comparison panel, variants panel, runs panel.
  * `patches`: the text of each edits.patch, by config name. `base`: the folder of the eval under `evals/`. `labels`: the
  * labels of labels.json. `graders`: the options of the "Correcteurs" panel (renderGraders). */
@@ -438,6 +493,7 @@ export function renderEval(ev, patches = {}, base = undefined, labels = [], grad
 		first +
 		renderEvaluated([{ ev, base }]) +
 		'<section class="panel"><h3>Comparaison</h3>' + termLine([['réussite', 'reussite'], ...(ev.configs.some((config) => config.grades) ? [['constats', 'remarques']] : [])]) + '<div class="ev-scroll">' + renderComparison(ev) + '</div></section>' +
+		renderDistribution(ev) +
 		renderEdits(ev, patches) +
 		'<section class="panel"><h3>Runs</h3><div class="ev-scroll">' + renderRuns(ev, base) + '</div></section>' +
 		(graders.queue ? '' : labelling)
