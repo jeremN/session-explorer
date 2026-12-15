@@ -45,8 +45,24 @@ const SESSIONS: { project: string; prompt: string; steps: () => Step[] }[] = [
 	{ project: 'shelf', prompt: 'Rename the store index and keep the old name as an alias.', steps: () => [glob('src/**/*.ts'), read('src/store.ts'), edit('src/store.ts'), edit('src/index.ts'), types(), test(true)] },
 	{ project: 'shelf', prompt: 'Add a retry budget to the HTTP client.', steps: () => [read('src/http.ts'), grep('retry'), write('src/budget.ts'), edit('src/http.ts'), test(false), read('src/http.ts'), edit('src/http.ts'), test(true), lint(), types()] },
 	{ project: 'relay', prompt: 'Why does the webhook accept an old signature?', steps: () => [grep('signature'), read('src/webhook.ts'), read('test/webhook.test.ts'), bash('node --test test/webhook.test.ts', 'ℹ tests 9\nℹ pass 9\nℹ fail 0')] },
+	{ project: 'ledger', prompt: 'Split the report module by month and keep every export working.', steps: longSession },
 	{ project: 'relay', prompt: 'Make the cache TTL a setting and document it.', steps: () => [read('src/cache.ts'), edit('src/cache.ts'), edit('README.md'), bash('pnpm test', 'Error: connect ECONNREFUSED 127.0.0.1:6379', true), bash('pnpm test', 'Error: connect ECONNREFUSED 127.0.0.1:6379', true), edit('test/cache.test.ts'), test(true)] }
 ];
+// A long session: many files, failed tests, errors and retries, so that the activity map and the timeline have content.
+function longSession(): Step[] {
+	const files = ['src/report.ts', 'src/report/month.ts', 'src/report/total.ts', 'src/report/csv.ts', 'src/money.ts', 'src/tax.ts', 'src/invoice.ts', 'src/index.ts', 'test/report.test.ts', 'test/month.test.ts', 'README.md', 'src/report/format.ts'];
+	const steps: Step[] = [grep('export function'), glob('src/report/**/*.ts')];
+	for (let round = 0; round < 8; round += 1) {
+		const file = files[round % files.length];
+		steps.push(read(file), read(files[(round + 3) % files.length]), grep(`month${round}`));
+		steps.push(round % 3 === 0 ? write(files[(round + 5) % files.length]) : edit(file));
+		if (round % 4 === 1) steps.push(bash('pnpm build', 'error TS2305: Module has no exported member', true));
+		steps.push(test(round > 5), edit(files[(round + 1) % files.length]));
+	}
+	steps.push(lint(), types(), test(true));
+	return steps;
+}
+
 function read(path: string): Step {
 	return { tool: 'Read', input: { file_path: `/work/${path}` }, result: `1\t// ${path}\n2\texport {};` };
 }
