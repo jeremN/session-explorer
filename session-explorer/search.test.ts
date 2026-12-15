@@ -107,7 +107,7 @@ test('renderHits: escapes the snippet, links a known session, and says why the s
 	assert.doesNotMatch(html, /href="#gone/);
 	assert.match(html, /hors de l’index : relancez le build/);
 	assert.match(html, /^<li class="note">2 résultats, 12 sessions lues\. Arrêt après le temps maximal/);
-	assert.match(renderHits({ hits: [], scanned: 1 }, new Set()), /^<li class="note">Aucun résultat, 1 session lue\.<\/li>$/);
+	assert.match(renderHits({ hits: [], scanned: 1 }, new Set()), /^<li class="note">Aucun résultat dans 1 session lue\. Essayez un autre mot ou une partie du mot\.<\/li>$/);
 	// A session id is escaped in the link too.
 	assert.match(renderHits({ hits: [{ session: 'a"b', agent: 'claude', project: '-p', kind: 'prompt', snippet: 'x' }], scanned: 1 }, new Set(['a"b'])), /href="#a&quot;b@0"/);
 });

@@ -114,7 +114,7 @@ main[hidden]{display:none}
 .ctrl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .grp{display:flex;align-items:center;gap:4px}
 .grp .lab{font:500 var(--text-caption) var(--font-ui);color:var(--muted);margin-right:4px}
-.btn{min-height:34px;min-width:34px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--inset);border:0;border-radius:var(--r-inset);cursor:pointer;font:500 12px var(--font-mono)}
+.btn{min-height:34px;min-width:34px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--inset);border:0;border-radius:var(--r-inset);cursor:pointer;font:500 var(--text-ui) var(--font-ui);font-variant-numeric:tabular-nums}
 .btn svg{width:14px;height:14px;fill:currentColor;display:block}
 .btn.play{min-width:84px;background:var(--ink);color:var(--bg)}
 .count{margin-left:auto;font:500 12px var(--font-mono);color:var(--ink2)}
@@ -140,7 +140,7 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 #fulltext{margin-top:6px}
 #fulltext .btn{min-height:34px}
 .picker a.sess{color:inherit;text-decoration:none}
-.find input,.find select{min-width:0;min-height:34px;background:var(--surface);color:var(--ink);border:0;border-radius:var(--r-inset);padding:0 8px;font:400 12px var(--font-ui)}
+.find input,.find select{min-width:0;min-height:34px;background:var(--surface);color:var(--ink);border:1px solid var(--axis);border-radius:var(--r-inset);padding:0 8px;font:400 var(--text-ui) var(--font-ui)}
 .find input{flex:1 1 160px}
 .find input:focus-visible,.find select:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 /* Lancer and En cours views */
@@ -149,14 +149,14 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 .la-row legend{float:left;padding:4px 0 0;font:500 var(--text-caption) var(--font-ui);color:var(--muted)}
 .la-body{min-width:0;grid-column:2;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 .la-body>*{max-width:100%}
-.la-body select,.la-body input[type="number"]{min-height:34px;padding:0 8px;background:var(--inset);color:var(--ink);border:0;border-radius:var(--r-inset);font:400 13px var(--font-ui)}
+.la-body select,.la-body input[type="number"]{min-height:34px;padding:0 8px;background:var(--inset);color:var(--ink);border:1px solid var(--axis);border-radius:var(--r-inset);font:400 var(--text-ui) var(--font-ui);font-variant-numeric:tabular-nums}
 .la-body option{background:var(--surface);color:var(--ink)}
-.la-form input[type="checkbox"],.la-form input[type="radio"]{flex:none;width:16px;height:16px;margin:3px 0 0;accent-color:var(--s1)}
+.la-form input[type="checkbox"],.la-form input[type="radio"]{flex:none;width:16px;height:16px;margin:3px 0 0;accent-color:var(--link)}
 .la-view :is(input,select,summary,pre,section,a):focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .la-choice{display:flex;gap:8px;padding:3px 0;cursor:pointer}
 .la-choice[data-off]{cursor:not-allowed;color:var(--muted)}
 .la-name{font:500 12.5px var(--font-mono)}
-.la-text{font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.la-text{font-size:var(--text-ui);color:var(--ink2);overflow-wrap:anywhere}
 .la-choice[data-off] .la-text{color:var(--muted)}
 .la-taskrow{display:flex;gap:8px;width:100%;align-items:flex-start}
 .la-task{flex:1;min-width:0;padding:2px 0;background:none}
@@ -168,14 +168,19 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 .la-list{margin:4px 0 0;padding-left:18px;font:400 12px/1.6 var(--font-mono);color:var(--ink2);overflow-wrap:anywhere}
 .la-estimate{font:500 15px var(--font-mono);font-variant-numeric:tabular-nums}
 .la-actions{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:14px}
-.la-error{margin:12px 0 0;color:var(--crit-text);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.la-error{margin:12px 0 0;padding:8px 10px;border-radius:var(--r-inset);background:color-mix(in oklab,var(--crit) 16%,transparent);color:var(--crit-text);font-size:var(--text-ui);white-space:pre-wrap;overflow-wrap:anywhere}
 .la-max{margin:6px 0 10px;font:500 40px/1.1 var(--font-mono);font-variant-numeric:tabular-nums}
 .la-max small{font-size:16px;color:var(--muted)}
 .la-head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:10px}
 .la-head h3{margin:0;text-transform:none;letter-spacing:0;overflow-wrap:anywhere}
-.la-link{color:var(--link);font-size:13px}
+.la-link{color:var(--link);font-size:var(--text-ui)}
 .la-run .stat{background:var(--inset)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
+/* A destructive action of the running view keeps the negative tone, apart from the other buttons. */
+#run-stop-confirm,#run-stop-now{color:var(--crit-text)}
+/* The states of the live search: busy is quiet, an error stands out. */
+#hits .note[data-state="busy"]{color:var(--muted)}
+#hits .note[data-state="error"]{color:var(--crit-text)}
 @media (max-width:640px){.la-row{grid-template-columns:minmax(0,1fr)}.la-body{grid-column:1}.la-max{font-size:32px}}
 /* Évaluations view */
 #viewEvals:not([hidden]){display:flex;flex-direction:column;gap:16px}
@@ -1336,15 +1341,15 @@ $('#fulltext').hidden=!SEARCH_TOKEN;
 $('#fulltext').addEventListener('submit',async ev=>{
   ev.preventDefault();
   const q=$('#ft').value.trim(),ol=$('#hits');
-  openPicker(false);ol.hidden=false;
-  if(q.length<3){ol.innerHTML='<li class="note">3 caractères au moins.</li>';return}
-  ol.innerHTML='<li class="note">Recherche en cours…</li>';
+  openPicker(false);ol.toggleAttribute('data-instant',BY_KEYBOARD);ol.hidden=false;
+  if(q.length<3){ol.innerHTML='<li class="note">Tapez au moins 3 caractères.</li>';return}
+  ol.innerHTML='<li class="note" data-state="busy">Recherche dans les sessions…</li>';
   try{
     const r=await fetch('/api/search?q='+encodeURIComponent(q),{headers:{'x-launch-token':SEARCH_TOKEN}});
     const v=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(r.status===403?'Le serveur a redémarré : rechargez la page.':r.status===404?'Ce serveur ne connaît pas la recherche : relancez-le.':v.error||'Erreur '+r.status);
     ol.innerHTML=renderHits(v,new Set((INDEX?.sessions||[]).map(row=>row.id)));
-  }catch(error){ol.innerHTML='<li class="note">'+esc(error.message)+'</li>'}
+  }catch(error){ol.innerHTML='<li class="note" data-state="error" role="alert">Recherche impossible : '+esc(error.message)+'</li>'}
 });
 $('#hits').addEventListener('click',ev=>{if(ev.target.closest('a'))$('#hits').hidden=true});
 $('#picker').addEventListener('keydown',ev=>{
