@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { adapt, esc, packLanes, taskRuns } from './viewer/adapt.mjs';
+import { adapt, esc, packLanes, ringDots, ringMilestones, taskRuns } from './viewer/adapt.mjs';
 
 const at = (minute: number) => `2026-10-05T08:${String(minute).padStart(2, '0')}:00.000Z`;
 const tok = { fresh: 10, cw5m: 100, cw1h: 200, out: 50, cr: 4000 };
@@ -155,4 +155,23 @@ test('taskRuns: one run per stretch of the same task, and one for the events out
 		{ task: b, from: 4, to: 4 }
 	]);
 	assert.deepEqual(taskRuns([], () => undefined), []);
+});
+
+test('ringMilestones: the last event, then prompts, errors, sub-agent launches and first edits, capped, in event order', () => {
+	const kinds = ['prompt', 'llm', 'tool', 'edit', 'error', 'subagent', 'llm', 'prompt', 'edit', 'llm'];
+	const ev = kinds.map((kind) => ({ kind }));
+	assert.deepEqual(ringMilestones(ev, [{ iEdit: 3 }, { iEdit: 8 }]), [0, 3, 4, 5, 7, 8, 9]);
+	assert.deepEqual(ringMilestones(ev, [{ iEdit: 3 }], 3), [0, 7, 9]);
+	assert.deepEqual(ringMilestones([], []), []);
+	const long = Array.from({ length: 160 }, (_, index) => ({ kind: index < 40 ? 'prompt' : 'llm' }));
+	assert.deepEqual(ringMilestones(long, []), [0, 10, 20, 30, 159]);
+});
+
+test('ringDots: one dot per event up to the slots, else bins where an error wins', () => {
+	const ev = [{ kind: 'llm' }, { kind: 'tool' }, { kind: 'error' }, { kind: 'edit' }, { kind: 'llm' }];
+	assert.equal(ringDots(ev).length, 5);
+	assert.deepEqual(ringDots(ev, 2), [
+		{ from: 0, to: 2, kind: 'error' },
+		{ from: 3, to: 4, kind: 'edit' }
+	]);
 });
