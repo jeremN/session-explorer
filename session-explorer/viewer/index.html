@@ -21,6 +21,7 @@ a{color:var(--link)}
 .top>.top-end{grid-area:1/4/2/6;justify-self:end;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
 .share{min-height:30px;font-size:var(--text-caption)}
 .share svg{width:14px;height:14px;fill:none}
+@media (max-width:760px){.share span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 .qwrap{position:relative;flex:1 1 160px;min-width:0;display:flex}
 .qwrap input{flex:1;padding-right:52px}
 .kbd{position:absolute;right:8px;top:50%;transform:translateY(-50%);padding:1px 6px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--muted);font:500 12px var(--font-mono);pointer-events:none}
@@ -88,10 +89,12 @@ main[hidden]{display:none}
 .help{position:relative;display:inline-flex;margin-left:6px;vertical-align:middle}
 .help button{width:18px;height:18px;padding:0;border-radius:50%;border:1px solid var(--axis);background:transparent;color:var(--muted);font:500 12px var(--font-mono);line-height:1;cursor:help}
 .help button:focus-visible{color:var(--ink);border-color:var(--ink);outline:none}
-.help [role="tooltip"]{display:block;visibility:hidden;opacity:0;transform:translateY(-4px);transform-origin:top left;transition:opacity 120ms var(--ease-out),transform 120ms var(--ease-out),visibility 0s linear 120ms;position:absolute;z-index:6;top:calc(100% + 6px);left:0;width:min(300px,calc(100vw - 32px));padding:10px 12px;background:var(--raise);border:1px solid var(--axis);border-radius:var(--r-inset);box-shadow:0 6px 20px rgba(0,0,0,.28);font:400 12px/1.45 var(--font-ui);letter-spacing:0;text-transform:none;color:var(--ink2);text-align:left;white-space:normal}
+.help [role="tooltip"]{display:none;visibility:hidden;opacity:0;transform:translateY(-4px);transform-origin:top left;transition:opacity 120ms var(--ease-out),transform 120ms var(--ease-out),visibility 0s linear 120ms,display 120ms allow-discrete;position:absolute;z-index:6;top:calc(100% + 6px);left:0;width:min(300px,calc(100vw - 32px));padding:10px 12px;background:var(--raise);border:1px solid var(--axis);border-radius:var(--r-inset);box-shadow:0 6px 20px rgba(0,0,0,.28);font:400 12px/1.45 var(--font-ui);letter-spacing:0;text-transform:none;color:var(--ink2);text-align:left;white-space:normal}
 .help.end [role="tooltip"]{left:auto;right:0;transform-origin:top right}
-.help:focus-within [role="tooltip"]{visibility:visible;opacity:1;transform:none;transition-delay:0s}
-@media (hover:hover) and (pointer:fine){.help:hover [role="tooltip"]{visibility:visible;opacity:1;transform:none;transition-delay:0s}}
+.help:focus-within [role="tooltip"]{display:block;visibility:visible;opacity:1;transform:none;transition-delay:0s}
+/* A hidden bubble takes no room, so it never widens the page. It enters from its starting style. */
+@starting-style{.help:focus-within [role="tooltip"]{opacity:0;transform:translateY(-4px)}}
+@media (hover:hover) and (pointer:fine){.help:hover [role="tooltip"]{display:block;visibility:visible;opacity:1;transform:none;transition-delay:0s}@starting-style{.help:hover [role="tooltip"]{opacity:0;transform:translateY(-4px)}}}
 @media (prefers-reduced-motion:reduce){.help [role="tooltip"]{transform:none}}
 .help b{color:var(--ink);font-weight:600}
 .help ul{margin:6px 0 0;padding-left:16px}
@@ -130,7 +133,7 @@ main[hidden]{display:none}
 .taskrow .verdict{min-width:0;display:flex}
 @media (max-width:900px){.taskrow{grid-template-columns:28px minmax(0,1fr)}.taskrow .mono:last-child,.taskrow .when,.taskrow .check{display:none}}
 .ctrl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
-.grp{display:flex;align-items:center;gap:4px}
+.grp{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .grp .lab{font:500 var(--text-caption) var(--font-ui);color:var(--muted);margin-right:4px}
 .btn{min-height:34px;min-width:34px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-inset);cursor:pointer;font:500 var(--text-ui) var(--font-ui);font-variant-numeric:tabular-nums}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -329,6 +332,18 @@ summary{cursor:pointer;font:600 var(--text-ui) var(--font-ui);color:var(--ink)}
   #viewEvals details::details-content{transition:none}
 }
 .ev-open:focus-visible,.ev-next:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+/* Under 760px the views sit in a bar at the bottom, in reach of the thumb; the tab groups of the header go away. */
+.tabbar{display:none}
+@media (max-width:760px){
+  .tabbar{position:fixed;z-index:6;left:0;right:0;bottom:0;display:flex;justify-content:space-around;gap:2px;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--line)}
+  .tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:44px;padding:4px 2px;border:0;border-radius:var(--r-inset);background:none;color:var(--muted);font:500 12px var(--font-ui);cursor:pointer}
+  .tabbar button[hidden]{display:none}
+  .tabbar button svg{width:20px;height:20px}
+  .tabbar button[aria-pressed="true"]{color:var(--link)}
+  .tabbar button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+  .top>[aria-label="Univers"],.top>#tabsObservation,.top>#tabsEvaluations{display:none}
+  body{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 </style>
 </head>
@@ -379,6 +394,13 @@ summary{cursor:pointer;font:600 var(--text-ui) var(--font-ui);color:var(--ink)}
     </div>
     </div>
   </header>
+  <nav class="tabbar" aria-label="Vues">
+    <button type="button" data-view="session" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Sessions</span></button>
+    <button type="button" data-view="waste" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c3 4 5 6.5 5 10a5 5 0 0 1-10 0c0-3.5 2-6 5-10z"/></svg><span>Gaspillage</span></button>
+    <button type="button" data-view="evals" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6v3H9z"/><path d="M7 5H5v16h14V5h-2"/><path d="m9 14 2 2 4-4"/></svg><span>Résultats</span></button>
+    <button type="button" data-view="launch" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span>Lancer</span></button>
+    <button type="button" data-view="running" id="barRunning" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/></svg><span>En cours</span></button>
+  </nav>
     <main id="viewLaunch" class="la-view" hidden></main>
     <main id="viewRunning" class="la-view" hidden></main>
     <main id="viewEvals" hidden>
@@ -1351,7 +1373,7 @@ $('#evSel').addEventListener('change',ev=>{
 });
 const LAUNCH=mountLaunch({
   launchRoot:$('#viewLaunch'),runRoot:$('#viewRunning'),
-  onCurrent:visible=>{$('#tabRunning').hidden=!visible&&VIEW!=='running'},
+  onCurrent:visible=>{$('#tabRunning').hidden=$('#barRunning').hidden=!visible&&VIEW!=='running'},
   onEnd:()=>{CAMPAIGNS=null;EVALS=null},
   go:hash=>{location.hash=hash}
 });
@@ -1373,7 +1395,7 @@ async function showView(view){
   $('#viewSession').hidden=view!=='session';$('#viewWaste').hidden=view!=='waste';$('#viewEvals').hidden=view!=='evals';$('#viewLaunch').hidden=view!=='launch';$('#viewRunning').hidden=view!=='running';
   const universe=UNIVERSE[view];
   $('#tabsObservation').hidden=$('#picker').hidden=$('#badge').hidden=universe!=='observation';$('#tabsEvaluations').hidden=universe!=='evaluations';
-  if(view==='running')$('#tabRunning').hidden=false;
+  if(view==='running')$('#tabRunning').hidden=$('#barRunning').hidden=false;
   document.querySelectorAll('[data-universe]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.universe===universe)));
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
   // The tab title and a screen reader name the view. The focus stays on the tab button, so the keyboard keeps its place.
