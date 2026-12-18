@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { adapt, esc, packLanes } from './viewer/adapt.mjs';
+import { adapt, esc, packLanes, taskRuns } from './viewer/adapt.mjs';
 
 const at = (minute: number) => `2026-10-05T08:${String(minute).padStart(2, '0')}:00.000Z`;
 const tok = { fresh: 10, cw5m: 100, cw1h: 200, out: 50, cr: 4000 };
@@ -142,4 +142,17 @@ test('adapt: a task carries its opening prompt, its prompt count and its first e
 	assert.equal(task.ask, 'plan the cart fix');
 	assert.equal(task.prompts, 2);
 	assert.equal(task.file, 'src/cart.ts');
+});
+
+test('taskRuns: one run per stretch of the same task, and one for the events outside every task', () => {
+	const a = { n: 1 };
+	const b = { n: 2 };
+	const ev = [{ task: undefined }, { task: a }, { task: a }, { task: undefined }, { task: b }];
+	assert.deepEqual(taskRuns(ev, (event: { task?: object }) => event.task), [
+		{ task: undefined, from: 0, to: 0 },
+		{ task: a, from: 1, to: 2 },
+		{ task: undefined, from: 3, to: 3 },
+		{ task: b, from: 4, to: 4 }
+	]);
+	assert.deepEqual(taskRuns([], () => undefined), []);
 });
