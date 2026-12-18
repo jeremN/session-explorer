@@ -11,7 +11,7 @@
 /* Layout: session picker in the header, activity map + inspector on top, replay timeline across the full width below.
    Dark-first (observability tool). Tokens and primitives (panel, inset, seg, pill, stat) live in ui.css. */
 *{box-sizing:border-box}
-body{margin:0;overflow-x:clip;padding-inline:16px;padding-block:18px 48px;background:var(--bg);color:var(--ink);font:400 14px/1.45 var(--font-ui)}
+body{margin:0;padding-inline:16px;padding-block:18px 48px;background:var(--bg);color:var(--ink);font:400 14px/1.45 var(--font-ui)}
 button{font:inherit;color:inherit}
 .wrap{display:flex;flex-direction:column;gap:18px}
 .top{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;align-items:center;gap:10px 12px;margin:-18px -16px 0;padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
@@ -36,15 +36,15 @@ button{font:inherit;color:inherit}
 @starting-style{.picker ol:not([hidden]):not([data-instant]){opacity:0;transform:scale(.97)}}
 .picker ol[data-instant]{transition:none}
 @media (prefers-reduced-motion:reduce){.picker ol[hidden]{transform:none}@starting-style{.picker ol:not([hidden]):not([data-instant]){transform:none}}}
-.picker ol{list-style:none;margin:4px 0 0;padding:6px;display:flex;flex-direction:column;gap:2px;position:absolute;z-index:5;left:0;right:0;max-height:min(70vh,640px);overflow-y:auto;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--axis);border-radius:var(--r-inset);box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.picker ol{list-style:none;margin:4px 0 0;padding:6px;display:flex;flex-direction:column;gap:2px;position:absolute;z-index:5;left:0;right:0;max-height:min(70vh,640px);overflow-y:auto;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-panel);box-shadow:0 16px 40px rgba(0,0,0,.28)}
 .sess{display:block;width:100%;text-align:left;background:transparent;border:1px solid transparent;border-radius:var(--r-inset);padding:10px 12px;cursor:pointer}
-.sess[aria-current="true"]{background:var(--surface);border-color:var(--axis)}
+.sess[aria-current="true"]{background:color-mix(in oklab,var(--s1) 10%,var(--surface));border-color:color-mix(in oklab,var(--s1) 55%,transparent)}
 .sess:focus-visible,.btn:focus-visible,.errrow:focus-visible,canvas:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .sess .t{font-weight:500;font-size:var(--text-ui);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-wrap:balance}
 .sess[aria-current="true"] .t{font-weight:600}
 .sess .m{margin-top:4px;font:400 var(--text-caption)/1.4 var(--font-ui);font-variant-numeric:tabular-nums;color:var(--muted)}
 .sess .tags{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px}
-.tag{font:400 12px var(--font-mono);color:var(--ink2);border:1px solid var(--line);border-radius:4px;padding:1px 6px}
+.tag{font:500 12px var(--font-mono);color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:var(--r-pill);padding:2px 8px}
 main{min-width:0;display:flex;flex-direction:column;gap:16px}
 main[hidden]{display:none}
 .wsum{margin:0;font-size:13px;color:var(--ink2)}
@@ -69,7 +69,7 @@ main[hidden]{display:none}
 .pbox[hidden]{display:none}
 .pbox textarea{width:100%;height:160px;background:var(--raise);color:var(--ink);border:1px solid var(--axis);border-radius:var(--r-inset);padding:8px;font:400 12px var(--font-mono)}
 @media (max-width:900px){.wcard{grid-template-columns:minmax(0,1fr)}}
-.head h2{margin:0;font-size:21px;font-weight:600;line-height:1.25;height:2.5em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.head h2{margin:0;font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.25;height:2.5em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .head .tags{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px}
 .stats{margin:14px 0 0}
 .topgrid{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;align-items:stretch}
@@ -99,25 +99,26 @@ main[hidden]{display:none}
 @keyframes pulse{from{transform:scale(.6);opacity:.95}to{transform:scale(1.7);opacity:0}}
 @media (prefers-reduced-motion:reduce){.ring{animation:none;opacity:.8}}
 .cur{flex:none;height:224px;overflow-y:auto}
-.cur .k{display:inline-flex;align-items:center;gap:6px;font:600 var(--text-caption) var(--font-ui);letter-spacing:.05em;text-transform:uppercase}
-.cur .big{margin-top:6px;font-weight:500;font-size:14px;overflow-wrap:anywhere}
+.cur .k{--tone:var(--ink2);display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:var(--r-pill);background:color-mix(in oklab,var(--tone) 14%,transparent);color:var(--tone);font:600 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase}
+.cur .big{font-size:16px;font-weight:600}
+.cur .big{margin-top:10px;overflow-wrap:anywhere}
 .cur .sub{margin-top:2px;font:400 12px var(--font-mono);color:var(--muted);overflow-wrap:anywhere}
-.cur .said{margin-top:8px;padding:8px 10px;background:var(--inset);border-radius:var(--r-inset);font-size:13px;overflow-wrap:anywhere}
+.cur .said{margin-top:10px;padding:10px 12px;background:var(--raise);border:1px solid var(--line);border-radius:var(--r-inset);font-size:13px;overflow-wrap:anywhere}
 .cur table{margin-top:8px;border-collapse:collapse;width:100%;font:400 12px var(--font-mono)}
 .cur td{padding:1px 0}
 .cur td:last-child{text-align:right}
 .sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:baseline}
 .errs{flex:1 1 0;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
 .errrow{flex:none}
-.errrow{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:start;text-align:left;width:100%;background:var(--inset);border:0;border-radius:var(--r-inset);padding:7px 9px;cursor:pointer}
-.errrow:hover{background:color-mix(in oklab,var(--ink) 8%,transparent)}
-.errrow .msg{font:400 12px var(--font-mono);overflow-wrap:anywhere}
+.errrow{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:start;text-align:left;width:100%;background:color-mix(in oklab,var(--crit) 9%,var(--surface));border:1px solid color-mix(in oklab,var(--crit) 32%,transparent);border-radius:var(--r-inset);padding:10px 12px;cursor:pointer}
+.errrow:hover{background:color-mix(in oklab,var(--crit) 15%,var(--surface))}
+.errrow .msg{font:500 12px var(--font-mono);overflow-wrap:anywhere}
 .errrow .loop{display:block;margin-top:2px;font:400 12px var(--font-ui);color:var(--crit-text)}
 .errrow .n{font:500 12px var(--font-mono);color:var(--ink2)}
-.tasks{display:flex;flex-direction:column;gap:4px;max-height:300px;overflow-y:auto}
-.taskrow{flex:none;display:grid;grid-template-columns:28px 170px 150px 56px minmax(0,1fr) minmax(0,.6fr);gap:12px;align-items:baseline;text-align:left;width:100%;background:var(--inset);border:0;border-radius:var(--r-inset);padding:7px 10px;cursor:pointer;font-size:13px}
-.taskrow:hover{background:color-mix(in oklab,var(--ink) 8%,transparent)}
-.taskrow[aria-current="true"]{background:color-mix(in oklab,var(--ink) 12%,transparent)}
+.tasks{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto}
+.taskrow{flex:none;display:grid;grid-template-columns:28px 170px 150px 56px minmax(0,1fr) minmax(0,.6fr);gap:12px;align-items:baseline;text-align:left;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-inset);padding:7px 10px;cursor:pointer;font-size:13px}
+.taskrow:hover{background:var(--raise);border-color:var(--axis)}
+.taskrow[aria-current="true"]{background:color-mix(in oklab,var(--s1) 9%,var(--surface));border-color:color-mix(in oklab,var(--s1) 50%,transparent)}
 .taskrow:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .taskrow .mono{font:400 12px var(--font-mono);color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .taskrow .ask{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -126,9 +127,10 @@ main[hidden]{display:none}
 .ctrl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .grp{display:flex;align-items:center;gap:4px}
 .grp .lab{font:500 var(--text-caption) var(--font-ui);color:var(--muted);margin-right:4px}
-.btn{min-height:34px;min-width:34px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--inset);border:0;border-radius:var(--r-inset);cursor:pointer;font:500 var(--text-ui) var(--font-ui);font-variant-numeric:tabular-nums}
+.btn{min-height:34px;min-width:34px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-inset);cursor:pointer;font:500 var(--text-ui) var(--font-ui);font-variant-numeric:tabular-nums}
+.btn.primary{background:var(--s1);border-color:var(--s1);color:#fff}
 .btn svg{width:14px;height:14px;fill:currentColor;display:block}
-.btn.play{min-width:84px;background:var(--ink);color:var(--bg)}
+.btn.play{min-width:84px;background:var(--s1);border-color:var(--s1);color:#fff}
 .count{margin-left:auto;font:500 12px var(--font-mono);color:var(--ink2)}
 .strip{margin:10px 0 0;font:400 12px var(--font-mono);color:var(--ink2);height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .legend{margin:10px 0 8px;display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--ink2)}
@@ -136,12 +138,12 @@ main[hidden]{display:none}
 .legend svg{width:12px;height:12px;display:block}
 .tlwrap{position:relative;overflow:hidden}
 canvas{display:block;touch-action:pan-y;cursor:crosshair}
-.tip{position:absolute;z-index:2;pointer-events:none;min-width:170px;max-width:270px;padding:8px 10px;background:var(--raise);border:1px solid var(--axis);border-radius:var(--r-inset);font-size:12px;box-shadow:0 6px 20px rgba(0,0,0,.28)}
+.tip{position:absolute;z-index:2;pointer-events:none;min-width:170px;max-width:270px;padding:8px 10px;background:var(--raise);border:1px solid var(--line);border-radius:var(--r-inset);font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .tip b{font-weight:600}
 .tip .mono{font:400 12px var(--font-mono);color:var(--ink2)}
 .tip .r{display:flex;justify-content:space-between;gap:12px;font:400 12px var(--font-mono)}
-details{background:var(--surface);border-radius:var(--r-panel);padding:12px 14px}
-summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color:var(--ink2)}
+details{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-panel);padding:12px 16px}
+summary{cursor:pointer;font:600 var(--text-ui) var(--font-ui);color:var(--ink)}
 .tbl{margin-top:10px;max-height:300px;overflow:auto}
 .tbl table{border-collapse:collapse;width:100%;min-width:560px;font:400 12px var(--font-mono);font-variant-numeric:tabular-nums}
 .tbl th{position:sticky;top:0;background:var(--surface);text-align:right;color:var(--muted);font-weight:500;padding:4px 8px;border-bottom:1px solid var(--axis)}
@@ -296,7 +298,8 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 @media (hover:hover) and (pointer:fine){
   .sess:hover{background:var(--raise)}
   .wtbl tr:hover td{background:var(--raise)}
-  .btn:not(:disabled):hover{background:color-mix(in oklab,var(--ink) 8%,transparent)}
+  .btn:not(:disabled):not(.play):not(.primary):hover{background:var(--raise);border-color:var(--axis)}
+  .btn.play:not(:disabled):hover,.btn.primary:not(:disabled):hover{background:color-mix(in oklab,var(--s1) 88%,#000)}
   .help button:hover{color:var(--ink);border-color:var(--ink);outline:none}
   .ev-open:hover{color:var(--ink);background:var(--inset)}
   .ev-next:not(:disabled):hover{background:color-mix(in oklab,var(--ink) 86%,var(--bg))}
@@ -429,7 +432,7 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
             <button class="btn" data-jump="brain">Brain</button>
             <button class="btn" data-jump="interrupt">Interruption</button>
           </div>
-<span class="help"><button type="button" aria-label="Aide : timeline">?</button><span role="tooltip"><b>Rôle :</b> rejoue la session dans le temps actif (une pause de plus de 5 min compte 20 s). De haut en bas : coût par requête et coût cumulé, tokens, lecture du cache, tâches du traceur avec leur verdict, puis une ligne par agent.<ul><li><b>Se déplacer :</b> clic ou glisser sur la timeline, flèches gauche et droite, ou les boutons de lecture.</li><li><b>Aller à :</b> saute au prochain événement du type choisi.</li><li><b>Survol :</b> détail de l'événement sous le pointeur.</li></ul></span></span>
+<span class="help end"><button type="button" aria-label="Aide : timeline">?</button><span role="tooltip"><b>Rôle :</b> rejoue la session dans le temps actif (une pause de plus de 5 min compte 20 s). De haut en bas : coût par requête et coût cumulé, tokens, lecture du cache, tâches du traceur avec leur verdict, puis une ligne par agent.<ul><li><b>Se déplacer :</b> clic ou glisser sur la timeline, flèches gauche et droite, ou les boutons de lecture.</li><li><b>Aller à :</b> saute au prochain événement du type choisi.</li><li><b>Survol :</b> détail de l'événement sous le pointeur.</li></ul></span></span>
           <span class="count" id="count" aria-live="off"></span>
         </div>
         <p class="strip" id="strip"></p>
@@ -702,8 +705,8 @@ function describe(e){
 function who(e){return e.agent>0?'sous-agent '+S.subs[e.agent-1].name:'agent principal'}
 function renderInspector(){
   const e=S.ev[i];
-  const col=e.kind==='error'?'var(--crit-text)':'var(--ink2)';
-  let h='<div class="k" style="color:'+col+'">';
+  const tone={error:'--crit-text',prompt:'--link',llm:'--s2',subagent:'--s3',interrupt:'--warning'}[e.kind]||'--ink2';
+  let h='<div class="k" style="--tone:var('+tone+')">';
   if(e.kind==='error')h+='<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0l6 6-6 6-6-6z" fill="var(--crit)"/></svg>';
   h+=KIND[e.kind]+'</div><div class="big"></div><div class="sub"></div>';
   const box=$('#cur');box.innerHTML=h;
