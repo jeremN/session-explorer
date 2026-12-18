@@ -11,3 +11,5 @@ export declare const esc: any;
 export declare const packLanes: any;
 export declare const adapt: (...args: any[]) => { [key: string]: any; llms: any[]; subs: any[] };
 export declare const taskRuns: (ev: any[], taskOf: (event: any) => any) => { task: any; from: number; to: number }[];
+export declare const ringMilestones: (ev: any[], tasks: any[], max?: number, gap?: number) => number[];
+export declare const ringDots: (ev: any[], slots?: number) => { from: number; to: number; kind: string }[];

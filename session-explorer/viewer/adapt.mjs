@@ -166,3 +166,38 @@ export function taskRuns(ev, taskOf) {
 	});
 	return runs;
 }
+
+/**
+ * The milestones of the sequence ring: event indexes picked by a fixed rule, never by judgment. In priority order:
+ * the last event, the prompts, the errors, the sub-agent launches, the first edit of each task. A candidate closer
+ * than gap events to a picked one is skipped, so 27 prompts in a row give one milestone, not eight. At most max,
+ * back in event order.
+ */
+export function ringMilestones(ev, tasks, max = 8, gap = Math.ceil(ev.length / 16)) {
+	const last = ev.length - 1;
+	if (last < 0) return [];
+	const of = (kind) => ev.flatMap((event, index) => (event.kind === kind ? [index] : []));
+	const order = [last, ...of('prompt'), ...of('error'), ...of('subagent'), ...tasks.flatMap((task) => (task.iEdit === undefined ? [] : [task.iEdit]))];
+	const picked = [];
+	for (const index of order) {
+		if (picked.length >= max) break;
+		if (picked.every((other) => Math.abs(other - index) >= gap)) picked.push(index);
+	}
+	return picked.sort((a, b) => a - b);
+}
+
+/**
+ * The dots of the sequence ring: one per event up to slots, else one per bin of consecutive events. A bin takes the
+ * kind that matters most among its events: an error first, then a sub-agent launch, a prompt, an edit.
+ */
+export function ringDots(ev, slots = 240) {
+	const size = Math.max(1, Math.ceil(ev.length / slots));
+	const rank = ['error', 'subagent', 'prompt', 'interrupt', 'edit'];
+	const dots = [];
+	for (let from = 0; from < ev.length; from += size) {
+		const kinds = ev.slice(from, from + size).map((event) => event.kind);
+		const kind = rank.find((name) => kinds.includes(name)) ?? kinds[0];
+		dots.push({ from, to: Math.min(ev.length, from + size) - 1, kind });
+	}
+	return dots;
+}
