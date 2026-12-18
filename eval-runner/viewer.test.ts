@@ -190,7 +190,7 @@ test('the comparison shows the medians of the behavior metrics and the runs that
 	const html = renderEval(data);
 	const cells = (label: string) => html.split(`<th scope="row">${label}</th>`)[1].split('</tr>')[0].split('<td');
 	assert.match(cells('Appels d’outils')[1], /data-best[^>]*><span class="ev-med">7</);
-	assert.match(cells('Tests en échec')[1], /data-best/);
+	assert.match(cells('Lancements de tests en échec')[1], /data-best/);
 	assert.match(cells('Contexte initial')[2], /32\.0k/);
 	assert.match(cells('Lint seulement à la fin')[1], />1\/2</);
 	assert.match(cells('Lint seulement à la fin')[2], />3\/3</);
