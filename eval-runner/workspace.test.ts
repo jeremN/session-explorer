@@ -219,6 +219,9 @@ async function makeVictim(name: string) {
 	await git(victim, 'init', '-q', '-b', 'main');
 	await git(victim, 'config', 'user.email', 'victim@localhost');
 	await git(victim, 'config', 'user.name', 'victim');
+	// A recent git starts a detached maintenance after a commit. Its lock file would come and go under the snapshot.
+	await git(victim, 'config', 'maintenance.auto', 'false');
+	await git(victim, 'config', 'gc.auto', '0');
 	writeFileSync(join(victim, 'v.txt'), 'victim\n');
 	await git(victim, 'add', '-A');
 	await git(victim, 'commit', '-q', '-m', 'victim');
