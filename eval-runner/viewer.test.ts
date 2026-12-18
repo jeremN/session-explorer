@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 
 import { findingKey } from '../core/labels.ts';
-import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, niceMax, renderDistribution, progressText, renderGraders, renderPatch, renderQueueStatus, runProgress, renderRuns, renderWatch, testShares, toCsv } from '../session-explorer/viewer/evals.mjs';
+import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, niceMax, renderDistribution, progressText, renderGraders, renderPatch, renderQueueStatus, runProgress, renderRuns, renderWatch, testShares, toCsv, renderAB } from '../session-explorer/viewer/evals.mjs';
 
 const spread = (values: number[]) => {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -558,4 +558,16 @@ test('toCsv: quotes a field with a comma, a quote or a line break, and ends each
 
 test('toCsv: a field that would run as a formula gets a quote in front; a signed number does not', () => {
 	assert.equal(toCsv([['=HYPERLINK("x")', '-0.5', '+12 %', '@SUM(A1)', '-rm']]), '"\'=HYPERLINK(""x"")",-0.5,+12 %,\'@SUM(A1),\'-rm\r\n');
+});
+
+test('renderAB: A is the first run, B the first run of another config; the gap of B against A takes the good or bad tone', () => {
+	const run = (id: string, config: string, cost: number, passed: boolean) => ({ id, config, status: 'ok', wallSec: 100, sessionId: 's-' + id, acceptance: { passed, tests: { passed: passed ? 2 : 1, total: 2 } }, metrics: { cost, toolCalls: 10 } });
+	const ev = { runs: [run('base-1', 'base', 1, true), run('base-2', 'base', 1, true), run('terse-1', 'terse', 0.5, false)] };
+	const html = renderAB(ev, 'e1');
+	assert.match(html, /A · base-1/);
+	assert.match(html, /B · terse-1/);
+	assert.match(html, /data-tone="positive">−0\.50 \$/);
+	assert.match(html, /evals\/e1\/runs\/terse-1\/diff\.patch/);
+	assert.match(renderAB(ev, 'e1', 'base-2', 'base-1'), /B · base-1/);
+	assert.equal(renderAB({ runs: [ev.runs[0]] }), '');
 });

@@ -23,3 +23,4 @@ export declare const evalPath: any;
 export declare const renderCampaignList: any;
 export declare const renderCampaign: any;
 export function toCsv(rows: unknown[][]): string;
+export function renderAB(ev: unknown, base?: string, a?: string, b?: string): string;

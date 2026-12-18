@@ -345,6 +345,17 @@ summary{cursor:pointer;font:600 var(--text-ui) var(--font-ui);color:var(--ink)}
   .top>[aria-label="Univers"],.top>#tabsObservation,.top>#tabsEvaluations{display:none}
   body{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
 }
+/* A/B: two runs side by side. The table holds the figures, the two columns under it hold the diffs. */
+.ev-ab-pick{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0 0 12px}
+.ev-ab-pick label{display:inline-flex;align-items:center;gap:8px;font:600 var(--text-ui) var(--font-ui)}
+.ev-ab-pick select{min-height:32px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-inset);background:var(--surface);color:var(--ink);font:400 12px var(--font-mono)}
+.ev-ab-table td{font-variant-numeric:tabular-nums}
+.ev-ab-sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;margin-top:12px}
+.ev-ab-side{min-width:0;padding:12px;border:1px solid var(--line);border-radius:var(--r-inset);background:var(--raise)}
+.ev-ab-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-bottom:8px;font-size:var(--text-ui)}
+.ev-ab-key{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--accent);color:#fff;font:700 12px var(--font-mono)}
+.ev-ab-side .ev-diff{display:block}
+.ev-ab-side .ev-patch{max-width:none}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 </style>
 </head>
@@ -496,7 +507,7 @@ import { pill, stat, wireSeg } from './ui.mjs';
 import { mountLaunch } from './launch.mjs';
 import { renderGlossary } from './glossary.mjs';
 import { renderHits } from './search.mjs';
-import { editsPaths, evalPath, findingText, labelledRuns, progressText, runProgress, toCsv, renderCampaign, renderPatch, renderCampaignList, renderEval, renderEvalOptions, renderQueueStatus, renderWatch } from './evals.mjs';
+import { editsPaths, evalPath, findingText, labelledRuns, progressText, runProgress, toCsv, renderAB, renderCampaign, renderPatch, renderCampaignList, renderEval, renderEvalOptions, renderQueueStatus, renderWatch } from './evals.mjs';
 document.querySelectorAll('.seg').forEach(wireSeg);
 const $=s=>document.querySelector(s);
 const pad=n=>String(n).padStart(2,'0');
@@ -537,6 +548,8 @@ function readColors(){['--surface','--ink','--ink2','--muted','--grid','--axis',
 /* ---------- session picker ---------- */
 // The last input of the person: an action started by a key is never animated.
 let BY_KEYBOARD=false;
+// The eval shown in the results view, for the A/B panel: its selects render the panel again.
+let AB_EVAL=null;
 addEventListener('keydown',()=>{BY_KEYBOARD=true},true);
 addEventListener('pointerdown',()=>{BY_KEYBOARD=false},true);
 
@@ -1173,7 +1186,7 @@ async function loadEvals(){
     const back='<p class="wsum"><a href="#evals">← évaluations</a>'+(parts[2]?' · <a href="#evals/campaigns/'+esc(parts[1])+'">← campagne</a>':'')+'</p>';
     try{
       let html;
-      if(parts[2]){const {data,patches,labels,graders}=await fetchEval(EVAL_ID);html=renderEval(data,patches,EVAL_ID,labels,graders)}
+      if(parts[2]){const {data,patches,labels,graders}=await fetchEval(EVAL_ID);html=renderEval(data,patches,EVAL_ID,labels,graders);AB_EVAL={data,base:EVAL_ID}}
       else{
         const r=await fetch('evals/campaigns/'+encodeURIComponent(parts[1])+'/campaign.json');
         if(!r.ok)throw new Error(r.status);
@@ -1207,7 +1220,7 @@ async function loadEvals(){
     const {data,patches,labels,graders}=await fetchEval(id);
     if(seq!==evSeq)return;
     LABEL_EVAL=id;
-    body.innerHTML=campaigns+WATCH+renderEval(data,patches,id,labels,graders);
+    AB_EVAL={data,base:id};body.innerHTML=campaigns+WATCH+renderEval(data,patches,id,labels,graders);
     showNextRun();
   }catch{
     if(seq!==evSeq)return;
@@ -1469,6 +1482,12 @@ $('#themeSeg').addEventListener('click',e=>{
   try{localStorage.setItem('theme',b.dataset.themeSet)}catch{}
 });
 syncThemeSeg();
+$('#viewEvals').addEventListener('change',ev=>{
+  if(!AB_EVAL||!ev.target.matches('#abA,#abB'))return;
+  const keep=ev.target.id;
+  $('#abBox').innerHTML=renderAB(AB_EVAL.data,AB_EVAL.base,$('#abA').value,$('#abB').value);
+  $('#'+keep).focus();
+});
 // Export: a panel with a table of figures gets a button that saves the table as CSV, as the person sees it.
 // innerText skips the content of a closed disclosure. The labelling table is left out: its cells hold controls.
 const EXPORTABLE='table.ev-runs,table.ev-compare,table.ev-campaign,.wtbl table';
