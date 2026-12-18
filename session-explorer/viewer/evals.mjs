@@ -534,6 +534,7 @@ export function renderEval(ev, patches = {}, base = undefined, labels = [], grad
 		renderDistribution(ev) +
 		renderEdits(ev, patches) +
 		'<section class="panel"><h3>Runs</h3><div class="ev-scroll">' + renderRuns(ev, base) + '</div></section>' +
+		'<div id="abBox">' + renderAB(ev, base) + '</div>' +
 		(graders.queue ? '' : labelling)
 	);
 }
@@ -682,4 +683,58 @@ export function toCsv(rows) {
 		return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
 	};
 	return rows.map((row) => row.map(field).join(',')).join('\r\n') + '\r\n';
+}
+
+// One figure of the A/B panel: its label, how to read it from a run, and the side where a lower value is better.
+const AB_ROWS = [
+	['Vérif', (run) => (run.acceptance?.tests?.total ? run.acceptance.tests.passed + '/' + run.acceptance.tests.total : run.acceptance ? (run.acceptance.passed ? 'passe' : 'échec') : '—'), null],
+	['Coût', (run) => run.metrics?.cost ?? run.cliCostUsd, true, (value) => value.toFixed(2) + ' $'],
+	['Durée', (run) => run.wallSec, true, (value) => Math.round(value) + ' s'],
+	['Tokens facturés', (run) => run.metrics?.billedTokens, true, (value) => (value >= 1000 ? Math.round(value / 1000) + 'k' : String(value))],
+	['Appels d’outils', (run) => run.metrics?.toolCalls, true],
+	['Erreurs', (run) => run.metrics?.errors, true],
+	['Boucles', (run) => run.metrics?.loops, true],
+	['Relances', (run) => run.metrics?.retries, true],
+	['Tests en échec', (run) => run.metrics?.testFailures, true],
+	['Lignes changées', (run) => (run.diff ? run.diff.added + run.diff.deleted : undefined), null]
+];
+
+/**
+ * The "Comparer deux runs" panel: two runs of the eval side by side, the figures of each and the gap of B against A.
+ * a and b are run ids; without them, A is the first run of the first config and B the first run of the next config.
+ * The diff of each run opens under its column, as in the labelling panel (data-diff, loaded on open).
+ */
+export function renderAB(ev, base, a, b) {
+	const runs = ev.runs.filter((run) => run.status !== 'skipped');
+	if (runs.length < 2) return '';
+	const first = runs[0];
+	const runA = runs.find((run) => run.id === a) ?? first;
+	const runB = runs.find((run) => run.id === b) ?? runs.find((run) => run.config !== runA.config) ?? runs.find((run) => run !== runA);
+	const options = (picked) => runs.map((run) => '<option value="' + esc(run.id) + '"' + (run === picked ? ' selected' : '') + '>' + esc(run.id) + ' · ' + esc(run.status) + '</option>').join('');
+	const side = (run, key) => {
+		const path = diffPath(run, base);
+		const status = run.acceptance ? pill(run.acceptance.passed ? 'réussi' : 'échec', run.acceptance.passed ? 'positive' : 'negative') : pill(run.status, 'neutral');
+		const session = run.sessionId ? ' <a href="#' + esc(run.sessionId) + '">session ↗</a>' : '';
+		const diff = path ? '<details class="ev-diff" data-diff="' + esc(path) + '"><summary>Diff de ' + esc(run.id) + '</summary><pre class="ev-patch">Chargement du diff…</pre></details>' : '';
+		return '<div class="ev-ab-side"><div class="ev-ab-head"><span class="ev-ab-key">' + key + '</span> <b>' + esc(run.id) + '</b> ' + esc(run.config) + ' ' + status + session + '</div>' + diff + '</div>';
+	};
+	const rows = AB_ROWS.map(([label, read, lowIsGood, format = String]) => {
+		const va = read(runA);
+		const vb = read(runB);
+		if (va === undefined && vb === undefined) return '';
+		const show = (value) => (value === undefined || value === null ? '—' : typeof value === 'number' ? format(value) : esc(String(value)));
+		let gap = '';
+		if (typeof va === 'number' && typeof vb === 'number' && lowIsGood !== null) {
+			const delta = vb - va;
+			const tone = delta === 0 ? 'neutral' : (delta < 0) === lowIsGood ? 'positive' : 'negative';
+			gap = pill((delta > 0 ? '+' : delta < 0 ? '−' : '±') + format(Math.abs(delta)), tone);
+		}
+		return '<tr><th scope="row">' + label + '</th><td>' + show(va) + '</td><td>' + show(vb) + '</td><td>' + gap + '</td></tr>';
+	}).join('');
+	return (
+		'<section class="panel ev-ab"><h3>Comparer deux runs</h3>' +
+		'<div class="ev-ab-pick"><label>A <select id="abA" aria-label="Run A">' + options(runA) + '</select></label><label>B <select id="abB" aria-label="Run B">' + options(runB) + '</select></label></div>' +
+		'<div class="ev-scroll"><table class="ev-table ev-ab-table"><thead><tr><th scope="col">Mesure</th><th scope="col">A · ' + esc(runA.id) + '</th><th scope="col">B · ' + esc(runB.id) + '</th><th scope="col">B − A</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+		'<div class="ev-ab-sides">' + side(runA, 'A') + side(runB, 'B') + '</div></section>'
+	);
 }
