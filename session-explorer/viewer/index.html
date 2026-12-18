@@ -686,12 +686,9 @@ function fillFlow(d){
   markFlow();
 }
 function markFlow(){for(const b of document.querySelectorAll('#flow .flow-row'))b.setAttribute('aria-current',String(+b.dataset.i===i))}
-// On pause, the group of the current event opens and its row is marked.
-function syncFlow(){
-  const d=[...document.querySelectorAll('#flow .flow-grp')].find(g=>i>=+g.dataset.from&&i<=+g.dataset.to);
-  if(d&&!d.open)d.open=true;
-  if(d)fillFlow(d);
-}
+// On pause, the row of the current event is marked when its group is open. A group never opens by itself: most
+// sessions hold one task, and an open group builds one row per event.
+function syncFlow(){markFlow()}
 function renderTable(){
   let h='<table><thead><tr><th>#</th><th>Heure</th><th>Frais</th><th>Écriture cache 5 min + 1 h</th><th>Sortie</th><th>Lecture cache</th><th>Coût</th></tr></thead><tbody>';
   S.llms.forEach(e=>{h+='<tr><td>'+e.n+(e.agent?' · '+esc(S.subs[e.agent-1].name):'')+'</td><td>'+clock(e.wall)+'</td><td>'+kfmt(e.tok.fresh)+'</td><td>'+kfmt(e.tok.cw5m)+' + '+kfmt(e.tok.cw1h)+'</td><td>'+kfmt(e.tok.out)+'</td><td>'+kfmt(e.tok.cr)+'</td><td>'+money(e.cost)+'</td></tr>'});

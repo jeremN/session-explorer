@@ -28,7 +28,7 @@ const ROWS = [
 	['explore', 'Explorations', dec, null],
 	['edits', 'Éditions', dec, null],
 	['testRuns', 'Tests lancés', dec, null],
-	['testFailures', 'Tests en échec', dec, 'low'],
+	['testFailures', 'Lancements de tests en échec', dec, 'low'],
 	['redGreenCycles', 'Cycles rouge-vert', dec, null],
 	['typeChecks', 'Vérifs de types', dec, null],
 	['lintRuns', 'Lints lancés', dec, null],
@@ -695,7 +695,7 @@ const AB_ROWS = [
 	['Erreurs', (run) => run.metrics?.errors, true],
 	['Boucles', (run) => run.metrics?.loops, true],
 	['Relances', (run) => run.metrics?.retries, true],
-	['Tests en échec', (run) => run.metrics?.testFailures, true],
+	['Lancements de tests en échec', (run) => run.metrics?.testFailures, true],
 	['Lignes changées', (run) => (run.diff ? run.diff.added + run.diff.deleted : undefined), null]
 ];
 
