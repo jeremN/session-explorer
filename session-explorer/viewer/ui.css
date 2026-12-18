@@ -1,17 +1,18 @@
 /* UI kit of the viewer: design tokens and reusable primitives.
-   The look follows TuffUI (tuffui.com, MIT): depth comes from tonal steps, not from borders or shadows.
+   The look follows the Pencil mockups (app-redesign.pen): slate neutrals, one blue accent, panels with a 1px edge.
    Page -> Panel (--surface) -> Inset (--inset). Nested radii: outer radius = inner radius + padding.
    Each token is defined three times: dark default, system light, forced light. Keep the three blocks in sync.
    The timeline canvas and the d3 map read some tokens with getComputedStyle: do not rename them. */
 :root{
   color-scheme:dark;
-  --bg:#0b0b0a; --surface:#161615; --raise:#1f1f1d; --inset:rgba(255,255,255,.045); --thumb:#2b2b29;
-  --ink:#f0efec; --ink2:#c3c2b7; --muted:#8d8b84;
-  --grid:#2c2c2a; --axis:#3d3d3a; --line:rgba(255,255,255,.09);
-  --s1:#3987e5; --s2:#d95926; --s3:#199e70;
-  --crit:#d03b3b; --crit-text:#ef7774;
-  --positive:#5cc98f; --warning:#e3a548; --link:#5a9cf0;
-  --r-panel:6px; --r-inset:4px; --r-pill:3px;
+  --bg:#0b0f17; --surface:#111827; --raise:#182234; --inset:#182234; --thumb:#111827; --track:#1e293b;
+  --ink:#f8fafc; --ink2:#94a3b8; --muted:#8a97ac;
+  --grid:#1f2937; --axis:#334155; --line:#1f2937;
+  --s1:#3b82f6; --s2:#a78bfa; --s3:#10b981;
+  --crit:#ef4444; --crit-text:#f87171;
+  --positive:#10b981; --warning:#f59e0b; --link:#60a5fa;
+  --code-bg:#070b12; --shadow:0 1px 2px rgba(0,0,0,.3);
+  --r-panel:12px; --r-inset:8px; --r-pill:6px;
   --font-ui:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;
   --font-mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
   /* Motion: strong curves, short durations. Enter and exit use --ease-out, movement on screen uses --ease-in-out. */
@@ -24,52 +25,55 @@
 @media (prefers-color-scheme:light){
   :root:not([data-theme="dark"]){
     color-scheme:light;
-    --bg:#ecebe6; --surface:#fcfcfb; --raise:#f0efea; --inset:rgba(11,11,11,.04); --thumb:#fcfcfb;
-    --ink:#0b0b0b; --ink2:#52514e; --muted:#6d6b65;
-    --grid:#e6e5de; --axis:#c3c2b7; --line:rgba(11,11,11,.10);
-    --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
-    --crit:#d03b3b; --crit-text:#b02a2a;
-    --positive:#177449; --warning:#96580a; --link:#1f66c2;
+    --bg:#f4f6f9; --surface:#ffffff; --raise:#f8fafc; --inset:#f1f5f9; --thumb:#ffffff; --track:#e8edf3;
+    --ink:#0f172a; --ink2:#475569; --muted:#556070;
+    --grid:#e2e8f0; --axis:#cbd5e1; --line:#e2e8f0;
+    --s1:#2563eb; --s2:#7c3aed; --s3:#059669;
+    --crit:#dc2626; --crit-text:#b91c1c;
+    --positive:#047857; --warning:#b45309; --link:#1d4ed8;
+    --code-bg:#0f172a; --shadow:0 1px 2px rgba(15,23,42,.06);
   }
 }
 :root[data-theme="light"]{
   color-scheme:light;
-  --bg:#ecebe6; --surface:#fcfcfb; --raise:#f0efea; --inset:rgba(11,11,11,.04); --thumb:#fcfcfb;
-  --ink:#0b0b0b; --ink2:#52514e; --muted:#6d6b65;
-  --grid:#e6e5de; --axis:#c3c2b7; --line:rgba(11,11,11,.10);
-  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
-  --crit:#d03b3b; --crit-text:#b02a2a;
-  --positive:#177449; --warning:#96580a; --link:#1f66c2;
+  --bg:#f4f6f9; --surface:#ffffff; --raise:#f8fafc; --inset:#f1f5f9; --thumb:#ffffff; --track:#e8edf3;
+  --ink:#0f172a; --ink2:#475569; --muted:#556070;
+  --grid:#e2e8f0; --axis:#cbd5e1; --line:#e2e8f0;
+  --s1:#2563eb; --s2:#7c3aed; --s3:#059669;
+  --crit:#dc2626; --crit-text:#b91c1c;
+  --positive:#047857; --warning:#b45309; --link:#1d4ed8;
+  --code-bg:#0f172a; --shadow:0 1px 2px rgba(15,23,42,.06);
 }
 
 /* Surface: a panel sits on the page, an inset sits in a panel. */
-.panel{background:var(--surface);border:0;border-radius:var(--r-panel);padding:14px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-panel);padding:16px;box-shadow:var(--shadow)}
 .inset{background:var(--inset);border:0;border-radius:var(--r-inset)}
 
 /* Segmented control: a group of buttons with one sliding thumb under the pressed button.
    ui.mjs adds the thumb and moves it. A group with no pressed button shows no thumb. */
-.seg{position:relative;display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:calc(var(--r-inset) + 3px);background:var(--inset)}
-.seg>button{position:relative;z-index:1;min-height:28px;min-width:28px;padding:0 10px;border:0;border-radius:var(--r-inset);background:none;color:var(--ink2);font:500 var(--text-ui) var(--font-ui);font-variant-numeric:tabular-nums;cursor:pointer;transition:color .15s}
+.seg{position:relative;display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:calc(var(--r-inset) + 3px);background:var(--track)}
+.seg>button{position:relative;z-index:1;min-height:28px;min-width:28px;padding:0 12px;border:0;border-radius:calc(var(--r-inset) - 1px);background:none;color:var(--ink2);font:500 var(--text-ui) var(--font-ui);font-variant-numeric:tabular-nums;cursor:pointer;transition:color .15s}
 .seg[hidden]{display:none}
-.seg>button[aria-pressed="true"]{color:var(--ink)}
+.seg>button[aria-pressed="true"]{color:var(--ink);font-weight:600}
 .seg>button:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
-.seg-thumb{position:absolute;top:3px;bottom:3px;left:0;width:var(--w,0);transform:translateX(var(--x,0));border-radius:var(--r-inset);background:var(--thumb);box-shadow:0 1px 2px rgba(0,0,0,.12);transition:transform var(--dur-ui) var(--ease-out),width var(--dur-ui) var(--ease-out)}
+.seg-thumb{position:absolute;top:3px;bottom:3px;left:0;width:var(--w,0);transform:translateX(var(--x,0));border-radius:calc(var(--r-inset) - 1px);background:var(--thumb);box-shadow:0 1px 2px rgba(0,0,0,.18);transition:transform var(--dur-ui) var(--ease-out),width var(--dur-ui) var(--ease-out)}
 @media (prefers-reduced-motion:reduce){.seg-thumb{transition:none}}
 
 /* Status pill: a tone, a dot, a short label. The label carries the meaning; the colour only repeats it. */
-.pill{--tone:var(--muted);display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:2px 8px;border-radius:var(--r-pill);background:color-mix(in oklab,var(--tone) 14%,transparent);color:var(--ink);font:500 12px/1.5 var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{--tone:var(--muted);display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:2px 8px;border-radius:var(--r-pill);background:color-mix(in oklab,var(--tone) 13%,transparent);color:var(--tone);font:600 12px/1.5 var(--font-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pill::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--tone)}
 .pill[data-tone="positive"]{--tone:var(--positive)}
 .pill[data-tone="warning"]{--tone:var(--warning)}
 .pill[data-tone="negative"]{--tone:var(--crit-text)}
 .pill[data-tone="info"]{--tone:var(--s1)}
 .pill[data-tone="neutral"]{--tone:var(--ink2)}
+.pill:not([data-tone]){color:var(--ink2)}
 
 /* Stat grid: one tile per figure, label above, value in mono. */
-.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:6px}
-.stat{min-width:0;padding:10px 12px;border-radius:var(--r-inset);background:var(--surface)}
-.stat dt{font:500 var(--text-caption)/1.4 var(--font-ui);color:var(--muted);text-wrap:balance}
-.stat dd{margin:4px 0 0;font:500 18px var(--font-mono);font-variant-numeric:tabular-nums}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat{min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--surface);box-shadow:var(--shadow)}
+.stat dt{font:600 11px/1.4 var(--font-ui);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);text-wrap:balance}
+.stat dd{margin:6px 0 0;font:700 22px/1.2 var(--font-mono);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 
 /* Term: a "?" next to a term, and its definition in a native popover. */
 .term{position:relative;display:inline-grid;place-items:center;width:18px;height:18px;margin-inline-start:4px;padding:0;border:0;border-radius:var(--r-pill);background:var(--inset);color:var(--ink2);font:500 12px/1 var(--font-mono);vertical-align:middle;cursor:pointer}
@@ -83,7 +87,7 @@
 /* The label buttons of the "Correcteurs" panel: a pressed button is the verdict of the person. */
 .ev-labels{display:inline-flex;gap:4px;align-items:center;margin-left:6px;vertical-align:middle}
 .ev-lb{min-height:28px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-inset);background:none;color:var(--ink2);font:500 12px var(--font-ui);cursor:pointer}
-.ev-lb[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ev-lb[aria-pressed="true"]{background:color-mix(in oklab,var(--positive) 14%,var(--surface));color:var(--positive);border-color:color-mix(in oklab,var(--positive) 45%,transparent)}
 .ev-lb[aria-busy="true"]{opacity:.6;cursor:progress}
 .ev-lb:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 .ev-reason{max-width:16em;min-height:28px;padding:0 6px;border:1px solid var(--line);border-radius:var(--r-inset);background:var(--surface);color:var(--ink2);font:500 12px var(--font-ui);cursor:pointer}
@@ -114,7 +118,7 @@ small{font-size:var(--text-caption)}
 @media (hover:hover) and (pointer:fine){
   .seg>button:hover,.term:hover{color:var(--ink)}
   .ev-lb:hover{color:var(--ink);border-color:var(--axis)}
-  .ev-lb[aria-pressed="true"]:hover{color:var(--bg);border-color:var(--ink)}
+  .ev-lb[aria-pressed="true"]:hover{color:var(--positive)}
 }
 /* A glossary popover grows from its trigger. */
 .gloss{transition:opacity var(--dur-ui) var(--ease-out),transform var(--dur-ui) var(--ease-out),overlay var(--dur-ui) allow-discrete,display var(--dur-ui) allow-discrete;transform-origin:top left}
