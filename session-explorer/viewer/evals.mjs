@@ -673,8 +673,12 @@ export function renderCampaign(campaign, evals = {}) {
  * A spreadsheet opens it as is. The view builds the rows from the table the person sees.
  */
 export function toCsv(rows) {
+	// A cell can hold text that an agent wrote. A spreadsheet runs a field that starts with = + - @ as a formula,
+	// so such a field gets a quote in front. A plain number such as -0.5 or +12 % stays as it is.
+	const number = /^[-+]?\d[\d.,\s]*(%|\$|s|k|min)?$/;
 	const field = (value) => {
-		const text = String(value ?? '');
+		let text = String(value ?? '');
+		if (/^[=+\-@\t\r]/.test(text) && !number.test(text)) text = "'" + text;
 		return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
 	};
 	return rows.map((row) => row.map(field).join(',')).join('\r\n') + '\r\n';
