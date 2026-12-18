@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 
 import { findingKey } from '../core/labels.ts';
-import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, niceMax, renderDistribution, progressText, renderGraders, renderPatch, renderQueueStatus, runProgress, renderRuns, renderWatch, testShares } from '../session-explorer/viewer/evals.mjs';
+import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, niceMax, renderDistribution, progressText, renderGraders, renderPatch, renderQueueStatus, runProgress, renderRuns, renderWatch, testShares, toCsv } from '../session-explorer/viewer/evals.mjs';
 
 const spread = (values: number[]) => {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -550,4 +550,8 @@ test('renderDistribution: a strip per config and metric, the median, filled and 
 	assert.match(html, /data-state="fail" style="left:60\.00%/, 'cost 3 on an axis to 5');
 	assert.doesNotMatch(html, /Appels/, 'a metric with no value has no figure');
 	assert.equal(renderDistribution({ configs: [], runs: [] }), '');
+});
+
+test('toCsv: quotes a field with a comma, a quote or a line break, and ends each row with CRLF', () => {
+	assert.equal(toCsv([['run', 'cost'], ['base-1', '0,81 $'], ['say "hi"', 'a\nb'], [undefined, 3]]), 'run,cost\r\nbase-1,"0,81 $"\r\n"say ""hi""","a\nb"\r\n,3\r\n');
 });
