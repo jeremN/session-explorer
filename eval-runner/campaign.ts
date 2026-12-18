@@ -525,7 +525,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 			const spec = { ...prepared.spec, budget: { ...prepared.spec.budget, ...(left === undefined ? {} : { gradersUsd: left }) } };
 			const { spentUsd } = await gradeRuns({ evalId: prepared.evalId, evalDir: prepared.evalDir, baseSha: prepared.baseSha, spec, runs: state.runs, mirror: prepared.mirror, imageId: prepared.imageId }, { exec: guarded, docker: options.docker });
 			gradersSpent += spentUsd;
-			saveEval(prepared, state.runs, state.spent);
+			saveEval(prepared, state.runs, state.spent, state.replaced);
 		}
 	}
 
