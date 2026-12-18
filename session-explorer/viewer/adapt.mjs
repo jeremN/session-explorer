@@ -150,3 +150,19 @@ export function adapt(row, data) {
 		taskOf
 	};
 }
+
+/**
+ * The events cut into runs of one task each, in order: [{ task, from, to }], from and to as event indexes, to included.
+ * task is undefined for a run outside every tracer task. The timeline list shows one group per run: the session has
+ * no phase field, so the tasks of the tracer are the only cut that the data carries.
+ */
+export function taskRuns(ev, taskOf) {
+	const runs = [];
+	ev.forEach((event, index) => {
+		const task = taskOf(event);
+		const last = runs.at(-1);
+		if (last && last.task === task) last.to = index;
+		else runs.push({ task, from: index, to: index });
+	});
+	return runs;
+}

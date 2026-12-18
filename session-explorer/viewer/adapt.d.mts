@@ -10,3 +10,4 @@ export declare const rulesText: any;
 export declare const esc: any;
 export declare const packLanes: any;
 export declare const adapt: (...args: any[]) => { [key: string]: any; llms: any[]; subs: any[] };
+export declare const taskRuns: (ev: any[], taskOf: (event: any) => any) => { task: any; from: number; to: number }[];
