@@ -6,16 +6,28 @@
 <title>Session Explorer</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="ui.css">
+<script>try{const t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
 <style>
 /* Layout: session picker in the header, activity map + inspector on top, replay timeline across the full width below.
    Dark-first (observability tool). Tokens and primitives (panel, inset, seg, pill, stat) live in ui.css. */
 *{box-sizing:border-box}
-body{margin:0;padding-inline:16px;padding-block:18px 48px;background:var(--bg);color:var(--ink);font:400 14px/1.45 var(--font-ui)}
+body{margin:0;overflow-x:clip;padding-inline:16px;padding-block:18px 48px;background:var(--bg);color:var(--ink);font:400 14px/1.45 var(--font-ui)}
 button{font:inherit;color:inherit}
 .wrap{display:flex;flex-direction:column;gap:18px}
-.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.top h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.01em}
-.badge{font:500 12px var(--font-mono);color:var(--muted);border:1px solid var(--axis);border-radius:var(--r-pill);padding:2px 10px}
+.top{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;align-items:center;gap:10px 12px;margin:-18px -16px 0;padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.top>h1{grid-area:1/1}
+.top>[aria-label="Univers"]{grid-area:1/2}
+.top>#badge{grid-area:1/4;justify-self:end}
+.top>#themeSeg{grid-area:1/5}
+.top>#tabsObservation,.top>#tabsEvaluations{grid-area:2/1/3/3;justify-self:start}
+.top>#picker{grid-area:2/3/3/6;max-width:none}
+@media (max-width:760px){.top{grid-template-columns:minmax(0,1fr) auto}.top>h1{grid-area:1/1}.top>#themeSeg{grid-area:1/2}.top>[aria-label="Univers"]{grid-area:2/1/3/3}.top>#tabsObservation,.top>#tabsEvaluations{grid-area:3/1/4/3}.top>#badge{grid-area:4/1/5/3;justify-self:start}.top>#picker{grid-area:5/1/6/3}}
+.top h1{display:flex;align-items:center;gap:10px;margin:0 8px 0 0;font:700 15px/1 var(--font-ui);letter-spacing:-.02em}
+.brand-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--s1);color:#fff}
+.brand-mark svg{width:16px;height:16px;display:block}
+.theme-seg>button{padding:0 8px}
+.theme-seg svg{width:14px;height:14px;display:block}
+.badge{font:400 12px var(--font-mono);color:var(--muted);border:1px solid var(--line);background:var(--raise);border-radius:var(--r-pill);padding:3px 8px}
 .panel h3{margin:0 0 10px;font:600 var(--text-heading)/1.3 var(--font-ui);color:var(--ink)}
 .picker{position:relative;flex:1 1 420px;max-width:760px;min-width:0}
 .picker ol{transform-origin:top center;transition:opacity 100ms var(--ease-out),transform 100ms var(--ease-out),display 100ms allow-discrete,overlay 100ms allow-discrete}
@@ -309,7 +321,7 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
 <body>
 <div class="wrap">
   <header class="top">
-    <h1>Session Explorer</h1>
+    <h1><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></span>Session Explorer</h1>
     <p id="viewAnnounce" class="sr-only" role="status"></p>
     <nav class="picker" id="picker" aria-label="Sessions">
       <div class="find">
@@ -345,6 +357,10 @@ summary{cursor:pointer;font:500 12px var(--font-mono);letter-spacing:.04em;color
       <button type="button" data-view="running" id="tabRunning" aria-pressed="false" hidden>En cours</button>
     </div>
     <span class="badge" id="badge"></span>
+    <div class="seg theme-seg" role="group" aria-label="Thème" id="themeSeg">
+      <button type="button" data-theme-set="light" aria-pressed="false" aria-label="Thème clair"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+      <button type="button" data-theme-set="dark" aria-pressed="false" aria-label="Thème sombre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg></button>
+    </div>
   </header>
     <main id="viewLaunch" class="la-view" hidden></main>
     <main id="viewRunning" class="la-view" hidden></main>
@@ -1400,7 +1416,19 @@ async function selectSession(k,at){
   renderHead();renderErrors();renderTasks();renderTable();renderLegend();buildGraph();
   readColors();layoutTL();update();
 }
-function themeChanged(){readColors();schedule()}
+function themeChanged(){readColors();schedule();syncThemeSeg()}
+// The theme follows the system until the person picks one; the pick is kept in localStorage.
+const darkQuery=matchMedia('(prefers-color-scheme: dark)');
+function syncThemeSeg(){
+  const now=document.documentElement.dataset.theme||(darkQuery.matches?'dark':'light');
+  for(const b of document.querySelectorAll('#themeSeg [data-theme-set]'))b.setAttribute('aria-pressed',String(b.dataset.themeSet===now));
+}
+$('#themeSeg').addEventListener('click',e=>{
+  const b=e.target.closest('[data-theme-set]');if(!b)return;
+  document.documentElement.dataset.theme=b.dataset.themeSet;
+  try{localStorage.setItem('theme',b.dataset.themeSet)}catch{}
+});
+syncThemeSeg();
 new ResizeObserver(()=>{if(S){layoutTL();schedule()}}).observe($('#tlwrap'));
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeChanged);
 new MutationObserver(themeChanged).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
