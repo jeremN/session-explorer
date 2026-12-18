@@ -323,6 +323,20 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 		const busy = live();
 		if (busy) throw new LaunchError(409, `une campagne tourne déjà : ${busy.id}`);
 		const startedAt = new Date().toISOString();
+		if (isObject(body) && body.rerun === true) {
+			const id = rerunOf(body);
+			if ((body as { key?: unknown }).key !== keyOfRerun(id)) return bad('la campagne a changé : recalculez le maximum');
+			if (runsElsewhere(script, id)) throw new LaunchError(409, `un autre processus exécute déjà cette campagne : ${id}`);
+			slot = { id, startedAt };
+			try {
+				mkdirSync(files, { recursive: true });
+				rmSync(join(campaigns, id, 'stop'), { force: true });
+				return await launch(id, ['--resume', join(campaigns, id), '--rerun']);
+			} catch (error) {
+				slot = undefined;
+				throw error;
+			}
+		}
 		if (isObject(body) && 'resume' in body) {
 			const id = body.resume;
 			if (typeof id !== 'string' || !ID.test(id) || !resumable(id)) return bad('resume : cette campagne ne se reprend pas');
@@ -356,24 +370,42 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 		}
 	};
 
+	// A rerun (campaign.ts --resume --rerun) of a campaign that does not run. Its key is the state of the campaign: a
+	// start after the campaign changed must measure again.
+	const rerunOf = (body: Record<string, unknown>) => {
+		const id = body.resume;
+		if (typeof id !== 'string' || !ID.test(id) || !readSaved(id)) return bad('resume : campagne inconnue');
+		if (live()?.id === id || readSaved(id)?.status === 'running') throw new LaunchError(409, `la campagne tourne : ${id}`);
+		return id;
+	};
+	const keyOfRerun = (id: string) => createHash('sha256').update(`rerun\0${id}\0${JSON.stringify(readSaved(id))}`).digest('hex');
+	const dryRun = async (args: string[]) => {
+		const child = spawn(process.execPath, [script, ...args, '--dry-run', '--json', '--out', outDir], { stdio: ['ignore', 'pipe', 'pipe'], timeout: PLAN_TIMEOUT_MS });
+		let out = '';
+		let err = '';
+		child.stdout!.setEncoding('utf8').on('data', (text: string) => (out += text));
+		child.stderr!.setEncoding('utf8').on('data', (text: string) => (err += text));
+		const code = await new Promise<number | null>((done, failed) => {
+			child.once('error', failed);
+			child.once('close', done);
+		});
+		if (code !== 0) return bad(err.split('\n\nUsage:')[0].trim().slice(0, 500) || `campaign.ts s'est arrêté (code ${code ?? 'inconnu'})`);
+		const { runs, maxUsd, gradersUsd } = JSON.parse(out.trim().split('\n').at(-1)!) as Plan;
+		return { runs, maxUsd, gradersUsd };
+	};
+
 	const plan = async (body: unknown): Promise<Plan> => {
+		if (isObject(body) && body.rerun === true) {
+			const id = rerunOf(body);
+			const key = keyOfRerun(id);
+			return { ...(await dryRun(['--resume', join(campaigns, id), '--rerun'])), key };
+		}
 		const campaign = campaignOf(body, suites());
 		const dir = mkdtempSync(join(tmpdir(), 'launcher-plan-'));
 		try {
 			const file = join(dir, 'campaign.json');
 			writeFileSync(file, JSON.stringify(campaign));
-			const child = spawn(process.execPath, [script, file, '--dry-run', '--json', '--out', outDir], { stdio: ['ignore', 'pipe', 'pipe'], timeout: PLAN_TIMEOUT_MS });
-			let out = '';
-			let err = '';
-			child.stdout!.setEncoding('utf8').on('data', (text: string) => (out += text));
-			child.stderr!.setEncoding('utf8').on('data', (text: string) => (err += text));
-			const code = await new Promise<number | null>((done, failed) => {
-				child.once('error', failed);
-				child.once('close', done);
-			});
-			if (code !== 0) return bad(err.split('\n\nUsage:')[0].trim().slice(0, 500) || `campaign.ts s'est arrêté (code ${code ?? 'inconnu'})`);
-			const { runs, maxUsd, gradersUsd } = JSON.parse(out) as Plan;
-			return { runs, maxUsd, gradersUsd, key: keyOfCampaign(campaign) };
+			return { ...(await dryRun([file])), key: keyOfCampaign(campaign) };
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -420,5 +452,5 @@ export function createLauncher({ suites, outDir, spawn = nodeSpawn, script = joi
 		}
 	};
 
-	return { keyOf: (body) => keyOfCampaign(campaignOf(body, suites())), plan, start, current, stop, close };
+	return { keyOf: (body) => (isObject(body) && body.rerun === true ? keyOfRerun(rerunOf(body)) : keyOfCampaign(campaignOf(body, suites()))), plan, start, current, stop, close };
 }

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 
 import { findingKey } from '../core/labels.ts';
-import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, niceMax, renderDistribution, progressText, renderGraders, renderPatch, renderQueueStatus, runProgress, renderRuns, renderWatch, testShares, toCsv, renderAB, renderRecheck } from '../session-explorer/viewer/evals.mjs';
+import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, niceMax, renderDistribution, progressText, renderGraders, renderPatch, renderQueueStatus, runProgress, renderRuns, renderWatch, testShares, toCsv, renderAB, renderRecheck, renderRerun } from '../session-explorer/viewer/evals.mjs';
 
 const spread = (values: number[]) => {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -577,4 +577,16 @@ test('renderRecheck: a panel only when a run failed its check for an infra reaso
 	const html = renderRecheck({ runs: [{ id: 'a', status: 'ok', acceptance: { infra: true } }, { id: 'c', status: 'error', acceptance: { infra: true } }] });
 	assert.match(html, /Revérifier 2 runs/);
 	assert.match(html, /\(a, c\)/);
+});
+
+test('renderRerun: transient errors and budget skips of a campaign that does not run; never a failed check or a timeout', () => {
+	const evals = {
+		alpha: { runs: [{ id: 'base-1', status: 'error', transient: true }, { id: 'base-2', status: 'error' }, { id: 'base-3', status: 'timeout' }, { id: 'base-4', status: 'ok', acceptance: { passed: false } }] },
+		beta: { runs: [{ id: 'terse-1', status: 'skipped', note: 'the campaign budget would pass' }, { id: 'terse-2', status: 'skipped', note: 'other' }] }
+	};
+	const html = renderRerun({ id: 'c1', status: 'done' }, evals);
+	assert.match(html, /2 runs \(alpha base-1, beta terse-1\)/);
+	assert.match(html, /data-campaign="c1"/);
+	assert.equal(renderRerun({ id: 'c1', status: 'running' }, evals), '');
+	assert.equal(renderRerun({ id: 'c1', status: 'done' }, { alpha: { runs: [{ id: 'x', status: 'timeout' }] } }), '');
 });

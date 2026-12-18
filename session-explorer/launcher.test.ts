@@ -140,6 +140,7 @@ const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : un
 const mode = process.env.FAKE_CAMPAIGN;
 if (args.includes('--dry-run')) {
 	if (mode === 'fail') { console.error('spec.task.repo: no such repository\\n\\nUsage: node campaign.ts'); process.exit(2); }
+	if (value('--resume')) { console.log('cloning'); console.log(JSON.stringify({ id: basename(value('--resume')), runs: args.includes('--rerun') ? 2 : 0, maxUsd: 1.2, gradersUsd: 0 })); process.exit(0); }
 	const file = JSON.parse(readFileSync(args[0], 'utf8'));
 	console.log(JSON.stringify({ id: 'x', runs: file.specs.length * file.configs.length * file.runs, maxUsd: 7, gradersUsd: null }));
 	process.exit(0);
@@ -414,4 +415,24 @@ test('concurrency and retries reach the campaign file, and change the key of the
 	const saved = JSON.parse(readFileSync(join(out, 'campaigns', 'launcher', `${id}.json`), 'utf8'));
 	assert.deepEqual([saved.concurrency, saved.retries, saved.budget.usd], [4, 2, 8.4]);
 	await until(() => !launcher.current().running);
+});
+
+test('rerun: a done campaign is measured with --rerun, and starts only with the key of that plan', async () => {
+	const { launcher, calls, out } = launched('done');
+	const { id } = await launcher.start(planned(launcher));
+	await until(() => !launcher.current().running);
+	const rerun = { resume: id, rerun: true };
+	const plan = await launcher.plan(rerun);
+	assert.deepEqual([plan.runs, plan.maxUsd, plan.key], [2, 1.2, launcher.keyOf(rerun)]);
+	assert.deepEqual(calls.at(-1)!.slice(1), ['--resume', join(out, 'campaigns', id), '--rerun', '--dry-run', '--json', '--out', out]);
+	await assert.rejects(launcher.start(rerun), status(400));
+	await assert.rejects(launcher.start({ ...rerun, key: 'other' }), status(400));
+	for (const bad of [{ resume: '../x', rerun: true }, { resume: '20200101-000000-none', rerun: true }]) await assert.rejects(launcher.plan(bad), status(400));
+	await launcher.start({ ...rerun, key: plan.key });
+	assert.deepEqual(calls.at(-1)!.slice(1), ['--resume', join(out, 'campaigns', id), '--rerun', '--out', out]);
+	await until(() => !launcher.current().running);
+	// The campaign changed since the plan (a real run writes its time and results): the old key no longer starts it.
+	const saved = join(out, 'campaigns', id, 'campaign.json');
+	writeFileSync(saved, JSON.stringify({ ...JSON.parse(readFileSync(saved, 'utf8')), spent: 9 }));
+	await assert.rejects(launcher.start({ ...rerun, key: plan.key }), status(400));
 });

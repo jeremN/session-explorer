@@ -1,5 +1,5 @@
 // Campaign: several specs (tasks) under several configs, with one budget, one reference config and a report.
-// Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
+// Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir> [--rerun]] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
 // Exit codes: 0 done (or --help, or a dry run), 1 a run failed to start or an I/O error, 2 invalid file or arguments, 130 stopped by Ctrl-C.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,7 +28,7 @@ import { z } from 'zod';
 import { parseOrThrow } from '../core/zod.ts';
 import { CAMPAIGN, CAMPAIGNS } from '../core/schema.ts';
 
-const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir>] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
+const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [--json]] [--no-grade] [--id <id>] [--resume <campaignDir> [--rerun]] [--keep] [--claude <path>] [--codex <path>] [--opencode <path>] [--grok <path>] [--docker <path>] [--out <dir>]
 
   <campaign.json>  the campaign: the specs, the configs, the reference, the runs, the order and the budget
   --dry-run        validate the file and print the planned runs. Starts no agent and writes nothing.
@@ -37,6 +37,9 @@ const USAGE = `Usage: node eval-runner/campaign.ts <campaign.json> [--dry-run [-
   --id ID          the id of the campaign, YYYYMMDD-HHMMSS-<name>, and its folder. Not with --resume.
   --no-grade       do not run the graders of the specs after the runs. eval-runner/grade.ts runs them later.
   --resume DIR     run again the runs of the campaign directory DIR that are missing or interrupted. The file is optional.
+  --rerun          with --resume: also run again the runs that failed for a reason outside the agent: a transient agent
+                   error (transient: true) and a run that the budget skipped. The old record moves to "replaced" in
+                   eval.json. A failed check and a timeout are results: they never run again.
   --keep           keep the clone of every run
   --claude P       the claude executable (default: claude)
   --codex P        the codex executable (default: codex)
@@ -159,7 +162,7 @@ export function planCampaign(specs: { name: string }[], configs: string[], runs:
 	return all.filter((entry) => !skip.has(entry.key));
 }
 
-type CliOptions = { file?: string; resume?: string; id?: string; dryRun: boolean; json: boolean; noGrade: boolean; keep: boolean; bin: Options['bin']; docker: string; out: string };
+type CliOptions = { file?: string; resume?: string; rerun?: boolean; id?: string; dryRun: boolean; json: boolean; noGrade: boolean; keep: boolean; bin: Options['bin']; docker: string; out: string };
 
 function parseArgs(argv: string[]): CliOptions | 'help' {
 	const options: CliOptions = { dryRun: false, json: false, noGrade: false, keep: false, bin: { claude: 'claude', codex: 'codex', opencode: 'opencode', grok: 'grok' }, docker: 'docker', out: join(import.meta.dirname, 'out') };
@@ -177,6 +180,7 @@ function parseArgs(argv: string[]): CliOptions | 'help' {
 		else if (flag === '--no-grade') options.noGrade = true;
 		else if (flag === '--keep') options.keep = true;
 		else if (flag === '--resume') options.resume = resolve(value());
+		else if (flag === '--rerun') options.rerun = true;
 		else if (flag === '--claude') options.bin.claude = value();
 		else if (flag === '--codex') options.bin.codex = value();
 		else if (flag === '--opencode') options.bin.opencode = value();
@@ -189,6 +193,7 @@ function parseArgs(argv: string[]): CliOptions | 'help' {
 	}
 	if (!options.file && !options.resume) throw new SpecError('<campaign.json>: required');
 	if (options.json && !options.dryRun) throw new SpecError('--json: only with --dry-run');
+	if (options.rerun && !options.resume) throw new SpecError('--rerun: only with --resume');
 	if (options.id !== undefined) {
 		if (options.resume) throw new SpecError('--id: not with --resume, which keeps the id of the campaign');
 		if (!/^[0-9]{8}-[0-9]{6}-[a-z0-9-]+$/.test(options.id)) throw new SpecError('--id: must match YYYYMMDD-HHMMSS-[a-z0-9-]+');
@@ -225,6 +230,10 @@ type Saved = {
 const dollars = (value: number) => Math.round(value * 100) / 100;
 const stamp = (now = new Date()) => now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
 const BUDGET_NOTE = 'the campaign budget would pass';
+// A run whose failure says nothing about the agent: an outage of its API or a signal, or a start that the budget
+// refused. --rerun takes these. A failed check and a timeout are results and never run again.
+// Spec: docs/superpowers/specs/2026-12-18-rerun-failures-design.md.
+export const rerunnable = (run: RunRecord) => (run.status === 'error' && run.transient === true) || (run.status === 'skipped' && run.note === BUDGET_NOTE);
 
 function readSaved(dir: string): Saved {
 	const file = join(dir, 'campaign.json');
@@ -255,7 +264,7 @@ function writeCampaignIndex(out: string) {
 export type Hooks = { signal?: AbortSignal; backoffMs?: number; startedAt?: number };
 
 // One spec of the campaign while it runs.
-type SpecState = { prepared: Prepared; runs: RunRecord[]; spent: number; costs: number[] };
+type SpecState = { prepared: Prepared; runs: RunRecord[]; replaced: RunRecord[]; spent: number; costs: number[] };
 
 export async function runCampaign(argv: string[], exec: Exec = realExec, { signal: outer, backoffMs = 5000, startedAt = Date.now() }: Hooks = {}): Promise<number> {
 	// The login token of a Claude container leaves the environment before any command starts (see container.ts).
@@ -310,12 +319,19 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 		const evalId = `${campaignId}-${spec.name}`;
 		const prepared = await prepareEval(exec, spec, options, { evalId, evalDir: join(campaignDir, spec.name), baseSha: previous?.specs[position].baseSha, cache: false });
 		if ('code' in prepared) return prepared.code;
-		// Records of an earlier start stay, except the interrupted ones: those run again.
+		// Records of an earlier start stay, except the interrupted ones: those run again. With --rerun, the outages run
+		// again too, and their records move to `replaced`.
 		let runs: RunRecord[] = [];
+		let replaced: RunRecord[] = [];
 		if (previous) {
 			try {
-				const saved = JSON.parse(readFileSync(join(prepared.evalDir, 'eval.json'), 'utf8')) as { runs: RunRecord[]; checkImage?: string };
+				const saved = JSON.parse(readFileSync(join(prepared.evalDir, 'eval.json'), 'utf8')) as { runs: RunRecord[]; checkImage?: string; replaced?: RunRecord[] };
 				runs = saved.runs.filter((run) => run.status !== 'interrupted');
+				replaced = saved.replaced ?? [];
+				if (cli.rerun) {
+					replaced = [...replaced, ...runs.filter(rerunnable)];
+					runs = runs.filter((run) => !rerunnable(run));
+				}
 				// Runs of two images are not comparable.
 				if (runs.length > 0 && saved.checkImage !== prepared.imageId) {
 					console.error(`${spec.name}: the image ${spec.task.container?.image ?? '(none)'} changed since the campaign started. Put the image back, or start a new campaign.`);
@@ -325,7 +341,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 				runs = [];
 			}
 		}
-		states.set(spec.name, { prepared, runs, spent: 0, costs: [] });
+		states.set(spec.name, { prepared, runs, replaced, spent: 0, costs: [] });
 	}
 	const specsOf = campaign.specs.map(({ spec }) => spec);
 	const have = new Set([...states.entries()].flatMap(([name, state]) => state.runs.map((run) => `${name}/${run.id}`)));
@@ -414,7 +430,7 @@ export async function runCampaign(argv: string[], exec: Exec = realExec, { signa
 	};
 	const save = (name: string) => {
 		const state = states.get(name)!;
-		saveEval(state.prepared, state.runs, state.spent);
+		saveEval(state.prepared, state.runs, state.spent, state.replaced);
 	};
 	for (const name of states.keys()) save(name);
 	writeCampaign('running');

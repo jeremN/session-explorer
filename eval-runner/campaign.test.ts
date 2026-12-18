@@ -351,6 +351,33 @@ test('a transient failure that no retry replaced is marked on its record; a fail
 	assert.ok(runs.filter((run) => run.status === 'ok').every((run) => run.transient === undefined));
 });
 
+test('--rerun: a transient error runs again and its record moves to replaced; a failure of the agent stays', async () => {
+	const out = join(root, 'out-rerun');
+	// Call 1 hits an overloaded API (transient), call 2 a bad flag (the agent fails): no retry, so both records stay.
+	const first = spy((number, options) =>
+		number === 1 ? { result: { code: 1, stdout: '', stderr: 'API Error: 529 overloaded_error', timedOut: false } } : number === 2 ? { result: { code: 1, stdout: '', stderr: 'bad flag', timedOut: false } } : options
+	);
+	await quiet(() => runCampaign(argv(campaignFile('rerun', { specs: [specFile('alpha')], runs: 1 }), out), first.exec, { backoffMs: 1 }));
+	const dir = campaignDirOf(out);
+	const before = readJson(join(dir, 'alpha', 'eval.json')).runs as { id: string; status: string; transient?: true }[];
+	const outage = before.find((run) => run.transient)!;
+	const broken = before.find((run) => run.status === 'error' && !run.transient)!;
+
+	assert.equal((await quiet(() => runCampaign(['--rerun', '--claude', FAKE, '--out', out], spy().exec))).result, 2);
+	const plan = await quiet(() => runCampaign(['--resume', dir, '--rerun', '--dry-run', '--json', '--claude', FAKE, '--out', out], spy().exec));
+	assert.equal(JSON.parse(plan.out.trim().split('\n').at(-1)!).runs, 1);
+	assert.deepEqual(readJson(join(dir, 'alpha', 'eval.json')).runs, before, 'a dry run writes nothing');
+
+	const second = spy();
+	const resumed = await quiet(() => runCampaign(['--resume', dir, '--rerun', '--claude', FAKE, '--out', out], second.exec));
+	assert.equal(resumed.result, 0, resumed.out);
+	assert.equal(second.agents().length, 1);
+	const after = readJson(join(dir, 'alpha', 'eval.json'));
+	assert.deepEqual(after.replaced.map((run: { id: string }) => run.id), [outage.id]);
+	assert.equal(after.runs.find((run: { id: string }) => run.id === outage.id).status, 'ok');
+	assert.equal(after.runs.find((run: { id: string }) => run.id === broken.id).status, 'error');
+});
+
 test('an abort: queued runs never start, running ones are killed, and campaign.json says so', async () => {
 	const out = join(root, 'out-abort');
 	const controller = new AbortController();
