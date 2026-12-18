@@ -21,6 +21,7 @@ a{color:var(--link)}
 .top>.top-end{grid-area:1/4/2/6;justify-self:end;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
 .share{min-height:30px;font-size:var(--text-caption)}
 .share svg{width:14px;height:14px;fill:none}
+.export{float:right;margin:-4px 0 0 8px;font-weight:500}
 @media (max-width:760px){.share span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 .qwrap{position:relative;flex:1 1 160px;min-width:0;display:flex}
 .qwrap input{flex:1;padding-right:52px}
@@ -495,7 +496,7 @@ import { pill, stat, wireSeg } from './ui.mjs';
 import { mountLaunch } from './launch.mjs';
 import { renderGlossary } from './glossary.mjs';
 import { renderHits } from './search.mjs';
-import { editsPaths, evalPath, findingText, labelledRuns, progressText, runProgress, renderCampaign, renderPatch, renderCampaignList, renderEval, renderEvalOptions, renderQueueStatus, renderWatch } from './evals.mjs';
+import { editsPaths, evalPath, findingText, labelledRuns, progressText, runProgress, toCsv, renderCampaign, renderPatch, renderCampaignList, renderEval, renderEvalOptions, renderQueueStatus, renderWatch } from './evals.mjs';
 document.querySelectorAll('.seg').forEach(wireSeg);
 const $=s=>document.querySelector(s);
 const pad=n=>String(n).padStart(2,'0');
@@ -1468,6 +1469,29 @@ $('#themeSeg').addEventListener('click',e=>{
   try{localStorage.setItem('theme',b.dataset.themeSet)}catch{}
 });
 syncThemeSeg();
+// Export: a panel with a table of figures gets a button that saves the table as CSV, as the person sees it.
+// innerText skips the content of a closed disclosure. The labelling table is left out: its cells hold controls.
+const EXPORTABLE='table.ev-runs,table.ev-compare,table.ev-campaign,.wtbl table';
+function exportName(table){
+  const view=VIEW==='waste'?'gaspillage':VIEW;
+  const what=table.closest('section')?.querySelector('h3')?.firstChild?.textContent?.trim()||'tableau';
+  const id=VIEW==='evals'?(location.hash.includes('/')?location.hash.split('/').pop():EVAL_ID||''):'';
+  return [view,id,what].filter(Boolean).join('-').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'.csv';
+}
+function addExports(root){
+  for(const table of root.querySelectorAll(EXPORTABLE)){
+    const panel=table.closest('section,.panel');const h=panel?.querySelector('h3');
+    if(!h||h.querySelector('.export'))continue;
+    const b=document.createElement('button');b.type='button';b.className='btn sm export';b.textContent='Exporter CSV';
+    b.addEventListener('click',()=>{
+      const rows=[...table.rows].filter(row=>!row.classList.contains('ev-diff-row')).map(row=>[...row.cells].map(cell=>(cell.tagName==='TH'?cell.textContent:cell.innerText).replace(/\s+/g,' ').trim()));
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+toCsv(rows)],{type:'text/csv;charset=utf-8'}));a.download=exportName(table);
+      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    });
+    h.appendChild(b);
+  }
+}
+for(const id of ['#viewEvals','#viewWaste'])new MutationObserver(()=>addExports($(id))).observe($(id),{childList:true,subtree:true});
 // ⌘K (Ctrl K off a Mac) opens the session picker from any view. A keyboard action: no animation (BY_KEYBOARD).
 const IS_MAC=/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent);
 if(!IS_MAC)$('#qKbd').textContent='Ctrl K';

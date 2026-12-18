@@ -667,3 +667,15 @@ export function renderCampaign(campaign, evals = {}) {
 	const note = 'Écart au regard de la config de référence (' + esc(report.reference) + '), intervalle à 95 % par rééchantillonnage (' + report.resamples + ' tirages). Réussite en points, coût médian en dollars, appels d\'outil en médiane ; p : test exact de Fisher (réussite) ou de permutation stratifié par tâche.';
 	return intro + renderVerdicts(report, evals) + evaluated + '<section class="panel"><h3>Comparaison à la référence</h3>' + termLine([['réussite', 'reussite'], ['référence', 'reference'], ['[IC 95 %]', 'ic95'], ['p', 'p'], ['constats par run', 'remarques'], ['puissance', 'puissance']]) + '<div class="ev-scroll"><table class="ev-table ev-campaign"><thead>' + head + '</thead><tbody>' + rows.join('') + '</tbody></table></div><p class="ev-legend">' + note + '</p></section>';
 }
+
+/**
+ * Rows as CSV text: one line per row, each field in double quotes when it holds a comma, a quote or a line break.
+ * A spreadsheet opens it as is. The view builds the rows from the table the person sees.
+ */
+export function toCsv(rows) {
+	const field = (value) => {
+		const text = String(value ?? '');
+		return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+	};
+	return rows.map((row) => row.map(field).join(',')).join('\r\n') + '\r\n';
+}

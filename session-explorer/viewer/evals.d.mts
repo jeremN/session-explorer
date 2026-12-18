@@ -22,3 +22,4 @@ export declare const renderWatch: any;
 export declare const evalPath: any;
 export declare const renderCampaignList: any;
 export declare const renderCampaign: any;
+export function toCsv(rows: unknown[][]): string;
