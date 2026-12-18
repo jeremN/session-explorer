@@ -8,10 +8,10 @@
   --bg:#0b0f17; --surface:#111827; --raise:#182234; --inset:#182234; --thumb:#111827; --track:#1e293b;
   --ink:#f8fafc; --ink2:#94a3b8; --muted:#8a97ac;
   --grid:#1f2937; --axis:#334155; --line:#1f2937;
-  --s1:#3b82f6; --s2:#a78bfa; --s3:#10b981;
+  --s1:#3b82f6; --s2:#e8702a; --s3:#10b981;
   --crit:#ef4444; --crit-text:#f87171;
   --positive:#10b981; --warning:#f59e0b; --link:#60a5fa;
-  --code-bg:#070b12; --shadow:0 1px 2px rgba(0,0,0,.3);
+  --code-bg:#070b12; --accent:#2563eb; --shadow:0 1px 2px rgba(0,0,0,.3);
   --r-panel:12px; --r-inset:8px; --r-pill:6px;
   --font-ui:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;
   --font-mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
@@ -28,10 +28,10 @@
     --bg:#f4f6f9; --surface:#ffffff; --raise:#f8fafc; --inset:#f1f5f9; --thumb:#ffffff; --track:#e8edf3;
     --ink:#0f172a; --ink2:#475569; --muted:#556070;
     --grid:#e2e8f0; --axis:#cbd5e1; --line:#e2e8f0;
-    --s1:#2563eb; --s2:#7c3aed; --s3:#059669;
+    --s1:#2563eb; --s2:#d9601f; --s3:#059669;
     --crit:#dc2626; --crit-text:#b91c1c;
-    --positive:#047857; --warning:#b45309; --link:#1d4ed8;
-    --code-bg:#0f172a; --shadow:0 1px 2px rgba(15,23,42,.06);
+    --positive:#047857; --warning:#9a4a07; --link:#1d4ed8;
+    --code-bg:#0f172a; --accent:#2563eb; --shadow:0 1px 2px rgba(15,23,42,.06);
   }
 }
 :root[data-theme="light"]{
@@ -39,10 +39,10 @@
   --bg:#f4f6f9; --surface:#ffffff; --raise:#f8fafc; --inset:#f1f5f9; --thumb:#ffffff; --track:#e8edf3;
   --ink:#0f172a; --ink2:#475569; --muted:#556070;
   --grid:#e2e8f0; --axis:#cbd5e1; --line:#e2e8f0;
-  --s1:#2563eb; --s2:#7c3aed; --s3:#059669;
+  --s1:#2563eb; --s2:#d9601f; --s3:#059669;
   --crit:#dc2626; --crit-text:#b91c1c;
-  --positive:#047857; --warning:#b45309; --link:#1d4ed8;
-  --code-bg:#0f172a; --shadow:0 1px 2px rgba(15,23,42,.06);
+  --positive:#047857; --warning:#9a4a07; --link:#1d4ed8;
+  --code-bg:#0f172a; --accent:#2563eb; --shadow:0 1px 2px rgba(15,23,42,.06);
 }
 
 /* Surface: a panel sits on the page, an inset sits in a panel. */
@@ -65,14 +65,14 @@
 .pill[data-tone="positive"]{--tone:var(--positive)}
 .pill[data-tone="warning"]{--tone:var(--warning)}
 .pill[data-tone="negative"]{--tone:var(--crit-text)}
-.pill[data-tone="info"]{--tone:var(--s1)}
+.pill[data-tone="info"]{--tone:var(--link)}
 .pill[data-tone="neutral"]{--tone:var(--ink2)}
 .pill:not([data-tone]){color:var(--ink2)}
 
 /* Stat grid: one tile per figure, label above, value in mono. */
 .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .stat{min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--surface);box-shadow:var(--shadow)}
-.stat dt{font:600 11px/1.4 var(--font-ui);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);text-wrap:balance}
+.stat dt{font:600 12px/1.4 var(--font-ui);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);text-wrap:balance}
 .stat dd{margin:6px 0 0;font:700 22px/1.2 var(--font-mono);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 
 /* Term: a "?" next to a term, and its definition in a native popover. */
