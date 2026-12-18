@@ -339,6 +339,18 @@ test('an overloaded API is transient, and a failure of the agent is not', async 
 	assert.deepEqual(campaign.results.map((entry: { status: string; attempts: number }) => [entry.status, entry.attempts]), [['error', 2], ['ok', 1]]);
 });
 
+test('a transient failure that no retry replaced is marked on its record; a failure of the agent is not', async () => {
+	const out = join(root, 'out-transient-mark');
+	const probe = spy((number, options) =>
+		number === 1 ? { result: { code: 1, stdout: '', stderr: 'API Error: 529 overloaded_error', timedOut: false } } : number === 2 ? { result: { code: 1, stdout: '', stderr: 'bad flag', timedOut: false } } : options
+	);
+	await quiet(() => runCampaign(argv(campaignFile('transient-mark', { specs: [specFile('alpha')], runs: 2 }), out), probe.exec, { backoffMs: 1 }));
+	const runs = readJson(join(campaignDirOf(out), 'alpha', 'eval.json')).runs as { status: string; transient?: true }[];
+	const failed = runs.filter((run) => run.status === 'error');
+	assert.deepEqual(failed.map((run) => run.transient ?? false).sort(), [false, true]);
+	assert.ok(runs.filter((run) => run.status === 'ok').every((run) => run.transient === undefined));
+});
+
 test('an abort: queued runs never start, running ones are killed, and campaign.json says so', async () => {
 	const out = join(root, 'out-abort');
 	const controller = new AbortController();

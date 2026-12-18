@@ -251,6 +251,7 @@ export async function runOne({ exec, spec, options, baseSha, evalId, evalDir, im
 		const status: Status = agent.timedOut ? 'timeout' : outcome.budget ? 'budget' : agent.code !== 0 || outcome.isError ? 'error' : 'ok';
 		record.status = status;
 		transient = status === 'error' && ((agent.code === null && !NOT_STARTED.test(agent.stderr)) || TRANSIENT.test(`${agent.stderr} ${outcome.note ?? ''}`));
+		if (transient) record.transient = true;
 		if (status === 'error') record.note = (agent.stderr.trim() || outcome.note || `exit code ${agent.code}`).slice(0, 300);
 		else if (outcome.note) record.note = outcome.note.slice(0, 300);
 		// A stopped proxy cuts the agent off its API: the failure is the runner's, and the note says so first.

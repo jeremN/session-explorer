@@ -44,6 +44,9 @@ export type RunRecord = {
 	metrics?: RunMetrics;
 	mrs?: string[];
 	note?: string;
+	// `transient`: the agent failed for a reason that a new run can fix (an overloaded API, a signal), and no retry
+	// replaced this record. A rerun of the campaign takes it (docs/superpowers/specs/2026-12-18-rerun-failures-design.md).
+	transient?: true;
 	// The targets (host:port) that the network filter of a container run refused.
 	blockedHosts?: string[];
 	// A run reused from the cache: the eval and the run where its files are.
