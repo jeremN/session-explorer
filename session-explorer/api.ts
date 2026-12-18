@@ -9,6 +9,7 @@ import type { LabelledEval } from '../core/labels.ts';
 
 import { LaunchError } from './launcher.ts';
 import type { Launcher, Suite } from './launcher.ts';
+import type { Rechecker } from './rechecker.ts';
 import { searchParams } from './search.ts';
 import type { SearchResult } from './search.ts';
 
@@ -94,7 +95,8 @@ function writeLabel(root: string, body: unknown) {
 // `search`: the live search over the sessions (search.ts). Absent, the route answers 404.
 export type Search = (asked: ReturnType<typeof searchParams>) => SearchResult;
 // `evalDir`: the root of the evals, where the labels are written. Absent, the labels route answers 404.
-type Context = { launcher: Launcher; suites: () => Suite[]; token: string; port: number; search?: Search; evalDir?: string };
+// `rechecker`: reruns the check of the infra failures of one eval. Absent, its routes answer 404.
+type Context = { launcher: Launcher; suites: () => Suite[]; token: string; port: number; search?: Search; evalDir?: string; rechecker?: Rechecker };
 type Route = { method: string; run: (body: unknown, context: Context, params: URLSearchParams) => unknown };
 const ROUTES: Record<string, Route> = {
 	'/api/search': {
@@ -120,7 +122,29 @@ const ROUTES: Record<string, Route> = {
 	'/api/suites': { method: 'GET', run: (_body, { suites }) => suites() },
 	'/api/campaigns/current': { method: 'GET', run: (_body, { launcher }) => launcher.current() },
 	'/api/campaigns/plan': { method: 'POST', run: (body, { launcher }) => launcher.plan(body) },
-	'/api/campaigns': { method: 'POST', run: (body, { launcher }) => launcher.start(body) },
+	'/api/campaigns': {
+		method: 'POST',
+		run: (body, { launcher, rechecker }) => {
+			// A resume writes the eval.json that a recheck writes.
+			if (rechecker?.current().running) throw new HttpError(409, 'une revérification tourne : attendez sa fin');
+			return launcher.start(body);
+		}
+	},
+	'/api/recheck': {
+		method: 'POST',
+		run: (body, { evalDir, rechecker }) => {
+			if (!evalDir || !rechecker) throw new HttpError(404, 'inconnu');
+			const id = (body as { eval?: unknown } | null)?.eval;
+			return rechecker.start(evalFolder(evalDir, id), id as string);
+		}
+	},
+	'/api/recheck/current': {
+		method: 'GET',
+		run: (_body, { rechecker }) => {
+			if (!rechecker) throw new HttpError(404, 'inconnu');
+			return rechecker.current();
+		}
+	},
 	'/api/campaigns/current/stop': {
 		method: 'POST',
 		run: (body, { launcher }) => {

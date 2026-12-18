@@ -1633,6 +1633,33 @@ $('#themeSeg').addEventListener('click',e=>{
   try{localStorage.setItem('theme',b.dataset.themeSet)}catch{}
 });
 syncThemeSeg();
+// Revérifier: runs the check of the infra failures again, on the server (rechecker.ts). The page polls its state.
+let RECHECK_TIMER=0;
+async function recheckApi(path,body){
+  const token=document.querySelector('meta[name="launch-token"]')?.content??'';
+  const answer=await fetch('/api/'+path,body===undefined?{headers:{'x-launch-token':token}}:{method:'POST',headers:{'x-launch-token':token,'content-type':'application/json'},body:JSON.stringify(body)});
+  const value=await answer.json().catch(()=>({}));
+  if(!answer.ok)throw new Error(value.error||'erreur '+answer.status);
+  return value;
+}
+const recheckSay=text=>{const p=$('#recheckStatus');if(p)p.textContent=text};
+async function recheckPoll(){
+  clearTimeout(RECHECK_TIMER);
+  let state;
+  try{state=await recheckApi('recheck/current')}catch(error){recheckSay('État illisible : '+error.message);return}
+  const last=state.log.at(-1)||'';
+  if(state.running){recheckSay('Revérification en cours'+(last?' : '+last:'…'));RECHECK_TIMER=setTimeout(recheckPoll,2000);return}
+  // The rechecked runs leave the panel once their check passes the infra step: the message goes to the live region too.
+  if(state.exitCode===0){await loadEvals();recheckSay('Revérification finie : le tableau des runs est à jour.');$('#viewAnnounce').textContent='Revérification finie';return}
+  recheckSay('La revérification a échoué'+(state.exitCode===undefined?'':' (code '+state.exitCode+')')+(last?' : '+last:'.'));
+  const b=$('#recheckGo');if(b)b.disabled=false;
+}
+$('#viewEvals').addEventListener('click',async ev=>{
+  const b=ev.target.closest('#recheckGo');if(!b||!AB_EVAL)return;
+  b.disabled=true;recheckSay('Démarrage…');
+  try{await recheckApi('recheck',{eval:AB_EVAL.base});recheckPoll()}
+  catch(error){recheckSay('Revérification impossible : '+error.message);b.disabled=false}
+});
 $('#viewEvals').addEventListener('change',ev=>{
   if(!AB_EVAL||!ev.target.matches('#abA,#abB'))return;
   const keep=ev.target.id;

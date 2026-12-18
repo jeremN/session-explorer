@@ -534,6 +534,7 @@ export function renderEval(ev, patches = {}, base = undefined, labels = [], grad
 		renderDistribution(ev) +
 		renderEdits(ev, patches) +
 		'<section class="panel"><h3>Runs</h3><div class="ev-scroll">' + renderRuns(ev, base) + '</div></section>' +
+		renderRecheck(ev) +
 		'<div id="abBox">' + renderAB(ev, base) + '</div>' +
 		(graders.queue ? '' : labelling)
 	);
@@ -736,5 +737,23 @@ export function renderAB(ev, base, a, b) {
 		'<div class="ev-ab-pick"><label>A <select id="abA" aria-label="Run A">' + options(runA) + '</select></label><label>B <select id="abB" aria-label="Run B">' + options(runB) + '</select></label></div>' +
 		'<div class="ev-scroll"><table class="ev-table ev-ab-table"><thead><tr><th scope="col">Mesure</th><th scope="col">A · ' + esc(runA.id) + '</th><th scope="col">B · ' + esc(runB.id) + '</th><th scope="col">B − A</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
 		'<div class="ev-ab-sides">' + side(runA, 'A') + side(runB, 'B') + '</div></section>'
+	);
+}
+
+/**
+ * The "Revérifier" panel: the runs whose check failed for an infra reason (a container, a port, a database), with a
+ * button that runs the check again on their saved diff. No agent runs, so nothing is spent. Same rule as
+ * session-explorer/rechecker.ts infraRuns. No such run: no panel.
+ */
+export function renderRecheck(ev) {
+	const runs = (ev.runs ?? []).filter((run) => run?.acceptance?.infra === true && run.status !== 'skipped' && run.status !== 'interrupted');
+	if (!runs.length) return '';
+	const n = runs.length;
+	return (
+		'<section class="panel" id="recheckBox"><h3>Vérifications en panne</h3>' +
+		'<p class="wsum">' + n + ' run' + (n > 1 ? 's' : '') + ' (' + runs.map((run) => esc(run.id)).join(', ') + ') : la vérification a échoué avant de juger le diff, pour une raison d’infra. ' +
+		'Revérifier relance seulement la vérification sur le diff sauvegardé : l’agent ne tourne pas, rien n’est dépensé.</p>' +
+		'<div class="la-actions"><button class="btn" id="recheckGo" type="button">Revérifier ' + n + ' run' + (n > 1 ? 's' : '') + '</button></div>' +
+		'<p class="wsum" id="recheckStatus" role="status"></p></section>'
 	);
 }
