@@ -357,22 +357,24 @@ test('--rerun: a transient error runs again and its record moves to replaced; a 
 	const first = spy((number, options) =>
 		number === 1 ? { result: { code: 1, stdout: '', stderr: 'API Error: 529 overloaded_error', timedOut: false } } : number === 2 ? { result: { code: 1, stdout: '', stderr: 'bad flag', timedOut: false } } : options
 	);
-	await quiet(() => runCampaign(argv(campaignFile('rerun', { specs: [specFile('alpha')], runs: 1 }), out), first.exec, { backoffMs: 1 }));
+	// A grader, and a spec name of its own (campaignFile writes alpha.json again): the grading saves eval.json again, after the runs, and must keep `replaced`.
+	const grader = { name: 'quiet', kind: 'command', command: `node -e "console.log(JSON.stringify({ findings: [] }))"`, timeoutSec: 60 };
+	await quiet(() => runCampaign(argv(campaignFile('rerun', { specs: [specFile('ralpha', ['base', 'tested'], { graders: [grader] })], runs: 1 }), out), first.exec, { backoffMs: 1 }));
 	const dir = campaignDirOf(out);
-	const before = readJson(join(dir, 'alpha', 'eval.json')).runs as { id: string; status: string; transient?: true }[];
+	const before = readJson(join(dir, 'ralpha', 'eval.json')).runs as { id: string; status: string; transient?: true }[];
 	const outage = before.find((run) => run.transient)!;
 	const broken = before.find((run) => run.status === 'error' && !run.transient)!;
 
 	assert.equal((await quiet(() => runCampaign(['--rerun', '--claude', FAKE, '--out', out], spy().exec))).result, 2);
 	const plan = await quiet(() => runCampaign(['--resume', dir, '--rerun', '--dry-run', '--json', '--claude', FAKE, '--out', out], spy().exec));
 	assert.equal(JSON.parse(plan.out.trim().split('\n').at(-1)!).runs, 1);
-	assert.deepEqual(readJson(join(dir, 'alpha', 'eval.json')).runs, before, 'a dry run writes nothing');
+	assert.deepEqual(readJson(join(dir, 'ralpha', 'eval.json')).runs, before, 'a dry run writes nothing');
 
 	const second = spy();
 	const resumed = await quiet(() => runCampaign(['--resume', dir, '--rerun', '--claude', FAKE, '--out', out], second.exec));
 	assert.equal(resumed.result, 0, resumed.out);
 	assert.equal(second.agents().length, 1);
-	const after = readJson(join(dir, 'alpha', 'eval.json'));
+	const after = readJson(join(dir, 'ralpha', 'eval.json'));
 	assert.deepEqual(after.replaced.map((run: { id: string }) => run.id), [outage.id]);
 	assert.equal(after.runs.find((run: { id: string }) => run.id === outage.id).status, 'ok');
 	assert.equal(after.runs.find((run: { id: string }) => run.id === broken.id).status, 'error');
