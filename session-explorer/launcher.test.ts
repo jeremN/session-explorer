@@ -220,6 +220,7 @@ test('a body that names something that is not listed is refused: no file and no 
 		body({ configs: ['bare'] }), body({ configs: ['bare', 'bare'] }), body({ configs: ['bare', 'other'] }), body({ configs: ['bare', 'nope'] }),
 		body({ reference: 'other' }), body({ reference: undefined }), body({ runs: 0 }), body({ runs: 21 }), body({ runs: 1.5 }), body({ runs: '2' }),
 		body({ graders: ['nope'] }), body({ graders: ['only-two'], tasks: ['one'] }), body({ graders: undefined }),
+		body({ concurrency: 0 }), body({ concurrency: 17 }), body({ concurrency: 1.5 }), body({ concurrency: '2' }), body({ retries: -1 }), body({ retries: 6 }), body({ retries: null }),
 		{ resume: '../x' }, { resume: 1 }, { resume: '20200101-000000-x' }, { resume: 'launcher' }
 	];
 	for (const entry of bad) {
@@ -404,4 +405,13 @@ test('a pid file whose process is gone is removed', () => {
 		assert.equal(launcher.current().running, false);
 		assert.equal(existsSync(file), false, text);
 	}
+});
+
+test('concurrency and retries reach the campaign file, and change the key of the plan', async () => {
+	const { launcher, out } = launched('done');
+	assert.notEqual(launcher.keyOf(body({ concurrency: 4 })), launcher.keyOf(body()));
+	const { id } = await launcher.start(planned(launcher, { concurrency: 4, retries: 2 }));
+	const saved = JSON.parse(readFileSync(join(out, 'campaigns', 'launcher', `${id}.json`), 'utf8'));
+	assert.deepEqual([saved.concurrency, saved.retries, saved.budget.usd], [4, 2, 8.4]);
+	await until(() => !launcher.current().running);
 });

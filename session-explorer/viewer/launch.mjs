@@ -71,7 +71,9 @@ export function normalize(suites, state) {
 		configs,
 		reference: configs.includes(state.reference) ? state.reference : configs[0],
 		graders: same && state.graders ? names.filter((name) => state.graders.includes(name)) : names,
-		runs: Number.isInteger(state.runs) && state.runs >= 1 && state.runs <= 20 ? state.runs : 3
+		runs: Number.isInteger(state.runs) && state.runs >= 1 && state.runs <= 20 ? state.runs : 3,
+		concurrency: Number.isInteger(state.concurrency) && state.concurrency >= 1 && state.concurrency <= 16 ? state.concurrency : 1,
+		retries: Number.isInteger(state.retries) && state.retries >= 0 && state.retries <= 5 ? state.retries : 0
 	};
 }
 
@@ -122,6 +124,8 @@ export function renderLaunch(suites, state) {
 		row('Configs', sharedConfigs(tasks).map((config) => choice('checkbox', 'config', config.name, state.configs.includes(config.name), (config.description ? esc(config.description) : '') + (config.missingIn.length > 0 ? ' <i>absente de ' + esc(config.missingIn.join(', ')) + '</i>' : ''), { disabled: config.missingIn.length > 0 })).join('') || '<span class="la-text">aucune</span>') +
 		row('Référence', state.configs.map((name) => choice('radio', 'reference', name, name === state.reference, '')).join('') || '<span class="la-text">aucune</span>', 'Les autres configs sont comparées à la référence.') +
 		row('Runs', '<div><input type="number" id="launch-runs" min="1" max="20" step="1" required value="' + esc(state.runs) + '" aria-label="Runs par config et par tâche"> <span class="la-text">par config et par tâche</span></div>') +
+		row('En parallèle', '<div><input type="number" id="launch-concurrency" min="1" max="16" step="1" required value="' + esc(state.concurrency) + '" aria-label="Runs en parallèle"> <span class="la-text">runs à la fois</span></div>', 'Plus de runs à la fois : la campagne finit plus tôt, mais Docker et les limites de débit de l’API sont plus chargés. Le plafond de dépense ne change pas.') +
+		row('Nouvelles tentatives', '<div><input type="number" id="launch-retries" min="0" max="5" step="1" required value="' + esc(state.retries) + '" aria-label="Nouvelles tentatives par run"> <span class="la-text">par run, après une panne passagère</span></div>', 'Une panne passagère : API surchargée, agent tué par un signal. Un run qui échoue sa vérification n’est pas relancé. Une tentative ne démarre jamais au-delà du plafond.') +
 		row('Correcteurs', graders.map((grader) => {
 			const cost = grader.costs.length === 0 ? 'coût inconnu' : '≈ ' + dollars(grader.costs.reduce((sum, usd) => sum + usd, 0) / grader.costs.length) + ' par run';
 			return choice('checkbox', 'grader', grader.name, state.graders.includes(grader.name), (grader.description ? esc(grader.description) + ' ' : '') + cost);
@@ -140,7 +144,7 @@ export function renderConfirm(plan, state) {
 	return (
 		'<section class="panel la-confirm" id="launch-confirm" role="group" aria-label="Confirmer le lancement" tabindex="-1"><h3>Dépense maximale</h3>' +
 		'<p class="la-max">' + dollars(plan.maxUsd + (plan.gradersUsd ?? 0)) + (open ? ' <small>+ correcteurs</small>' : '') + '</p>' +
-		'<p class="wsum">' + plural(plan.runs, 'run') + ' : ' + plural(state.tasks.length, 'tâche') + ', configs ' + esc(state.configs.join(', ')) + ', référence ' + esc(state.reference) + '. ' +
+		'<p class="wsum">' + plural(plan.runs, 'run') + ' : ' + plural(state.tasks.length, 'tâche') + ', configs ' + esc(state.configs.join(', ')) + ', référence ' + esc(state.reference) + ', ' + esc(state.concurrency ?? 1) + ' en parallèle, ' + plural(state.retries ?? 0, 'nouvelle tentative', 'nouvelles tentatives') + '. ' +
 		(open ? 'Attention : plafond des correcteurs non défini dans une des specs.' : plan.gradersUsd > 0 ? 'Agents ' + dollars(plan.maxUsd) + ', correcteurs ' + dollars(plan.gradersUsd) + '.' : 'Aucun correcteur payant.') + '</p>' +
 		'<div class="la-actions"><button class="btn play" id="launch-start" type="button"' + (state.starting ? ' disabled' : '') + '>' + (state.starting ? 'Démarrage…' : 'Lancer la campagne') + '</button>' +
 		'<button class="btn" id="launch-cancel" type="button"' + (state.starting ? ' disabled' : '') + '>Annuler</button></div>' +
@@ -215,7 +219,7 @@ export function mountLaunch({ launchRoot, runRoot, onCurrent, onEnd, go }) {
 		if (next) next.scrollTop = scroll ?? next.scrollHeight;
 		if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 	}
-	const request = () => ({ suite: state.suite, tasks: state.tasks, configs: state.configs, reference: state.reference, runs: state.runs, graders: state.graders });
+	const request = () => ({ suite: state.suite, tasks: state.tasks, configs: state.configs, reference: state.reference, runs: state.runs, graders: state.graders, concurrency: state.concurrency, retries: state.retries });
 	function paintLaunch() {
 		const choices = normalize(suites, state);
 		state = { ...state, ...choices };
@@ -252,7 +256,7 @@ export function mountLaunch({ launchRoot, runRoot, onCurrent, onEnd, go }) {
 
 	launchRoot.addEventListener('change', (event) => {
 		const { id, dataset, value, checked } = event.target;
-		if (id === 'launch-suite') state = { suite: value, runs: state.runs, tasks: undefined, configs: undefined, graders: undefined };
+		if (id === 'launch-suite') state = { suite: value, runs: state.runs, concurrency: state.concurrency, retries: state.retries, tasks: undefined, configs: undefined, graders: undefined };
 		else if (dataset.group === 'reference') state.reference = value;
 		else if (dataset.group) {
 			const field = dataset.group + 's';
@@ -263,8 +267,9 @@ export function mountLaunch({ launchRoot, runRoot, onCurrent, onEnd, go }) {
 	});
 	// A number that is being typed refreshes the estimate only: a paint would lose the caret, or the focus that moves on Tab.
 	launchRoot.addEventListener('input', (event) => {
-		if (event.target.id !== 'launch-runs' || !event.target.validity.valid) return;
-		state.runs = Number(event.target.value);
+		const field = { 'launch-runs': 'runs', 'launch-concurrency': 'concurrency', 'launch-retries': 'retries' }[event.target.id];
+		if (!field || !event.target.validity.valid) return;
+		state[field] = Number(event.target.value);
 		document.getElementById('launch-estimate').innerHTML = renderEstimate(suites, state);
 	});
 	launchRoot.addEventListener('submit', async (event) => {
