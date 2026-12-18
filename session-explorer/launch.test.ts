@@ -21,8 +21,11 @@ test('sharedConfigs names the tasks that lack a config', () => {
 	assert.deepEqual(sharedConfigs([]), []);
 });
 
-test('normalize picks the first suite, every task, the first two shared configs, the first as reference, every grader, 3 runs', () => {
-	assert.deepEqual(normalize([suite()], {}), { suite: 'hard', tasks: ['one', 'two'], configs: ['bare', 'harness'], reference: 'bare', graders: ['review'], runs: 3 });
+test('normalize picks the first suite, every task, the first two shared configs, the first as reference, every grader, 3 runs, one at a time, no retry', () => {
+	assert.deepEqual(normalize([suite()], {}), { suite: 'hard', tasks: ['one', 'two'], configs: ['bare', 'harness'], reference: 'bare', graders: ['review'], runs: 3, concurrency: 1, retries: 0 });
+	assert.deepEqual([normalize([suite()], { concurrency: 4, retries: 2 }).concurrency, normalize([suite()], { concurrency: 4, retries: 2 }).retries], [4, 2]);
+	for (const concurrency of [0, 17, 1.5]) assert.equal(normalize([suite()], { concurrency }).concurrency, 1);
+	for (const retries of [-1, 6, 0.5]) assert.equal(normalize([suite()], { retries }).retries, 0);
 });
 
 test('normalize drops what the selection no longer offers, and the reference follows the configs', () => {

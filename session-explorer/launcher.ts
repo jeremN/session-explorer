@@ -170,12 +170,20 @@ function campaignOf(body: unknown, suites: Suite[]) {
 	const { runs } = body;
 	if (typeof runs !== 'number' || !Number.isInteger(runs) || runs < 1 || runs > 20) return bad('runs : entier de 1 à 20');
 	const graders = names(body.graders, 'graders', tasks.flatMap((task) => task.graders.map((grader) => grader.name)));
+	// Optional, with the bounds of campaign.ts. Neither moves the budget cap: a run or a retry never starts past it.
+	const integer = (field: 'concurrency' | 'retries', min: number, max: number) => {
+		const value = body[field];
+		if (value === undefined) return {};
+		if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) return bad(`${field} : entier de ${min} à ${max}`);
+		return { [field]: value };
+	};
+	const pace = { ...integer('concurrency', 1, 16), ...integer('retries', 0, 5) };
 	// Up to the cent. A float error must not stop the last run.
 	const cents = (value: number) => Math.ceil(value * 100 - 1e-6) / 100;
 	const usd = cents(tasks.reduce((sum, task) => sum + task.perRunUsd * configs.length * runs, 0));
 	const gradersUsd = cents(tasks.filter((task) => task.graders.some((grader) => graders.includes(grader.name))).reduce((sum, task) => sum + (task.gradersUsd ?? 0), 0));
 	const slug = suite.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'suite';
-	return { name: `launcher-${slug}`, specs: tasks.map((task) => task.file), configs, reference, runs, graders, budget: { usd, ...(gradersUsd > 0 ? { gradersUsd } : {}) } };
+	return { name: `launcher-${slug}`, specs: tasks.map((task) => task.file), configs, reference, runs, graders, ...pace, budget: { usd, ...(gradersUsd > 0 ? { gradersUsd } : {}) } };
 }
 
 // A start whose key differs was measured on another selection, or on other caps.
