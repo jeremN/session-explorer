@@ -13,6 +13,7 @@ import { findingKey } from '../core/labels.ts';
 import { createApp } from './build.ts';
 import { LaunchError, createLauncher, listSuites } from './launcher.ts';
 import type { Launcher } from './launcher.ts';
+import type { Rechecker } from './rechecker.ts';
 
 const TOKEN = 'a'.repeat(64);
 let root: string;
@@ -72,7 +73,7 @@ const send = (method: string, path: string, headers: Record<string, string | und
 		call.end(body);
 	});
 
-const ROUTES = [['GET', '/api/search?q=flaky'], ['GET', '/api/suites'], ['GET', '/api/campaigns/current'], ['POST', '/api/campaigns/plan'], ['POST', '/api/campaigns'], ['POST', '/api/campaigns/current/stop'], ['POST', '/api/labels']];
+const ROUTES = [['GET', '/api/search?q=flaky'], ['GET', '/api/suites'], ['GET', '/api/campaigns/current'], ['POST', '/api/campaigns/plan'], ['POST', '/api/campaigns'], ['POST', '/api/campaigns/current/stop'], ['POST', '/api/labels'], ['POST', '/api/recheck'], ['GET', '/api/recheck/current']];
 
 test('a request without the right Host, Origin, type or token is 403, and calls nothing', async () => {
 	const everywhere = [{ 'x-launch-token': undefined }, { 'x-launch-token': '' }, { 'x-launch-token': 'b'.repeat(64) }, { 'x-launch-token': `${TOKEN}a` }, { 'x-launch-token': 'é'.repeat(32) }, { host: 'evil.example' }, { host: `evil.example:${port}` }];
@@ -272,4 +273,38 @@ test('labels: a symlink in the evals that points out of them is refused', async 
 	assert.equal(answer.status, 404, answer.text);
 	assert.throws(() => readFileSync(join(outside, 'labels.json')));
 	rmSync(outside, { recursive: true, force: true });
+});
+
+test('recheck: the route checks the eval folder, passes it to the rechecker, and a campaign waits for the recheck', async () => {
+	const dir = join(root, 'evals', 'campaigns', 'c2', 'spec');
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, 'eval.json'), JSON.stringify({ runs: [] }));
+	const seen: unknown[] = [];
+	let running = false;
+	const rechecker: Rechecker = {
+		start: async (folder, id) => {
+			seen.push([folder.endsWith(join('campaigns', 'c2', 'spec')), id]);
+			running = true;
+			return { runs: ['r1'] };
+		},
+		current: () => ({ running, runs: [], log: [] }),
+		close: () => {}
+	};
+	const app = createApp({ viewerDir: join(root, 'viewer'), outDir: join(root, 'out'), evalDir: join(root, 'evals'), launcher, suites: () => [], token: TOKEN, rechecker });
+	await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+	const appPort = (app.address() as AddressInfo).port;
+	try {
+		for (const id of ['../x', '/abs', 'campaigns/c2/none', 1]) assert.equal((await send('POST', '/api/recheck', {}, JSON.stringify({ eval: id }), appPort)).status, (id === 'campaigns/c2/none' ? 404 : 400), String(id));
+		const good = await send('POST', '/api/recheck', {}, JSON.stringify({ eval: 'campaigns/c2/spec' }), appPort);
+		assert.deepEqual([good.status, JSON.parse(good.text)], [200, { runs: ['r1'] }]);
+		assert.deepEqual(seen, [[true, 'campaigns/c2/spec']]);
+		assert.equal(JSON.parse((await send('GET', '/api/recheck/current', {}, undefined, appPort)).text).running, true);
+		assert.equal((await send('POST', '/api/campaigns', {}, '{"suite":"s"}', appPort)).status, 409);
+		assert.ok(!calls.some((call) => call[0] === 'start'));
+	} finally {
+		await new Promise((done) => app.close(done));
+	}
+	// Without a rechecker, both routes are 404.
+	assert.equal((await send('POST', '/api/recheck', {}, JSON.stringify({ eval: 'campaigns/c2/spec' }))).status, 404);
+	assert.equal((await send('GET', '/api/recheck/current')).status, 404);
 });

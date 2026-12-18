@@ -220,6 +220,8 @@ pnpm eval:oracle <spec.json> [--docker P]
 
 `node eval-runner/recheck.ts <evalDir> [--runs <id>[,<id>]] [--spec <spec.json>]` runs the acceptance check again on the saved `diff.patch` of each run, without the agent. Use it when a check failed for a reason outside the agent (a port in use, a database that did not start), or when a hidden test was wrong.
 
+In the viewer, an eval with such runs shows the panel "Vérifications en panne". Its button runs `recheck.ts --runs` on the runs whose record has `acceptance.infra`, through `POST /api/recheck`. One recheck runs at a time, never during a campaign, and a campaign does not start during a recheck.
+
 - Each run gets a new clone at the base, the setup command, its `diff.patch`, the hidden tests and the acceptance command. The applied diff must have the counts of the run (`record.diff`), or the run is not rechecked. The saved patch holds no binary content.
 - The record keeps the acceptance it replaced in `rechecked.previous`. The first log stays as `acceptance.original.log`.
 - `--spec` takes the acceptance command, `task.container`, the hidden tests and the category of that spec. It must name the same task (same repo, base and prompt). The cached copies of the rechecked runs then go: they belong to the old cache key. Without `--spec`, the cached copies get the new acceptance.

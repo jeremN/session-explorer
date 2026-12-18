@@ -23,6 +23,8 @@ import type { BehaviorMetrics } from './behavior.ts';
 import { checkExpectations, parseExpectations, resolveExpectations, rulesFor } from './expect.ts';
 import type { ResolvedExpectation, Verdict } from './expect.ts';
 import { createLauncher, listSuites } from './launcher.ts';
+import { createRechecker } from './rechecker.ts';
+import type { Rechecker } from './rechecker.ts';
 import type { Launcher, Suite } from './launcher.ts';
 import { parseSession } from './parse.ts';
 import type { ParsedSession, SessionEvent } from './parse.ts';
@@ -114,14 +116,14 @@ export function resolveRequest(url: string, viewerDir: string, outDir: string, e
 
 export { agentsOf, allowedHost };
 
-export function createApp({ viewerDir, outDir, evalDir, launcher, suites, token, search }: { viewerDir: string; outDir: string; evalDir: string; launcher: Launcher; suites: () => Suite[]; token: string; search?: Search }): Server {
+export function createApp({ viewerDir, outDir, evalDir, launcher, suites, token, search, rechecker }: { viewerDir: string; outDir: string; evalDir: string; launcher: Launcher; suites: () => Suite[]; token: string; search?: Search; rechecker?: Rechecker }): Server {
 	const server = createServer(async (request, response) => {
 		const { port } = server.address() as AddressInfo;
 		if (!allowedHost(request.headers.host, port)) {
 			response.writeHead(403).end('Forbidden');
 			return;
 		}
-		if (await handleApi(request, response, { launcher, suites, token, port, search, evalDir })) return;
+		if (await handleApi(request, response, { launcher, suites, token, port, search, evalDir, rechecker })) return;
 		const file = resolveRequest(request.url ?? '/', viewerDir, outDir, evalDir);
 		const type = file && MIME[extname(file)];
 		// Only the viewer runs in the page. A page or a script of the results would have its origin, so it could read the token.
@@ -147,9 +149,10 @@ function serve(viewerDir: string, outDir: string, evalDir: string, port: number,
 	// The config and the specs are read at each request: an edit shows without a restart.
 	const suites = () => listSuites(readConfig(), evalDir);
 	const launcher = createLauncher({ suites, outDir: evalDir });
+	const rechecker = createRechecker({ busy: () => launcher.current().running });
 	// The search reads the transcripts at each request: it sees the sessions that the last build did not.
 	const search: Search = ({ query, limit, days }) => searchSessions(readers, query, { limit, sinceMs: Date.now() - days * 86_400_000, projects });
-	const server = createApp({ viewerDir, outDir, evalDir, launcher, suites, token: randomBytes(32).toString('hex'), search });
+	const server = createApp({ viewerDir, outDir, evalDir, launcher, suites, token: randomBytes(32).toString('hex'), search, rechecker });
 	server.on('error', (error: NodeJS.ErrnoException) => {
 		// No fallback to another port: a silent port change hides which server answers.
 		console.error(error.code === 'EADDRINUSE' ? `Port ${port} is in use. Stop the other server or pass --port.` : error.message);
@@ -161,6 +164,7 @@ function serve(viewerDir: string, outDir: string, evalDir: string, port: number,
 		for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) {
 			process.once(signal, () => {
 				launcher.close();
+				rechecker.close();
 				process.exit(code);
 			});
 		}

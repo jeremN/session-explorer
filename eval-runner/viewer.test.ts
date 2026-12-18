@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 
 import { findingKey } from '../core/labels.ts';
-import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, niceMax, renderDistribution, progressText, renderGraders, renderPatch, renderQueueStatus, runProgress, renderRuns, renderWatch, testShares, toCsv, renderAB } from '../session-explorer/viewer/evals.mjs';
+import { editsPaths, evalPath, findingText, metricCell, passPill, renderCampaign, renderCampaignList, renderEval, renderEvalOptions, niceMax, renderDistribution, progressText, renderGraders, renderPatch, renderQueueStatus, runProgress, renderRuns, renderWatch, testShares, toCsv, renderAB, renderRecheck } from '../session-explorer/viewer/evals.mjs';
 
 const spread = (values: number[]) => {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -570,4 +570,11 @@ test('renderAB: A is the first run, B the first run of another config; the gap o
 	assert.match(html, /evals\/e1\/runs\/terse-1\/diff\.patch/);
 	assert.match(renderAB(ev, 'e1', 'base-2', 'base-1'), /B · base-1/);
 	assert.equal(renderAB({ runs: [ev.runs[0]] }), '');
+});
+
+test('renderRecheck: a panel only when a run failed its check for an infra reason; a run that never ran does not count', () => {
+	assert.equal(renderRecheck({ runs: [{ id: 'a', status: 'ok', acceptance: { passed: false } }, { id: 'b', status: 'skipped', acceptance: { infra: true } }] }), '');
+	const html = renderRecheck({ runs: [{ id: 'a', status: 'ok', acceptance: { infra: true } }, { id: 'c', status: 'error', acceptance: { infra: true } }] });
+	assert.match(html, /Revérifier 2 runs/);
+	assert.match(html, /\(a, c\)/);
 });
