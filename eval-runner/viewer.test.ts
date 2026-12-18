@@ -555,3 +555,7 @@ test('renderDistribution: a strip per config and metric, the median, filled and 
 test('toCsv: quotes a field with a comma, a quote or a line break, and ends each row with CRLF', () => {
 	assert.equal(toCsv([['run', 'cost'], ['base-1', '0,81 $'], ['say "hi"', 'a\nb'], [undefined, 3]]), 'run,cost\r\nbase-1,"0,81 $"\r\n"say ""hi""","a\nb"\r\n,3\r\n');
 });
+
+test('toCsv: a field that would run as a formula gets a quote in front; a signed number does not', () => {
+	assert.equal(toCsv([['=HYPERLINK("x")', '-0.5', '+12 %', '@SUM(A1)', '-rm']]), '"\'=HYPERLINK(""x"")",-0.5,+12 %,\'@SUM(A1),\'-rm\r\n');
+});
