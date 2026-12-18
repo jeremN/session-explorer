@@ -528,7 +528,8 @@ export async function startEval(exec: Exec, prepared: Prepared) {
 	}
 }
 
-export function saveEval({ spec, evalId, evalDir, cliVersion, baseSha, editsPatches, imageId }: Prepared, runs: RunRecord[], spent: number) {
+// `replaced`: the records that a rerun of the campaign replaced (campaign.ts --rerun). They stay for the audit.
+export function saveEval({ spec, evalId, evalDir, cliVersion, baseSha, editsPatches, imageId }: Prepared, runs: RunRecord[], spent: number, replaced: RunRecord[] = []) {
 	const stats = aggregate(runs, spec.configs.map((config) => config.name));
 	const saved = {
 		schema: EVAL,
@@ -541,7 +542,8 @@ export function saveEval({ spec, evalId, evalDir, cliVersion, baseSha, editsPatc
 		spec,
 		spent: dollars(spent),
 		configs: spec.configs.map((config) => ({ name: config.name, agent: config.agent ?? 'claude', model: config.model ?? null, ...stats[config.name], ...(editsPatches[config.name] ? { editsPatch: editsPatches[config.name] } : {}) })),
-		runs
+		runs,
+		...(replaced.length > 0 ? { replaced } : {})
 	};
 	writeFileSync(join(evalDir, 'eval.json'), JSON.stringify(saved));
 }

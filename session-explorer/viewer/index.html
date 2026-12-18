@@ -554,7 +554,7 @@ import { pill, stat, wireSeg } from './ui.mjs';
 import { mountLaunch } from './launch.mjs';
 import { renderGlossary } from './glossary.mjs';
 import { renderHits } from './search.mjs';
-import { editsPaths, evalPath, findingText, labelledRuns, progressText, runProgress, toCsv, renderAB, renderCampaign, renderPatch, renderCampaignList, renderEval, renderEvalOptions, renderQueueStatus, renderWatch } from './evals.mjs';
+import { editsPaths, evalPath, findingText, labelledRuns, progressText, runProgress, toCsv, renderAB, renderRerun, renderCampaign, renderPatch, renderCampaignList, renderEval, renderEvalOptions, renderQueueStatus, renderWatch } from './evals.mjs';
 document.querySelectorAll('.seg').forEach(wireSeg);
 const $=s=>document.querySelector(s);
 const pad=n=>String(n).padStart(2,'0');
@@ -1347,7 +1347,7 @@ async function loadEvals(){
         await Promise.all((campaign.specs||[]).map(async spec=>{
           try{const e=await fetch('evals/'+evalPath('campaigns/'+parts[1]+'/'+spec.name)+'/eval.json');if(e.ok)evals[spec.name]=await e.json()}catch{}
         }));
-        html=renderCampaign(campaign,evals);
+        html=renderCampaign(campaign,evals)+renderRerun(campaign,evals);
       }
       if(seq!==evSeq)return;
       body.innerHTML=back+html;
@@ -1633,9 +1633,10 @@ $('#themeSeg').addEventListener('click',e=>{
   try{localStorage.setItem('theme',b.dataset.themeSet)}catch{}
 });
 syncThemeSeg();
-// Revérifier: runs the check of the infra failures again, on the server (rechecker.ts). The page polls its state.
+// The API of the server for the recheck and the rerun. Revérifier runs the check of the infra failures again
+// (rechecker.ts); the page polls its state.
 let RECHECK_TIMER=0;
-async function recheckApi(path,body){
+async function serverApi(path,body){
   const token=document.querySelector('meta[name="launch-token"]')?.content??'';
   const answer=await fetch('/api/'+path,body===undefined?{headers:{'x-launch-token':token}}:{method:'POST',headers:{'x-launch-token':token,'content-type':'application/json'},body:JSON.stringify(body)});
   const value=await answer.json().catch(()=>({}));
@@ -1646,7 +1647,7 @@ const recheckSay=text=>{const p=$('#recheckStatus');if(p)p.textContent=text};
 async function recheckPoll(){
   clearTimeout(RECHECK_TIMER);
   let state;
-  try{state=await recheckApi('recheck/current')}catch(error){recheckSay('État illisible : '+error.message);return}
+  try{state=await serverApi('recheck/current')}catch(error){recheckSay('État illisible : '+error.message);return}
   const last=state.log.at(-1)||'';
   if(state.running){recheckSay('Revérification en cours'+(last?' : '+last:'…'));RECHECK_TIMER=setTimeout(recheckPoll,2000);return}
   // The rechecked runs leave the panel once their check passes the infra step: the message goes to the live region too.
@@ -1654,10 +1655,32 @@ async function recheckPoll(){
   recheckSay('La revérification a échoué'+(state.exitCode===undefined?'':' (code '+state.exitCode+')')+(last?' : '+last:'.'));
   const b=$('#recheckGo');if(b)b.disabled=false;
 }
+// Relancer les pannes: measure the rerun (plan), then show the max spend. Only the confirm button starts it.
+let RERUN_PLAN=null;
+$('#viewEvals').addEventListener('click',async ev=>{
+  const b=ev.target.closest('#rerunPlan,#rerunStart,#rerunCancel');if(!b)return;
+  const box=$('#rerunBox'),out=$('#rerunOut');if(!box||!out)return;
+  const body={resume:box.dataset.campaign,rerun:true};
+  if(b.id==='rerunCancel'){RERUN_PLAN=null;out.innerHTML='';$('#rerunPlan').disabled=false;$('#rerunPlan').focus();return}
+  b.disabled=true;
+  if(b.id==='rerunPlan'){
+    out.innerHTML='<p class="wsum">Calcul du maximum…</p>';
+    try{RERUN_PLAN=await serverApi('campaigns/plan',body)}
+    catch(error){out.innerHTML='<p class="la-error" role="alert"></p>';out.firstChild.textContent='Calcul impossible : '+error.message;b.disabled=false;return}
+    if(!RERUN_PLAN.runs){out.innerHTML='<p class="wsum">Aucun run à relancer.</p>';b.disabled=false;return}
+    out.innerHTML='<p class="la-max">'+RERUN_PLAN.maxUsd.toFixed(2)+' $'+(RERUN_PLAN.gradersUsd?' <small>+ correcteurs '+RERUN_PLAN.gradersUsd.toFixed(2)+' $</small>':'')+'</p>'
+      +'<p class="wsum">Dépense maximale de '+RERUN_PLAN.runs+' run'+(RERUN_PLAN.runs>1?'s':'')+', sous le plafond de la campagne.</p>'
+      +'<div class="la-actions"><button class="btn play" id="rerunStart" type="button">Lancer la relance</button><button class="btn" id="rerunCancel" type="button">Annuler</button></div>';
+    $('#rerunStart').focus();
+    return;
+  }
+  try{await serverApi('campaigns',{...body,key:RERUN_PLAN?.key});location.hash='#running'}
+  catch(error){out.insertAdjacentHTML('beforeend','<p class="la-error" role="alert"></p>');out.lastChild.textContent='Départ impossible : '+error.message;b.disabled=false}
+});
 $('#viewEvals').addEventListener('click',async ev=>{
   const b=ev.target.closest('#recheckGo');if(!b||!AB_EVAL)return;
   b.disabled=true;recheckSay('Démarrage…');
-  try{await recheckApi('recheck',{eval:AB_EVAL.base});recheckPoll()}
+  try{await serverApi('recheck',{eval:AB_EVAL.base});recheckPoll()}
   catch(error){recheckSay('Revérification impossible : '+error.message);b.disabled=false}
 });
 $('#viewEvals').addEventListener('change',ev=>{

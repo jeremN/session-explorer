@@ -912,6 +912,7 @@ A run that fails for a transient reason runs again, up to `retries` times, after
 - A file named `stop` in the folder of the campaign ends it after the running runs. Nothing is killed, the graders run, the status is `interrupted` and the exit code is 130.
 - `--id <id>` (`YYYYMMDD-HHMMSS-<name>`) sets the id, so a caller knows the folder before the start. `--dry-run --json` prints one line, `{ id, runs, maxUsd, gradersUsd }`. `gradersUsd` is `null` when a command grader has no cap.
 - `--resume <campaignDir>` runs only the runs that are missing or `interrupted`. It keeps the finished runs, the SHA of each base commit and the spend. The campaign file is optional on a resume: without it, the runner reads the file that `campaign.json` holds. A run that stopped on the budget stays stopped. To run more, start a new campaign. A resume is refused when a variable of the config that the specs name has another value than at the start.
+- `--resume <campaignDir> --rerun` also runs again the runs whose failure says nothing about the agent: an agent error with `transient: true`, and a run that the budget skipped. Their old records move to `replaced` in `eval.json`. A failed check and a timeout are results: they never run again. The campaign cap still holds, and it already counts the failed runs. In the viewer, a campaign that does not run shows "Relancer les pannes" when it has such runs: the button measures the rerun (`--dry-run --json`), and only the confirm button starts it. See `docs/superpowers/specs/2026-12-18-rerun-failures-design.md`.
 
 #### The report
 

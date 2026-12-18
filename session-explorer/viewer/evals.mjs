@@ -757,3 +757,25 @@ export function renderRecheck(ev) {
 		'<p class="wsum" id="recheckStatus" role="status"></p></section>'
 	);
 }
+
+// Same rule as eval-runner/campaign.ts rerunnable: an outage of the API or a signal, or a start that the budget refused.
+const BUDGET_NOTE = 'the campaign budget would pass';
+const rerunnable = (run) => (run?.status === 'error' && run.transient === true) || (run?.status === 'skipped' && run.note === BUDGET_NOTE);
+
+/**
+ * The "Relancer les pannes" panel of a campaign that does not run: the runs whose failure says nothing about the agent.
+ * Its button measures the rerun first (plan); the start comes from the confirm panel. No such run: no panel.
+ */
+export function renderRerun(campaign, evals) {
+	if (campaign.status === 'running') return '';
+	const runs = Object.entries(evals).flatMap(([spec, ev]) => (ev.runs ?? []).filter(rerunnable).map((run) => spec + ' ' + run.id));
+	if (!runs.length) return '';
+	const n = runs.length;
+	return (
+		'<section class="panel" id="rerunBox" data-campaign="' + esc(campaign.id) + '"><h3>Relancer les pannes</h3>' +
+		'<p class="wsum">' + n + ' run' + (n > 1 ? 's' : '') + ' (' + runs.map(esc).join(', ') + ') : ' + (n > 1 ? 'leur' : 'son') + ' échec ne dit rien de l’agent, une panne passagère de l’API ou un départ refusé par le budget. ' +
+		'Une vérification rouge et un timeout restent des résultats : ils ne sont jamais relancés. L’ancien enregistrement reste dans l’évaluation.</p>' +
+		'<div class="la-actions"><button class="btn" id="rerunPlan" type="button">Calculer la relance</button></div>' +
+		'<div id="rerunOut" role="status"></div></section>'
+	);
+}
