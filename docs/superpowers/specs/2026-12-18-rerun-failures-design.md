@@ -1,6 +1,6 @@
 # "Relancer les échecs": framing
 
-Status: proposal, open decisions at the end. No code yet.
+Status: decided on 2026-12-18 (see the end). No code yet.
 
 ## The problem
 
@@ -50,9 +50,9 @@ Each row is a `RunRecord` (`eval-runner/stats.ts`) in the `eval.json` of a spec,
 - Rerun: at most `perRunUsd` per run. The campaign cap still holds: `spentBefore` already counts the failed runs, so
   a rerun can be refused by the cap.
 
-## Decisions for the user
+## Decisions (2026-12-18)
 
-1. Which rows count as "échec" for the button: 2 + 3 + 5 (proposed), or another set.
-2. Budget: stay under the campaign cap (proposed), or let the confirm panel raise the cap for the rerun.
-3. Old records: keep them in `replaced` (proposed), or overwrite.
-4. Order of work: first the `transient` field (small, no UI), then recheck from the viewer, then the rerun.
+1. The button takes rows 2, 3 (transient only) and 5. Rows 1 and 4 are never rerun.
+2. A rerun stays under the campaign cap. When the cap leaves no room, the confirm panel says so and nothing starts.
+3. A replaced record moves to `replaced`. It is never overwritten.
+4. Order, one PR each: the `transient` field, then the recheck from the viewer, then the rerun through plan and confirm.
