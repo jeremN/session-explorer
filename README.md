@@ -900,7 +900,7 @@ A campaign does not use the run cache. A reused run would break the order and th
 
 #### Retries
 
-A run that fails for a transient reason runs again, up to `retries` times, after a wait of 5 s, 10 s, 20 s and so on. A transient reason is an agent that a signal killed, or an error text with `overloaded`, `529`, `rate limit`, `502`, `503`, `504`, `ECONNRESET`, `ETIMEDOUT` or `EAI_AGAIN`. A timeout, a failed check and a missing executable are not transient. The cost of every attempt counts in the budget and in `costUsd`. The record in `eval.json` is the last attempt. A retry that does not fit in the budget does not start.
+A run that fails for a transient reason runs again, up to `retries` times, after a wait of 5 s, 10 s, 20 s and so on. A transient reason is an agent that a signal killed, or an error text with `overloaded`, `529`, `rate limit`, `502`, `503`, `504`, `ECONNRESET`, `ETIMEDOUT` or `EAI_AGAIN`. A timeout, a failed check and a missing executable are not transient. The cost of every attempt counts in the budget and in `costUsd`. The record in `eval.json` is the last attempt. A retry that does not fit in the budget does not start. When the last attempt failed for a transient reason, its record has `transient: true`.
 
 #### Cancel and resume
 
