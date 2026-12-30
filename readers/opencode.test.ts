@@ -117,9 +117,26 @@ test('the window, the project, a child session, a fork and a bad id', () => {
 	assert.deepEqual(problems, ['opencode: the id of a session is not a plain name']);
 	assert.deepEqual(refsOf(db.path, { projects: /^-other/ }), []);
 	const { rows, subagents } = opencodeReader(db.path).read(refs[0]);
-	assert.deepEqual(subagents, { ses_kid: { agentType: 'subagent', description: 'title ses_kid' } });
+	assert.deepEqual(subagents, { ses_kid: { agentType: 'subagent', description: 'title ses_kid', parentId: '' } });
 	assert.deepEqual(parseSession(rows, subagents)!.events.filter(({ kind }) => kind === 'tool').map(({ agent, target }) => [agent, target]), [[0, 'ls'], [1, 'pwd']]);
 	assert.deepEqual(opencodeReader(db.path).read(refs[1]), { rows: [], subagents: {}, unknown: ['commands', 'requests'], problems: [] });
+});
+
+test('a child session names its parent: the main session, or another child', () => {
+	const db = database('parents');
+	db.session('session_v2', 'ses_top');
+	db.session('session_v2', 'ses_kid', { parent: 'ses_top' });
+	db.session('session_v2', 'ses_grand', { parent: 'ses_kid' });
+	for (const [id, second] of [['ses_top', 1], ['ses_kid', 2], ['ses_grand', 3]] as const) db.v2(id, 'assistant', { time: time(second), tokens, content: [{ type: 'tool', id: 't', name: 'bash', time: time(second), state: { status: 'completed', input: { command: 'ls' } } }] });
+	const [ref] = refsOf(db.path);
+	const { rows, subagents } = opencodeReader(db.path).read(ref);
+	assert.deepEqual([subagents.ses_kid.parentId, subagents.ses_grand.parentId], ['', 'ses_kid']);
+	const { agents } = parseSession(rows, subagents)!;
+	const kid = agents.findIndex((agent) => agent.id === 'ses_kid') + 1;
+	assert.deepEqual([agents.find((agent) => agent.id === 'ses_kid'), agents.find((agent) => agent.id === 'ses_grand')], [
+		{ id: 'ses_kid', name: 'subagent', description: 'title ses_kid', parent: 0 },
+		{ id: 'ses_grand', name: 'subagent', description: 'title ses_grand', parent: kid }
+	]);
 });
 
 test('an unknown kind is a problem, and a session of unknown kinds fails', () => {

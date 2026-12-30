@@ -78,6 +78,17 @@ function metaOf(meta: Line): AgentMeta {
 	return { agentType: text(meta.agent_role) || kind || 'subagent', ...(description ? { description } : {}) };
 }
 
+// The call that started a subagent: the `Agent` call of its parent that has its path. Two calls with the same path
+// name no call. The caller does the same check on the subagents: two of them with one path get no call.
+function launchOf(rows: unknown[], path: string): { toolUseId?: string } {
+	if (!path) return {};
+	const ids = (rows as Line[])
+		.flatMap((row): Line[] => (Array.isArray(row.message?.content) ? row.message.content : []))
+		.filter((block) => block?.type === 'tool_use' && block.name === 'Agent' && block.input?.description === path)
+		.map((block) => text(block.id));
+	return ids.length === 1 ? { toolUseId: ids[0] } : {};
+}
+
 type Usage = { input: number; cached: number; written: number; output: number };
 const usageOf = (usage: Line | undefined): Usage => ({ input: count(usage?.input_tokens), cached: count(usage?.cached_input_tokens), written: count(usage?.cache_write_input_tokens), output: count(usage?.output_tokens) });
 // The cached and the written tokens are a part of the input tokens.
@@ -254,16 +265,31 @@ export function codexReader(root = codexSessions()): Reader {
 			}
 		},
 		read({ path, files = [] }: SessionRef) {
-			const main = convert(readLines(path), '');
+			const metaIn = (entries: unknown[]): Line => (entries as Line[]).find((row) => row?.type === 'session_meta')?.payload ?? {};
+			const mainEntries = readLines(path);
+			const main = convert(mainEntries, '');
+			const rootId = text(metaIn(mainEntries).id);
 			const rows = [...main.rows];
 			const subagents: Record<string, AgentMeta> = {};
 			const unknown = new Set<Unknown>(main.unknown);
 			const problems = [...main.problems];
-			for (const file of files) {
+			const parts = files.map((file) => {
 				const entries = readLines(file);
-				const meta: Line = (entries as Line[]).find((row) => row?.type === 'session_meta')?.payload ?? {};
-				const part = convert(entries, text(meta.id));
-				subagents[text(meta.id)] = metaOf(meta);
+				const meta = metaIn(entries);
+				return { meta, part: convert(entries, text(meta.id)) };
+			});
+			// The rows of each agent, by agent id: '' for the main agent.
+			const rowsOf = new Map<string, unknown[]>([['', main.rows], ...parts.map(({ meta, part }): [string, unknown[]] => [text(meta.id), part.rows])]);
+			const parentOf = (meta: Line) => {
+				const parent = text(meta.parent_thread_id);
+				return parent && parent === rootId ? '' : parent && rowsOf.has(parent) ? parent : undefined;
+			};
+			// A wrong link is worse than no link: a path names a call only when one subagent of the parent has it.
+			const alone = (meta: Line) => parts.filter((other) => parentOf(other.meta) === parentOf(meta) && text(other.meta.agent_path) === text(meta.agent_path)).length === 1;
+			for (const { meta, part } of parts) {
+				const parentId = parentOf(meta);
+				const launch = parentId !== undefined && alone(meta) ? launchOf(rowsOf.get(parentId)!, text(meta.agent_path)) : {};
+				subagents[text(meta.id)] = { ...metaOf(meta), ...(parentId === undefined ? {} : { parentId, ...launch }) };
 				rows.push(...part.rows);
 				for (const name of part.unknown) unknown.add(name);
 				problems.push(...part.problems);

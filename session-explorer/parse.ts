@@ -27,8 +27,9 @@ export type ParsedSession = {
 	title: string;
 	start: string;
 	branch?: string;
-	// `launch`: the index of the event that started the subagent. `parent`: the agent number of that event, 0 for the
-	// main agent. Both are absent when no row joins the subagent to a call.
+	// `launch`: the index of the event that started the subagent, absent when no row joins the subagent to a call.
+	// `parent`: the agent number of the agent that started it, 0 for the main agent. It comes from the launch, else
+	// from the reader. It is absent when neither tells it.
 	agents: Array<{ id: string; name: string; description?: string; launch?: number; parent?: number }>;
 	events: SessionEvent[];
 };
@@ -181,9 +182,15 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 		// The meta file names the call. When it names no launch of the session, the result row does.
 		const named = callById.get(subagents[agent.id]?.toolUseId ?? '');
 		const call = named && isLaunch(named) ? named : launchByResult.get(agent.id);
-		if (!call) continue;
-		agent.launch = drafts.indexOf(call);
-		agent.parent = call.agent;
+		if (call) {
+			agent.launch = drafts.indexOf(call);
+			agent.parent = call.agent;
+			continue;
+		}
+		const parentId = subagents[agent.id]?.parentId;
+		const parent = parentId ? agents.findIndex((other) => other.id === parentId) + 1 : 0;
+		// A parent with no row in the session is not an agent of the session.
+		if (parentId !== undefined && (parentId === '' || parent > 0)) agent.parent = parent;
 	}
 
 	let ta = 0;
