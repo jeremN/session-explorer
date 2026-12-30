@@ -209,6 +209,31 @@ test('a subagent with no known launch keeps the parent that its reader names', (
 	]);
 });
 
+test('a subagent says what its launch passed and what it gave back', () => {
+	const session = parseSession(
+		[
+			prompt(0),
+			assistant(1, 'msg_1', [call('t1', 'Agent', { subagent_type: 'Explore', prompt: 'x'.repeat(120) }), call('t2', 'Agent', { subagent_type: 'Plan', prompt: 'y'.repeat(30) }), call('t3', 'Agent', { subagent_type: 'reviewer', prompt: 'z'.repeat(9) })]),
+			assistant(2, 'msg_2', [call('g1', 'Grep', { pattern: 'x' })], { agentId: 'a1', isSidechain: true }),
+			assistant(2, 'msg_3', [call('g2', 'Grep', { pattern: 'y' })], { agentId: 'b2', isSidechain: true }),
+			assistant(2, 'msg_4', [call('g3', 'Grep', { pattern: 'z' })], { agentId: 'c3', isSidechain: true }),
+			{ ...result(3, 't1', [{ type: 'text', text: 'a'.repeat(40) }, { type: 'text', text: 'b'.repeat(10) }], false), toolUseResult: { agentId: 'a1', totalDurationMs: 90000, totalToolUseCount: 7 } },
+			// A launch in the background answers at once: its result is not what the subagent gave back.
+			{ ...result(4, 't2', 'Started in the background', false), toolUseResult: { agentId: 'b2', isAsync: true } }
+		],
+		// The launch of c3 has no result row yet.
+		{ c3: { toolUseId: 't3' } }
+	);
+	assert.deepEqual(
+		session?.agents.map((agent) => [agent.id, agent.handoff]),
+		[
+			['a1', { promptChars: 120, resultChars: 50, durationMs: 90000, toolUses: 7 }],
+			['b2', { promptChars: 30, async: true }],
+			['c3', { promptChars: 9 }]
+		]
+	);
+});
+
 test('a compaction summary and a subagent prompt are not prompts', () => {
 	const session = parseSession([
 		prompt(0),

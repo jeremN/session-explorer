@@ -96,3 +96,15 @@ test('a session leaves out the rows that no tool reads, and keeps the lines of a
 		{ type: 'file-history-snapshot', timestamp: at, snapshot: { a: 1 } }
 	]);
 });
+
+test('the result of a call keeps its short figures: the time, the tokens and the calls of a subagent', () => {
+	const dir = join(temp, 'figures', '-a');
+	mkdirSync(dir, { recursive: true });
+	const at = '2026-10-05T08:00:00.000Z';
+	const long = 'x'.repeat(300);
+	const message = { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'done' }] };
+	writeFileSync(join(dir, 's.jsonl'), JSON.stringify({ type: 'user', timestamp: at, message, toolUseResult: { agentId: 'a1', status: 'completed', isAsync: false, totalDurationMs: 90000, totalTokens: 1200, totalToolUseCount: 7, prompt: long, content: [{ type: 'text', text: long }], usage: { input_tokens: 1 } } }));
+	const reader = claudeReader(join(temp, 'figures'));
+	const [ref] = reader.list({ projects: /./ });
+	assert.deepEqual(reader.read(ref).rows, [{ type: 'user', timestamp: at, message, toolUseResult: { agentId: 'a1', status: 'completed', isAsync: false, totalDurationMs: 90000, totalTokens: 1200, totalToolUseCount: 7 } }]);
+});

@@ -544,7 +544,7 @@ summary{cursor:pointer;font:600 var(--text-ui) var(--font-ui);color:var(--ink)}
         <div class="tasks" id="tasks"></div>
       </section>
       <section class="panel" id="agentsPanel" hidden>
-        <h3>Agents<span class="help"><button type="button" aria-label="Aide : agents">?</button><span role="tooltip"><b>Rôle :</b> une ligne par agent de la session : l'agent principal, puis chaque sous-agent sous l'agent qui l'a lancé.<br><b>Lecture :</b> le coût et les tokens sont ceux des requêtes de l'agent seul, sans ses sous-agents. Les tokens ne comptent pas les lectures du cache. La durée active va du premier au dernier événement de l'agent. Choisissez un agent pour voir son premier événement.</span></span></h3>
+        <h3>Agents<span class="help"><button type="button" aria-label="Aide : agents">?</button><span role="tooltip"><b>Rôle :</b> une ligne par agent de la session : l'agent principal, puis chaque sous-agent sous l'agent qui l'a lancé.<br><b>Lecture :</b> le coût et les tokens sont ceux des requêtes de l'agent seul, sans ses sous-agents. Les tokens ne comptent pas les lectures du cache. La durée active va du premier au dernier événement de l'agent. Choisissez un agent pour voir son premier événement. « Prompt reçu » et « Retour » donnent la taille, en caractères, de ce que le lancement a passé au sous-agent et de ce que le sous-agent a rendu. « arrière-plan » : le lancement a répondu tout de suite, le retour n'est pas dans cette ligne.</span></span></h3>
         <div class="tbl" id="agents"></div>
       </section>
       <section class="panel">
@@ -737,11 +737,13 @@ function renderAgents(){
   if(!S.subs.length)return;
   // A session that does not say all its requests or commands gives a minimum, as in the head.
   const req=(value,shown)=>known(S.row,'requests',value,shown),cmd=value=>known(S.row,'commands',value);
+  const hand=a=>a.agent>0?S.subs[a.agent-1].handoff:undefined;
+  const back=h=>!h?'—':h.async?'arrière-plan':h.resultChars===undefined?'—':chars(h.resultChars);
   const from=a=>a.agent===0?'—':a.parent===undefined?'inconnu':a.parent===0?'agent principal':S.subs[a.parent-1].name;
-  let h='<table><thead><tr><th>Agent</th><th>Lancé par</th><th>Modèle</th><th>Requêtes</th><th>Appels</th><th>Erreurs</th><th>Tokens</th><th>Lecture cache</th><th>Coût</th><th>Part du coût</th><th>Durée active</th></tr></thead><tbody>';
+  let h='<table><thead><tr><th>Agent</th><th>Lancé par</th><th>Modèle</th><th>Requêtes</th><th>Appels</th><th>Erreurs</th><th>Tokens</th><th>Lecture cache</th><th>Coût</th><th>Part du coût</th><th>Durée active</th><th>Prompt reçu</th><th>Retour</th></tr></thead><tbody>';
   S.agentRows.forEach((a,k)=>{
     const name=a.agent===0?'Agent principal':a.name;
-    h+='<tr><td style="padding-left:'+(8+a.depth*16)+'px"><button type="button" data-row="'+k+'" title="'+esc(a.description)+'">'+esc(name)+'</button></td><td>'+esc(from(a))+'</td><td>'+esc(a.models.join(', ')||'—')+'</td><td>'+esc(req(a.requests))+'</td><td>'+esc(cmd(a.calls))+'</td><td>'+esc(cmd(a.errors))+'</td><td>'+esc(req(a.tokens,kfmt(a.tokens)))+'</td><td>'+esc(req(a.cacheRead,kfmt(a.cacheRead)))+'</td><td>'+esc(costText(S.row,money,{cost:a.cost,unpriced:a.unpriced,requests:a.requests}))+'</td><td>'+(S.tot.cost&&a.unpriced<a.requests?Math.round(a.cost/S.tot.cost*100)+' %':'—')+'</td><td>'+fmtT(a.activeSec)+'</td></tr>';
+    h+='<tr><td style="padding-left:'+(8+a.depth*16)+'px"><button type="button" data-row="'+k+'" title="'+esc(a.description)+'">'+esc(name)+'</button></td><td>'+esc(from(a))+'</td><td>'+esc(a.models.join(', ')||'—')+'</td><td>'+esc(req(a.requests))+'</td><td>'+esc(cmd(a.calls))+'</td><td>'+esc(cmd(a.errors))+'</td><td>'+esc(req(a.tokens,kfmt(a.tokens)))+'</td><td>'+esc(req(a.cacheRead,kfmt(a.cacheRead)))+'</td><td>'+esc(costText(S.row,money,{cost:a.cost,unpriced:a.unpriced,requests:a.requests}))+'</td><td>'+(S.tot.cost&&a.unpriced<a.requests?Math.round(a.cost/S.tot.cost*100)+' %':'—')+'</td><td>'+fmtT(a.activeSec)+'</td><td>'+(hand(a)?chars(hand(a).promptChars):'—')+'</td><td>'+esc(back(hand(a)))+'</td></tr>';
   });
   const box=$('#agents');box.innerHTML=h+'</tbody></table>';
   box.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{const first=S.agentRows[+b.dataset.row].first;if(first>=0)setI(first,true)}));
@@ -939,6 +941,20 @@ function handoffs(e){
   if(own&&own.launch!==undefined)jumps.push(['Voir le lancement de ce sous-agent',own.launch]);
   return jumps;
 }
+// What a launch passed and what the sub-agent gave back. Sizes in characters: the session gives no token count for them.
+const chars=n=>kfmt(n)+' car.';
+const realTime=ms=>{const sec=Math.round(ms/1000);return sec<60?sec+' s':Math.floor(sec/60)+' min '+pad(sec%60)+' s'};
+function handoffText(h){
+  const parts=['prompt reçu '+chars(h.promptChars)];
+  if(h.async)parts.push('lancé en arrière-plan : retour et durée absents de cette ligne');
+  else if(h.resultChars===undefined)parts.push('pas de retour dans la session');
+  else{
+    parts.push('retour '+chars(h.resultChars));
+    if(h.durationMs)parts.push('durée réelle '+realTime(h.durationMs));
+    if(h.toolUses)parts.push(h.toolUses+' appels');
+  }
+  return 'Passage : '+parts.join(' · ');
+}
 function renderInspector(){
   const e=S.ev[i];
   const tone=KIND_TONE[e.kind]||'--ink2';
@@ -956,6 +972,9 @@ function renderInspector(){
   }else if(e.target&&e.kind!=='prompt'&&e.kind!=='subagent'){
     box.querySelector('.sub').textContent+=' · '+e.target;
   }
+  // On the launch event only: the line tells the handoff of the sub-agent that this call started.
+  const passed=S.subs.find(s=>s.launch===e.i)?.handoff;
+  if(passed){const line=document.createElement('div');line.className='sub';line.textContent=handoffText(passed);box.appendChild(line)}
   handoffs(e).forEach(([label,to])=>{
     const b=document.createElement('button');b.type='button';b.className='btn sm';b.style.margin='10px 8px 0 0';b.textContent=label;
     b.addEventListener('click',()=>setI(to,true));box.appendChild(b);

@@ -3,7 +3,7 @@ import { OUTAGE, classify, isUserPrompt } from '../context-tracer/tracer.ts';
 import type { Knowledge } from '../context-tracer/tracer.ts';
 import type { AgentMeta } from '../readers/reader.ts';
 import type { Tokens } from './price.ts';
-import { text } from '../core/guards.ts';
+import { count, text } from '../core/guards.ts';
 import type { Line } from '../core/guards.ts';
 
 export type Kind = 'prompt' | 'llm' | 'tool' | 'edit' | 'error' | 'subagent' | 'interrupt';
@@ -30,9 +30,12 @@ export type ParsedSession = {
 	// `launch`: the index of the event that started the subagent, absent when no row joins the subagent to a call.
 	// `parent`: the agent number of the agent that started it, 0 for the main agent. It comes from the launch, else
 	// from the reader. It is absent when neither tells it.
-	agents: Array<{ id: string; name: string; description?: string; launch?: number; parent?: number }>;
+	// `handoff`: what the launch passed and what the subagent gave back, as sizes in characters, never as text.
+	// `async`: the launch answered at once, so the size of the answer and the time are not those of the subagent.
+	agents: Array<{ id: string; name: string; description?: string; launch?: number; parent?: number; handoff?: Handoff }>;
 	events: SessionEvent[];
 };
+export type Handoff = { promptChars: number; resultChars?: number; durationMs?: number; toolUses?: number; async?: true };
 type Call = Pick<SessionEvent, 'kind' | 'tool' | 'target' | 'node'>;
 type Draft = Omit<SessionEvent, 'ta'>;
 
@@ -88,6 +91,18 @@ function tokens(usage: Line): Tokens {
 	};
 }
 
+// The characters of the text of a tool result.
+const sizeOf = (content: unknown): number => (typeof content === 'string' ? content.length : Array.isArray(content) ? content.reduce((total: number, block) => total + text(block?.text).length, 0) : 0);
+
+// Absent when the launch records no prompt: an agent other than Claude Code.
+function handoffOf(prompt: number, answer?: { chars: number; result: Line }): Handoff | undefined {
+	if (!prompt) return undefined;
+	if (!answer) return { promptChars: prompt };
+	if (answer.result.isAsync === true) return { promptChars: prompt, async: true };
+	const [durationMs, toolUses] = [count(answer.result.totalDurationMs), count(answer.result.totalToolUseCount)];
+	return { promptChars: prompt, resultChars: answer.chars, ...(durationMs ? { durationMs } : {}), ...(toolUses ? { toolUses } : {}) };
+}
+
 // A launch that fails becomes an error event. Its node still names the subagent.
 const isLaunch = (call: Draft) => call.node?.startsWith('sub:') === true;
 
@@ -110,6 +125,9 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 	const callById = new Map<string, Draft>();
 	// The call that started each subagent, by agent id, from the result row of the call: the row names the subagent.
 	const launchByResult = new Map<string, Draft>();
+	// Per launch: the size of its prompt, and the first result row of the call.
+	const promptChars = new Map<Draft, number>();
+	const answers = new Map<Draft, { chars: number; result: Line }>();
 	const llmByMessage = new Map<string, Draft>();
 	let firstPrompt = '';
 	let branch: string | undefined;
@@ -148,6 +166,7 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 				};
 				drafts.push(draft);
 				callById.set(text(block.id), draft);
+				if (isLaunch(draft)) promptChars.set(draft, text(input.prompt).length);
 			}
 		} else if (entry.type === 'user') {
 			if (!entry.isSidechain && content.some((block) => block?.type === 'text' && INTERRUPT.test(text(block.text)))) {
@@ -158,8 +177,10 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 			for (const block of content) {
 				if (block?.type !== 'tool_result') continue;
 				// A call that continues a subagent names it too. Only the call that started it is a launch.
-				const launch = started && !launchByResult.has(started) ? callById.get(text(block.tool_use_id)) : undefined;
+				const called = callById.get(text(block.tool_use_id));
+				const launch = started && !launchByResult.has(started) ? called : undefined;
 				if (launch && isLaunch(launch)) launchByResult.set(started, launch);
+				if (called && isLaunch(called) && !answers.has(called)) answers.set(called, { chars: sizeOf(block.content), result: entry.toolUseResult ?? {} });
 				if (!block.is_error) continue;
 				const failed = callById.get(text(block.tool_use_id));
 				if (!failed) continue;
@@ -185,6 +206,8 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 		if (call) {
 			agent.launch = drafts.indexOf(call);
 			agent.parent = call.agent;
+			const handoff = handoffOf(promptChars.get(call) ?? 0, answers.get(call));
+			if (handoff) agent.handoff = handoff;
 			continue;
 		}
 		const parentId = subagents[agent.id]?.parentId;
