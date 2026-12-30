@@ -150,12 +150,42 @@ test('a subagent of a subagent joins the root, and a subagent with no root in th
 	assert.deepEqual(refs.map(({ id, origin, files }) => [id, origin, files!.length]), [['codex:lost', 'codex_exec, subagent', 0], ['codex:top', 'codex_exec', 2]]);
 	assert.deepEqual(problems, ['codex: a file does not start with a session_meta row']);
 	const { rows, subagents } = reader.read(refs[1]);
-	assert.deepEqual(subagents, { low: { agentType: 'guardian' }, mid: { agentType: 'explorer', description: 'Ada' } });
+	assert.deepEqual(subagents, { low: { agentType: 'guardian', parentId: 'mid' }, mid: { agentType: 'explorer', description: 'Ada', parentId: '' } });
 	const parsed = parseSession(rows, subagents)!;
 	assert.deepEqual(parsed.events.filter(({ kind }) => kind === 'llm').map(({ tok }) => tok!.fresh), [10, 20, 30]);
 	// The two commands have the same item id in their own file.
 	assert.equal(behaviorOf(rows).metrics.toolCalls, 2);
 	assert.deepEqual([...reader.list({ projects: /^-other$/ })], []);
+});
+
+test('a subagent names its parent, and the call that started it when one call only has its path', () => {
+	const root = join(temp, 'parents');
+	const start = (id: string, path: string) => item('SubAgentActivity', { id, kind: 'started', agent_path: path });
+	write(root, 'top', [meta('top'), context(), start('6', '/root/look'), start('7', '/root/twin'), start('8', '/root/twin'), record('r1', 10, 0, 1)]);
+	write(root, 'mid', [meta('mid', { parent_thread_id: 'top', agent_path: '/root/look' }), context(), start('6', '/root/look/deep'), record('r2', 20, 0, 1)]);
+	write(root, 'low', [meta('low', { parent_thread_id: 'mid', agent_path: '/root/look/deep' }), context(), record('r3', 30, 0, 1)]);
+	write(root, 'twin', [meta('twin', { parent_thread_id: 'top', agent_path: '/root/twin' }), context(), record('r4', 40, 0, 1)]);
+	const reader = codexReader(root);
+	const [ref] = [...reader.list({ projects: /./ })];
+	const { rows, subagents } = reader.read(ref);
+	assert.deepEqual(subagents, {
+		low: { agentType: 'subagent', description: '/root/look/deep', parentId: 'mid', toolUseId: 'mid/6' },
+		mid: { agentType: 'subagent', description: '/root/look', parentId: '', toolUseId: 'top/6' },
+		// Two calls have the path of this subagent: none is named.
+		twin: { agentType: 'subagent', description: '/root/twin', parentId: '' }
+	});
+	const parsed = parseSession(rows, subagents)!;
+	const launchOf = (id: string) => parsed.agents.find((agent) => agent.id === id)?.launch;
+	const numberOf = (id: string) => parsed.agents.findIndex((agent) => agent.id === id) + 1;
+	assert.deepEqual(
+		['mid', 'low', 'twin'].map((id) => [id, parsed.agents[numberOf(id) - 1].parent, launchOf(id) === undefined ? 'none' : parsed.events[launchOf(id)!].target]),
+		[
+			['mid', 0, 'subagent'],
+			['low', numberOf('mid'), 'subagent'],
+			['twin', 0, 'none']
+		]
+	);
+	assert.deepEqual([parsed.events[launchOf('mid')!].agent, parsed.events[launchOf('low')!].agent], [0, numberOf('mid')]);
 });
 
 test('an id that is not a plain name is refused: it names the file of the session', () => {

@@ -191,6 +191,24 @@ test('a subagent whose launch ends in an error keeps its launch', () => {
 	assert.equal(session?.events[2].kind, 'error');
 });
 
+test('a subagent with no known launch keeps the parent that its reader names', () => {
+	const session = parseSession(
+		[
+			prompt(0),
+			assistant(1, 'msg_1', [call('t1', 'Grep', { pattern: 'x' })], { agentId: 'a1', isSidechain: true }),
+			assistant(2, 'msg_2', [call('t2', 'Grep', { pattern: 'y' })], { agentId: 'b2', isSidechain: true }),
+			assistant(3, 'msg_3', [call('t3', 'Grep', { pattern: 'z' })], { agentId: 'c3', isSidechain: true })
+		],
+		// The parent of c3 has no row in the session: c3 gets no parent.
+		{ a1: { parentId: '' }, b2: { parentId: 'a1' }, c3: { parentId: 'gone' } }
+	);
+	assert.deepEqual(session?.agents, [
+		{ id: 'a1', name: 'subagent', parent: 0 },
+		{ id: 'b2', name: 'subagent', parent: 1 },
+		{ id: 'c3', name: 'subagent' }
+	]);
+});
+
 test('a compaction summary and a subagent prompt are not prompts', () => {
 	const session = parseSession([
 		prompt(0),

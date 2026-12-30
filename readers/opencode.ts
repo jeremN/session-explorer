@@ -182,7 +182,8 @@ export function opencodeReader(path = opencodeDatabase()): Reader {
 					if (!session) throw new Error('opencode: a session left the database during the build');
 					return session;
 				};
-				const main = read(db, get(id.slice('opencode:'.length)), '');
+				const mainId = id.slice('opencode:'.length);
+				const main = read(db, get(mainId), '');
 				const rows = [...main.rows];
 				const subagents: Record<string, AgentMeta> = {};
 				const unknown = new Set<Unknown>(main.unknown);
@@ -190,7 +191,8 @@ export function opencodeReader(path = opencodeDatabase()): Reader {
 				for (const file of files) {
 					const child = get(file);
 					const part = read(db, child, file);
-					subagents[file] = { agentType: 'subagent', ...(child.title ? { description: child.title } : {}) };
+					const parentId = child.parent === mainId ? '' : files.includes(child.parent) ? child.parent : undefined;
+					subagents[file] = { agentType: 'subagent', ...(child.title ? { description: child.title } : {}), ...(parentId === undefined ? {} : { parentId }) };
 					rows.push(...part.rows);
 					for (const name of part.unknown) unknown.add(name);
 					problems.push(...part.problems);
