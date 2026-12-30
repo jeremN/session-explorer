@@ -44,6 +44,59 @@ export function packLanes(spans) {
 	});
 }
 
+const CALL_KINDS = new Set(['tool', 'edit', 'error', 'subagent']);
+
+/**
+ * One row per agent for the table of the session: the main agent first, then each subagent under the agent that
+ * started it, by start time. A subagent with no known parent sits at depth 1 and keeps parent undefined. cost is
+ * the sum of the priced requests, and unpriced counts the others. tokens leaves out the cache reads. activeSec goes
+ * from the first event of the agent to its last one, on the active-time axis.
+ */
+function agentRowsOf(ev, subs) {
+	const rowOf = (agent, name, description, parent, depth) => {
+		const own = ev.filter((event) => event.agent === agent);
+		const requests = own.filter((event) => event.kind === 'llm');
+		const sum = (of) => requests.reduce((total, event) => total + of(event), 0);
+		return {
+			agent,
+			name,
+			description,
+			parent,
+			depth,
+			first: own[0]?.i ?? -1,
+			requests: requests.length,
+			models: [...new Set(requests.map((event) => event.model).filter(Boolean))].sort(),
+			cost: sum((event) => event.cost ?? 0),
+			unpriced: requests.filter((event) => event.cost == null).length,
+			tokens: sum((event) => (event.tok ? event.tok.fresh + event.tok.cw + event.tok.out : 0)),
+			cacheRead: sum((event) => event.tok?.cr ?? 0),
+			calls: own.filter((event) => CALL_KINDS.has(event.kind)).length,
+			errors: own.filter((event) => event.kind === 'error').length,
+			activeSec: own.length ? own.at(-1).t - own[0].t : 0
+		};
+	};
+	const rows = [rowOf(0, '', '', undefined, 0)];
+	const placed = new Set([0]);
+	const byStart = subs.slice().sort((a, b) => a.t0 - b.t0);
+	const place = (parent, depth) => {
+		for (const sub of byStart) {
+			if (placed.has(sub.agent) || (sub.parent ?? 0) !== parent) continue;
+			placed.add(sub.agent);
+			rows.push(rowOf(sub.agent, sub.name, sub.description, sub.parent, depth));
+			place(sub.agent, depth + 1);
+		}
+	};
+	place(0, 1);
+	// Subagents that name each other as parent hang from no row: they go last, at depth 1.
+	for (const sub of byStart) {
+		if (placed.has(sub.agent)) continue;
+		placed.add(sub.agent);
+		rows.push(rowOf(sub.agent, sub.name, sub.description, sub.parent, 1));
+		place(sub.agent, 2);
+	}
+	return rows;
+}
+
 export function adapt(row, data) {
 	const ev = data.events.map((event, i) => ({
 		...event,
@@ -76,6 +129,8 @@ export function adapt(row, data) {
 		byStart[index].lane = lane;
 	});
 	const nLanes = subs.reduce((most, sub) => Math.max(most, sub.lane + 1), 0);
+
+	const agentRows = agentRowsOf(ev, subs);
 
 	const nodesOf = (event) => {
 		const ids = [];
@@ -137,6 +192,7 @@ export function adapt(row, data) {
 		ev,
 		llms,
 		subs,
+		agentRows,
 		nLanes,
 		counts,
 		first,
