@@ -188,6 +188,19 @@ test('a subagent names its parent, and the call that started it when one call on
 	assert.deepEqual([parsed.events[launchOf('mid')!].agent, parsed.events[launchOf('low')!].agent], [0, numberOf('mid')]);
 });
 
+test('two subagents of one parent with the same path name no call', () => {
+	const root = join(temp, 'same-path');
+	write(root, 'top', [meta('top'), context(), item('SubAgentActivity', { id: '6', kind: 'started', agent_path: '/root/look' }), record('r1', 10, 0, 1)]);
+	write(root, 'one', [meta('one', { parent_thread_id: 'top', agent_path: '/root/look' }), context(), record('r2', 20, 0, 1)]);
+	write(root, 'two', [meta('two', { parent_thread_id: 'top', agent_path: '/root/look' }), context(), record('r3', 30, 0, 1)]);
+	const reader = codexReader(root);
+	const [ref] = [...reader.list({ projects: /./ })];
+	assert.deepEqual(reader.read(ref).subagents, {
+		one: { agentType: 'subagent', description: '/root/look', parentId: '' },
+		two: { agentType: 'subagent', description: '/root/look', parentId: '' }
+	});
+});
+
 test('an id that is not a plain name is refused: it names the file of the session', () => {
 	const root = join(temp, 'ids');
 	write(root, 'x', [meta('../../x')]);

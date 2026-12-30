@@ -79,7 +79,7 @@ function metaOf(meta: Line): AgentMeta {
 }
 
 // The call that started a subagent: the `Agent` call of its parent that has its path. Two calls with the same path
-// name no call.
+// name no call. The caller does the same check on the subagents: two of them with one path get no call.
 function launchOf(rows: unknown[], path: string): { toolUseId?: string } {
 	if (!path) return {};
 	const ids = (rows as Line[])
@@ -280,10 +280,16 @@ export function codexReader(root = codexSessions()): Reader {
 			});
 			// The rows of each agent, by agent id: '' for the main agent.
 			const rowsOf = new Map<string, unknown[]>([['', main.rows], ...parts.map(({ meta, part }): [string, unknown[]] => [text(meta.id), part.rows])]);
-			for (const { meta, part } of parts) {
+			const parentOf = (meta: Line) => {
 				const parent = text(meta.parent_thread_id);
-				const parentId = parent && parent === rootId ? '' : parent && rowsOf.has(parent) ? parent : undefined;
-				subagents[text(meta.id)] = { ...metaOf(meta), ...(parentId === undefined ? {} : { parentId, ...launchOf(rowsOf.get(parentId)!, text(meta.agent_path)) }) };
+				return parent && parent === rootId ? '' : parent && rowsOf.has(parent) ? parent : undefined;
+			};
+			// A wrong link is worse than no link: a path names a call only when one subagent of the parent has it.
+			const alone = (meta: Line) => parts.filter((other) => parentOf(other.meta) === parentOf(meta) && text(other.meta.agent_path) === text(meta.agent_path)).length === 1;
+			for (const { meta, part } of parts) {
+				const parentId = parentOf(meta);
+				const launch = parentId !== undefined && alone(meta) ? launchOf(rowsOf.get(parentId)!, text(meta.agent_path)) : {};
+				subagents[text(meta.id)] = { ...metaOf(meta), ...(parentId === undefined ? {} : { parentId, ...launch }) };
 				rows.push(...part.rows);
 				for (const name of part.unknown) unknown.add(name);
 				problems.push(...part.problems);
