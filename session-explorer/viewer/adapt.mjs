@@ -131,6 +131,10 @@ export function adapt(row, data) {
 	const nLanes = subs.reduce((most, sub) => Math.max(most, sub.lane + 1), 0);
 
 	const agentRows = agentRowsOf(ev, subs);
+	// The second layout of the timeline: one lane per subagent, a parent above the subagents that it started.
+	agentRows.slice(1).forEach((agent, lane) => {
+		subs[agent.agent - 1].ownLane = lane;
+	});
 
 	const nodesOf = (event) => {
 		const ids = [];
