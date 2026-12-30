@@ -96,6 +96,42 @@ test('adapt: a subagent keeps the event that started it and its parent', () => {
 	);
 });
 
+test('adapt: one row per agent, the main agent first, each subagent under the agent that started it', () => {
+	const launched = {
+		...data,
+		agents: [{ id: 'a1', name: 'Explore', launch: 2, parent: 2 }, { id: 'b2', name: 'Explore', launch: 2, parent: 0 }, { id: 'c3', name: 'reviewer' }]
+	};
+	const rows = adapt(row, launched).agentRows;
+	assert.deepEqual(
+		rows.map((agent) => [agent.agent, agent.parent, agent.depth, agent.first]),
+		[
+			[0, undefined, 0, 0],
+			[2, 0, 1, 4],
+			[1, 2, 2, 3],
+			[3, undefined, 1, 8]
+		]
+	);
+	assert.deepEqual(rows[0], { agent: 0, name: '', description: '', parent: undefined, depth: 0, first: 0, requests: 2, models: ['m', 'opus'], cost: 0.5, unpriced: 1, tokens: 720, cacheRead: 8000, calls: 2, errors: 0, activeSec: 320 });
+	assert.deepEqual(
+		rows.slice(1).map((agent) => [agent.name, agent.requests, agent.models, agent.cost, agent.calls, agent.errors, agent.activeSec]),
+		[
+			['Explore', 0, [], 0, 1, 1, 0],
+			['Explore', 0, [], 0, 1, 1, 0],
+			['reviewer', 0, [], 0, 1, 0, 0]
+		]
+	);
+});
+
+test('adapt: subagents that name each other as parent still get one row each', () => {
+	const looped = { ...data, agents: [{ id: 'a1', name: 'Explore', launch: 4, parent: 2 }, { id: 'b2', name: 'Explore', launch: 3, parent: 1 }, { id: 'c3', name: 'reviewer' }] };
+	assert.deepEqual(
+		adapt(row, looped)
+			.agentRows.map((agent) => agent.agent)
+			.sort(),
+		[0, 1, 2, 3]
+	);
+});
+
 test('adapt: map nodes count the tool, the knowledge mark and the subagent type', () => {
 	const S = adapt(row, data);
 	assert.deepEqual(S.nodesOf(S.ev[2]), ['mcp:qmd · query', 'know:brain']);

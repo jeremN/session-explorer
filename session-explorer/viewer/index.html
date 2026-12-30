@@ -160,6 +160,8 @@ summary{cursor:pointer;font:600 var(--text-ui) var(--font-ui);color:var(--ink)}
 .tbl th{position:sticky;top:0;background:var(--raise);text-align:right;color:var(--muted);font:600 12px var(--font-ui);letter-spacing:.05em;text-transform:uppercase;padding:6px 8px;border-bottom:1px solid var(--line)}
 .tbl td{text-align:right;padding:3px 8px;border-bottom:1px solid var(--grid)}
 .tbl th:first-child,.tbl td:first-child,.tbl th:nth-child(2),.tbl td:nth-child(2){text-align:left}
+#agents th:nth-child(3),#agents td:nth-child(3){text-align:left}
+#agents button{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .find{display:flex;flex-wrap:wrap;gap:6px}
 .find[hidden]{display:none}
 #fulltext{margin-top:6px}
@@ -537,6 +539,10 @@ summary{cursor:pointer;font:600 var(--text-ui) var(--font-ui);color:var(--ink)}
         <h3>Tâches<span class="help"><button type="button" aria-label="Aide : tâches">?</button><span role="tooltip"><b>Rôle :</b> une ligne par tâche du traceur. Une tâche s'ouvre à un prompt et se ferme au premier prompt qui suit une édition ; les prompts sans édition fusionnent avec la tâche suivante.<ul><li><b>Verdict :</b> recherche dans le brain avant la première édition, après, ou jamais.</li><li><b>Prompt :</b> le premier prompt de la tâche. « +2 » : deux autres prompts ont suivi avant l'édition.</li><li><b>Vérification :</b> un test, un build, un lint ou un typecheck tourne après la dernière édition de la tâche. Une édition après le test annule la preuve. « Réussie » ou « échouée » lit le résultat de la dernière vérification : code de sortie, puis lignes d'échec (FAIL, « 2 failed », error TS…), car un « | tail » masque le code de sortie.</li><li><b>Fichier :</b> cible de la première édition.</li><li><b>Clic :</b> place la lecture au début de la tâche.</li></ul></span></span></h3>
         <div class="tasks" id="tasks"></div>
       </section>
+      <section class="panel" id="agentsPanel" hidden>
+        <h3>Agents<span class="help"><button type="button" aria-label="Aide : agents">?</button><span role="tooltip"><b>Rôle :</b> une ligne par agent de la session : l'agent principal, puis chaque sous-agent sous l'agent qui l'a lancé.<br><b>Lecture :</b> le coût et les tokens sont ceux des requêtes de l'agent seul, sans ses sous-agents. Les tokens ne comptent pas les lectures du cache. La durée active va du premier au dernier événement de l'agent. Choisissez un agent pour voir son premier événement.</span></span></h3>
+        <div class="tbl" id="agents"></div>
+      </section>
       <section class="panel">
         <h3>Frise chronologique<span class="help"><button type="button" aria-label="Aide : frise chronologique">?</button><span role="tooltip"><b>Rôle :</b> la liste des événements, regroupés par tâche du traceur. Un groupe « Hors tâche » réunit les événements entre deux tâches.<br><b>Lecture :</b> ouvrez un groupe, puis choisissez un événement pour le voir dans l'événement courant.</span></span></h3>
         <div class="flow" id="flow"></div>
@@ -721,6 +727,18 @@ function renderTable(){
   let h='<table><thead><tr><th>#</th><th>Heure</th><th>Frais</th><th>Écriture cache 5 min + 1 h</th><th>Sortie</th><th>Lecture cache</th><th>Coût</th></tr></thead><tbody>';
   S.llms.forEach(e=>{h+='<tr><td>'+e.n+(e.agent?' · '+esc(S.subs[e.agent-1].name):'')+'</td><td>'+clock(e.wall)+'</td><td>'+kfmt(e.tok.fresh)+'</td><td>'+kfmt(e.tok.cw5m)+' + '+kfmt(e.tok.cw1h)+'</td><td>'+kfmt(e.tok.out)+'</td><td>'+kfmt(e.tok.cr)+'</td><td>'+money(e.cost)+'</td></tr>'});
   $('#tbl').innerHTML=h+'</tbody></table>';
+}
+function renderAgents(){
+  $('#agentsPanel').hidden=!S.subs.length;
+  if(!S.subs.length)return;
+  const from=a=>a.agent===0?'—':a.parent===undefined?'inconnu':a.parent===0?'agent principal':S.subs[a.parent-1].name;
+  let h='<table><thead><tr><th>Agent</th><th>Lancé par</th><th>Modèle</th><th>Requêtes</th><th>Appels</th><th>Erreurs</th><th>Tokens</th><th>Lecture cache</th><th>Coût</th><th>Part du coût</th><th>Durée active</th></tr></thead><tbody>';
+  S.agentRows.forEach((a,k)=>{
+    const name=a.agent===0?'Agent principal':a.name;
+    h+='<tr><td style="padding-left:'+(8+a.depth*16)+'px"><button type="button" data-row="'+k+'" title="'+esc(a.description)+'">'+esc(name)+'</button></td><td>'+esc(from(a))+'</td><td>'+esc(a.models.join(', ')||'—')+'</td><td>'+a.requests+'</td><td>'+a.calls+'</td><td>'+a.errors+'</td><td>'+kfmt(a.tokens)+'</td><td>'+kfmt(a.cacheRead)+'</td><td>'+esc(costText(S.row,money,{cost:a.cost,unpriced:a.unpriced,requests:a.requests}))+'</td><td>'+(S.tot.cost&&a.unpriced<a.requests?Math.round(a.cost/S.tot.cost*100)+' %':'—')+'</td><td>'+fmtT(a.activeSec)+'</td></tr>';
+  });
+  const box=$('#agents');box.innerHTML=h+'</tbody></table>';
+  box.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{const first=S.agentRows[+b.dataset.row].first;if(first>=0)setI(first,true)}));
 }
 function renderLegend(){
   const sq=c=>'<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1" width="8" height="10" rx="1" fill="'+c+'"/></svg>';
@@ -1639,7 +1657,7 @@ async function selectSession(k,at){
   }
   if(seq!==loadSeq)return;
   S=cache.get(row.id);playing=false;i=Math.max(0,Math.min(at||0,S.ev.length-1));
-  renderHead();renderErrors();renderTasks();renderFlow();renderTable();renderLegend();buildGraph();buildRing();
+  renderHead();renderErrors();renderTasks();renderFlow();renderAgents();renderTable();renderLegend();buildGraph();buildRing();
   readColors();layoutTL();update();
 }
 function themeChanged(){readColors();schedule();syncThemeSeg()}
