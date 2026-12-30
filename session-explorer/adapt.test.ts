@@ -138,6 +138,15 @@ test('adapt: each subagent has a lane of its own, in the order of the agent rows
 	);
 	// The packed lanes stay: the three spans do not overlap.
 	assert.equal(S.nLanes, 1);
+	// Two subagents share the name Explore: each gets its rank by start time. A name of one subagent gets 0.
+	assert.deepEqual(
+		S.subs.map((sub) => [sub.name, sub.nth]),
+		[
+			['Explore', 1],
+			['Explore', 2],
+			['reviewer', 0]
+		]
+	);
 });
 
 test('adapt: subagents that name each other as parent still get one row each', () => {

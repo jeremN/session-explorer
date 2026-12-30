@@ -979,7 +979,8 @@ function cumAt(k){let c=0;for(let j=0;j<=k;j++)if(S.ev[j].kind==='llm')c=S.ev[j]
 /* ---------- timeline (d3.scale + d3.shape on Canvas) ---------- */
 const cv=$('#tl'),g2=cv.getContext('2d'),tip=$('#tip');
 let W=0,H=0,lanes={},X,sc={};
-const LM=62,RM=14;
+// lm: the left margin of the current layout. The layout with one lane per sub-agent needs room for the names.
+const LM=62,LM_AGENT=150,RM=14;let lm=LM;
 function layoutTL(){
   const w=Math.max(280,$('#tlwrap').clientWidth);W=w;
   const defs=[['axis',22],['cost',68],['cum',46],['tok',72],['cache',46],['tasks',18],['main',28]].concat(d3.range(subLanes()).map(k=>['sub'+k,18]));
@@ -989,7 +990,8 @@ function layoutTL(){
   const dpr=Math.min(2,window.devicePixelRatio||1);
   cv.width=Math.round(w*dpr);cv.height=Math.round(H*dpr);cv.style.width=w+'px';cv.style.height=H+'px';
   g2.setTransform(dpr,0,0,dpr,0,0);
-  X=d3.scaleLinear([0,S.dur],[LM,w-RM]);
+  lm=LANES==='agent'&&S.subs.length?Math.max(LM,Math.min(LM_AGENT,Math.round(w*.3))):LM;
+  X=d3.scaleLinear([0,S.dur],[lm,w-RM]);
   const bot=l=>l.y+l.h, top=l=>l.y+12;
   sc.maxCost=d3.max(S.llms,e=>e.cost)||1;sc.cost=d3.scaleLinear([0,sc.maxCost],[bot(lanes.cost),top(lanes.cost)]);
   sc.cum=d3.scaleLinear([0,S.tot.cost||1],[bot(lanes.cum),top(lanes.cum)]);
@@ -1014,12 +1016,13 @@ $('#laneMode').addEventListener('click',ev=>{
   LANES=b.dataset.lanes;try{localStorage.setItem('lanes',LANES)}catch{}
   applyLanes();if(S){layoutTL();schedule()}
 });
-// A lane label that fits the left margin: the end of a long name becomes an ellipsis.
-function fitLabel(label){
-  if(g2.measureText(label).width<=LM-6)return label;
-  let cut=label.length;
-  while(cut>1&&g2.measureText(label.slice(0,cut)+'…').width>LM-6)cut--;
-  return label.slice(0,cut)+'…';
+// A lane label that fits the left margin: the end of a long name becomes an ellipsis, and the rank stays whole.
+function fitLabel(name,rank){
+  const room=lm-6-g2.measureText(rank).width;
+  if(g2.measureText(name).width<=room)return name+rank;
+  let cut=name.length;
+  while(cut>1&&g2.measureText(name.slice(0,cut)+'…').width>room)cut--;
+  return name.slice(0,cut)+'…'+rank;
 }
 function drawTL(){
   if(!S||!X)return;
@@ -1055,7 +1058,7 @@ function drawTL(){
     else{g2.strokeStyle=col;g2.lineWidth=1.5;if(task.brain==='never')g2.setLineDash([4,3]);g2.stroke();g2.setLineDash([])}
     if(b-a>44){g2.textAlign='left';g2.fillStyle=C['--ink'];g2.fillText(VERDICT[task.brain],a+5,l.y+l.h-5)}
   });
-  if(LANES==='agent'){g2.textAlign='left';g2.fillStyle=C['--ink2'];S.subs.forEach(s=>g2.fillText(fitLabel(s.name),0,subLane(s).y+12))}
+  if(LANES==='agent'){g2.textAlign='left';g2.fillStyle=C['--ink2'];S.subs.forEach(s=>g2.fillText(fitLabel(s.name,s.nth?' #'+s.nth:''),0,subLane(s).y+12))}
   else if(S.nLanes){g2.textAlign='left';g2.fillStyle=C['--ink2'];g2.fillText('Sous-agent',0,lanes.sub0.y+12)}
   const bw=Math.max(1.25,Math.min(3,pw/S.llms.length*.5));
   // cost per request
