@@ -159,6 +159,15 @@ test('adapt: subagents that name each other as parent still get one row each', (
 	);
 });
 
+test('adapt: a subagent keeps the sizes of its handoff', () => {
+	const handoff = { promptChars: 120, resultChars: 50, durationMs: 90000, toolUses: 7 };
+	const S = adapt(row, { ...data, agents: [{ id: 'a1', name: 'Explore', launch: 2, parent: 0, handoff }, { id: 'b2', name: 'Explore' }, { id: 'c3', name: 'reviewer' }] });
+	assert.deepEqual(
+		S.subs.map((sub) => sub.handoff),
+		[handoff, undefined, undefined]
+	);
+});
+
 test('adapt: map nodes count the tool, the knowledge mark and the subagent type', () => {
 	const S = adapt(row, data);
 	assert.deepEqual(S.nodesOf(S.ev[2]), ['mcp:qmd · query', 'know:brain']);

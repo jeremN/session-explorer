@@ -20,21 +20,26 @@ const LINK = /https?:\/\/[A-Za-z0-9_.~:/?#@!$&'()*+,;=%-]+/g;
 // The links of the values that `slim` removes: a tool that looks for a merge request reads the whole row.
 const linksIn = (values: unknown[]) => [...new Set(values.flatMap((value) => JSON.stringify(value)?.match(LINK) ?? []))].join(' ');
 
+// The numbers, the booleans and the short strings of an object, and the links of the other values.
+function shortFields(value: Record<string, unknown>): Record<string, unknown> {
+	const short = ([, field]: [string, unknown]) => typeof field === 'number' || typeof field === 'boolean' || (typeof field === 'string' && field.length <= SHORT);
+	const entries = Object.entries(value);
+	const links = linksIn(entries.filter((entry) => !short(entry)).map(([, field]) => field));
+	return { ...Object.fromEntries(entries.filter(short)), ...(links ? { links } : {}) };
+}
+
 // The row without what no tool reads, or undefined for a row that no tool reads. A row of an unknown type stays whole.
 function slim(row: unknown): unknown {
 	if (!isObject(row)) return row;
 	if (!text(row.timestamp)) return UNREAD.has(text(row.type)) ? undefined : row;
-	if (BULK.has(text(row.type))) {
-		const short = ([, value]: [string, unknown]) => typeof value === 'number' || typeof value === 'boolean' || (typeof value === 'string' && value.length <= SHORT);
-		const entries = Object.entries(row);
-		const links = linksIn(entries.filter((entry) => !short(entry)).map(([, value]) => value));
-		return { ...Object.fromEntries(entries.filter(short)), ...(links ? { links } : {}) };
-	}
+	if (BULK.has(text(row.type))) return shortFields(row);
+	// The result of a call is in the message too. Its short fields stay: the id of the subagent that the call started,
+	// and the time, the tokens and the calls that the subagent took.
 	if (isObject(row.toolUseResult)) {
-		// The result of a call is in the message too. Only the id of the subagent that the call started is read here.
-		const { agentId, ...rest } = row.toolUseResult;
-		const links = linksIn(Object.values(rest));
-		return { ...row, toolUseResult: { ...(typeof agentId === 'string' ? { agentId } : {}), ...(links ? { links } : {}) } };
+		// A subagent can send its report in another message: the result then holds a note, and the report sits here.
+		// Its size stays as a number, its text does not.
+		const report = isObject(row.toolUseResult.handbackReport) ? text(row.toolUseResult.handbackReport.text) : '';
+		return { ...row, toolUseResult: { ...shortFields(row.toolUseResult), ...(report ? { handbackReportChars: report.length } : {}) } };
 	}
 	return row;
 }
