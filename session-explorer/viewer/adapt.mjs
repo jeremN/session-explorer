@@ -69,7 +69,7 @@ export function adapt(row, data) {
 
 	const subs = data.agents.map((agent, index) => {
 		const own = ev.filter((event) => event.agent === index + 1);
-		return { name: agent.name, description: agent.description ?? '', agent: index + 1, t0: own[0]?.t ?? 0, t1: own.at(-1)?.t ?? 0 };
+		return { name: agent.name, description: agent.description ?? '', agent: index + 1, t0: own[0]?.t ?? 0, t1: own.at(-1)?.t ?? 0, launch: agent.launch, parent: agent.parent };
 	});
 	const byStart = subs.slice().sort((a, b) => a.t0 - b.t0);
 	packLanes(byStart).forEach((lane, index) => {

@@ -81,6 +81,21 @@ test('adapt: subagents get a span and a packed lane', () => {
 	assert.equal(S.nLanes, 1);
 });
 
+test('adapt: a subagent keeps the event that started it and its parent', () => {
+	const launched = {
+		...data,
+		agents: [{ id: 'a1', name: 'Explore', launch: 2, parent: 0 }, { id: 'b2', name: 'Explore', launch: 3, parent: 1 }, { id: 'c3', name: 'reviewer' }]
+	};
+	assert.deepEqual(
+		adapt(row, launched).subs.map((sub) => [sub.agent, sub.launch, sub.parent]),
+		[
+			[1, 2, 0],
+			[2, 3, 1],
+			[3, undefined, undefined]
+		]
+	);
+});
+
 test('adapt: map nodes count the tool, the knowledge mark and the subagent type', () => {
 	const S = adapt(row, data);
 	assert.deepEqual(S.nodesOf(S.ev[2]), ['mcp:qmd · query', 'know:brain']);

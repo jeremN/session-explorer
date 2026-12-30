@@ -6,7 +6,8 @@ export type AgentName = (typeof AGENTS)[number];
 // `project`: the folder name of Claude Code, which `--projects` filters. `path`: the main file. `files`: the files
 // of the subagents, or their ids in a database, for an agent that does not keep them next to the main file. `origin`: the program that started it.
 export type SessionRef = { id: string; project: string; path: string; files?: string[]; origin?: string };
-export type AgentMeta = { agentType?: string; description?: string };
+// `toolUseId`: the id of the tool call that started the subagent, when the agent records it.
+export type AgentMeta = { agentType?: string; description?: string; toolUseId?: string };
 // What a session does not say. `requests`: some requests, so the tokens and the cost are a minimum. `commands`: some
 // commands, so the calls, the errors and the checks are a minimum.
 export type Unknown = 'requests' | 'commands';

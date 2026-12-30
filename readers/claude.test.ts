@@ -41,3 +41,19 @@ test('a session gives its rows, then the rows and the meta of its subagents; a c
 	assert.deepEqual(rows.slice(0, 2), [{ n: 1 }, { n: 2 }]);
 	assert.deepEqual(subagents, { x: { agentType: 'Explore', description: 'Look' } });
 });
+
+test('the meta of a subagent keeps the id of the tool call that started it', () => {
+	const dir = join(temp, 'launch', '-a');
+	mkdirSync(join(dir, 's', 'subagents'), { recursive: true });
+	writeFileSync(join(dir, 's.jsonl'), '{"n":1}\n');
+	writeFileSync(join(dir, 's', 'subagents', 'agent-x.jsonl'), '{"n":2}\n');
+	writeFileSync(join(dir, 's', 'subagents', 'agent-x.meta.json'), '{"agentType":"Explore","description":"Look","toolUseId":"toolu_1","spawnDepth":1}');
+	writeFileSync(join(dir, 's', 'subagents', 'agent-y.jsonl'), '{"n":3}\n');
+	writeFileSync(join(dir, 's', 'subagents', 'agent-y.meta.json'), '{"agentType":"Plan","description":"Plan","toolUseId":7}');
+	const reader = claudeReader(join(temp, 'launch'));
+	const [ref] = reader.list({ projects: /./ });
+	assert.deepEqual(reader.read(ref).subagents, {
+		x: { agentType: 'Explore', description: 'Look', toolUseId: 'toolu_1' },
+		y: { agentType: 'Plan', description: 'Plan' }
+	});
+});

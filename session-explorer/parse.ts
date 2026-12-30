@@ -27,7 +27,9 @@ export type ParsedSession = {
 	title: string;
 	start: string;
 	branch?: string;
-	agents: Array<{ id: string; name: string; description?: string }>;
+	// `launch`: the index of the event that started the subagent. `parent`: the agent number of that event, 0 for the
+	// main agent. Both are absent when no row joins the subagent to a call.
+	agents: Array<{ id: string; name: string; description?: string; launch?: number; parent?: number }>;
 	events: SessionEvent[];
 };
 type Call = Pick<SessionEvent, 'kind' | 'tool' | 'target' | 'node'>;
@@ -85,6 +87,9 @@ function tokens(usage: Line): Tokens {
 	};
 }
 
+// A launch that fails becomes an error event. Its node still names the subagent.
+const isLaunch = (call: Draft) => call.node?.startsWith('sub:') === true;
+
 export function parseSession(entries: unknown[], subagents: Record<string, AgentMeta> = {}, knowledge?: Knowledge): ParsedSession | undefined {
 	const all = entries.filter((entry): entry is Line => typeof entry === 'object' && entry !== null);
 	const rows = all.filter((entry) => text(entry.timestamp)).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
@@ -102,6 +107,8 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 
 	const drafts: Draft[] = [];
 	const callById = new Map<string, Draft>();
+	// The call that started each subagent, by agent id, from the result row of the call: the row names the subagent.
+	const launchByResult = new Map<string, Draft>();
 	const llmByMessage = new Map<string, Draft>();
 	let firstPrompt = '';
 	let branch: string | undefined;
@@ -146,8 +153,13 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 				drafts.push({ t, kind: 'interrupt', agent: 0 });
 				continue;
 			}
+			const started = text(entry.toolUseResult?.agentId);
 			for (const block of content) {
-				if (block?.type !== 'tool_result' || !block.is_error) continue;
+				if (block?.type !== 'tool_result') continue;
+				// A call that continues a subagent names it too. Only the call that started it is a launch.
+				const launch = started && !launchByResult.has(started) ? callById.get(text(block.tool_use_id)) : undefined;
+				if (launch && isLaunch(launch)) launchByResult.set(started, launch);
+				if (!block.is_error) continue;
 				const failed = callById.get(text(block.tool_use_id));
 				if (!failed) continue;
 				const msg = firstLine(block.content);
@@ -165,6 +177,14 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 		}
 	}
 	if (drafts.length === 0) return undefined;
+	for (const agent of agents) {
+		// The meta file names the call. When it names no launch of the session, the result row does.
+		const named = callById.get(subagents[agent.id]?.toolUseId ?? '');
+		const call = named && isLaunch(named) ? named : launchByResult.get(agent.id);
+		if (!call) continue;
+		agent.launch = drafts.indexOf(call);
+		agent.parent = call.agent;
+	}
 
 	let ta = 0;
 	let previous = Date.parse(drafts[0].t);
