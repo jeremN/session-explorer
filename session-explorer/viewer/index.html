@@ -525,7 +525,11 @@ summary{cursor:pointer;font:600 var(--text-ui) var(--font-ui);color:var(--ink)}
             <button class="btn" data-jump="brain">Brain</button>
             <button class="btn" data-jump="interrupt">Interruption</button>
           </div>
-<span class="help end"><button type="button" aria-label="Aide : timeline">?</button><span role="tooltip"><b>Rôle :</b> rejoue la session dans le temps actif (une pause de plus de 5 min compte 20 s). De haut en bas : coût par requête et coût cumulé, tokens, lecture du cache, tâches du traceur avec leur verdict, puis une ligne par agent.<ul><li><b>Se déplacer :</b> clic ou glisser sur la timeline, flèches gauche et droite, ou les boutons de lecture.</li><li><b>Aller à :</b> saute au prochain événement du type choisi.</li><li><b>Survol :</b> détail de l'événement sous le pointeur.</li></ul></span></span>
+          <div class="seg" id="laneMode" role="group" aria-label="Couloirs des sous-agents" style="display:none">
+            <button type="button" data-lanes="pack" aria-pressed="true">Couloirs tassés</button>
+            <button type="button" data-lanes="agent" aria-pressed="false">Un par agent</button>
+          </div>
+<span class="help end"><button type="button" aria-label="Aide : timeline">?</button><span role="tooltip"><b>Rôle :</b> rejoue la session dans le temps actif (une pause de plus de 5 min compte 20 s). De haut en bas : coût par requête et coût cumulé, tokens, lecture du cache, tâches du traceur avec leur verdict, puis une ligne par agent.<ul><li><b>Se déplacer :</b> clic ou glisser sur la timeline, flèches gauche et droite, ou les boutons de lecture.</li><li><b>Aller à :</b> saute au prochain événement du type choisi.</li><li><b>Survol :</b> détail de l'événement sous le pointeur.</li></ul><br><b>Couloirs :</b> « Couloirs tassés » range les sous-agents dans le moins de couloirs possible. « Un par agent » donne un couloir à chaque sous-agent, sous l'agent qui l'a lancé.</span></span>
           <span class="count" id="count" aria-live="off"></span>
         </div>
         <p class="strip" id="strip"></p>
@@ -975,17 +979,19 @@ function cumAt(k){let c=0;for(let j=0;j<=k;j++)if(S.ev[j].kind==='llm')c=S.ev[j]
 /* ---------- timeline (d3.scale + d3.shape on Canvas) ---------- */
 const cv=$('#tl'),g2=cv.getContext('2d'),tip=$('#tip');
 let W=0,H=0,lanes={},X,sc={};
-const LM=62,RM=14;
+// lm: the left margin of the current layout. The layout with one lane per sub-agent needs room for the names.
+const LM=62,LM_AGENT=150,RM=14;let lm=LM;
 function layoutTL(){
   const w=Math.max(280,$('#tlwrap').clientWidth);W=w;
-  const defs=[['axis',22],['cost',68],['cum',46],['tok',72],['cache',46],['tasks',18],['main',28]].concat(d3.range(S.nLanes).map(k=>['sub'+k,18]));
+  const defs=[['axis',22],['cost',68],['cum',46],['tok',72],['cache',46],['tasks',18],['main',28]].concat(d3.range(subLanes()).map(k=>['sub'+k,18]));
   let y=0;lanes={};
   defs.forEach(([k,h])=>{lanes[k]={y,h};y+=h+(k==='axis'?2:8)});
   H=y;
   const dpr=Math.min(2,window.devicePixelRatio||1);
   cv.width=Math.round(w*dpr);cv.height=Math.round(H*dpr);cv.style.width=w+'px';cv.style.height=H+'px';
   g2.setTransform(dpr,0,0,dpr,0,0);
-  X=d3.scaleLinear([0,S.dur],[LM,w-RM]);
+  lm=LANES==='agent'&&S.subs.length?Math.max(LM,Math.min(LM_AGENT,Math.round(w*.3))):LM;
+  X=d3.scaleLinear([0,S.dur],[lm,w-RM]);
   const bot=l=>l.y+l.h, top=l=>l.y+12;
   sc.maxCost=d3.max(S.llms,e=>e.cost)||1;sc.cost=d3.scaleLinear([0,sc.maxCost],[bot(lanes.cost),top(lanes.cost)]);
   sc.cum=d3.scaleLinear([0,S.tot.cost||1],[bot(lanes.cum),top(lanes.cum)]);
@@ -996,7 +1002,28 @@ let raf=0;
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;drawTL()})}
 function diamond(x,y,r){g2.beginPath();g2.moveTo(x,y-r);g2.lineTo(x+r,y);g2.lineTo(x,y+r);g2.lineTo(x-r,y);g2.closePath()}
 function laneLabel(l,a,b){g2.textAlign='left';g2.fillStyle=C['--ink2'];g2.fillText(a,0,l.y+10);if(b){g2.fillStyle=C['--muted'];g2.fillText(b,0,l.y+22)}}
-const laneOf=e=>e.agent===0?lanes.main:lanes['sub'+S.subs[e.agent-1].lane];
+// Two layouts of the sub-agent lanes. 'pack': the spans share as few lanes as they can. 'agent': one lane per sub-agent.
+let LANES=(()=>{try{return localStorage.getItem('lanes')==='agent'?'agent':'pack'}catch{return 'pack'}})();
+const subLane=s=>lanes['sub'+(LANES==='agent'?s.ownLane:s.lane)];
+const subLanes=()=>LANES==='agent'?S.subs.length:S.nLanes;
+const laneOf=e=>e.agent===0?lanes.main:subLane(S.subs[e.agent-1]);
+function applyLanes(){
+  $('#laneMode').style.display=S&&S.subs.length?'':'none';
+  for(const b of document.querySelectorAll('#laneMode [data-lanes]'))b.setAttribute('aria-pressed',String(b.dataset.lanes===LANES));
+}
+$('#laneMode').addEventListener('click',ev=>{
+  const b=ev.target.closest('[data-lanes]');if(!b||b.dataset.lanes===LANES)return;
+  LANES=b.dataset.lanes;try{localStorage.setItem('lanes',LANES)}catch{}
+  applyLanes();if(S){layoutTL();schedule()}
+});
+// A lane label that fits the left margin: the end of a long name becomes an ellipsis, and the rank stays whole.
+function fitLabel(name,rank){
+  const room=lm-6-g2.measureText(rank).width;
+  if(g2.measureText(name).width<=room)return name+rank;
+  let cut=name.length;
+  while(cut>1&&g2.measureText(name.slice(0,cut)+'…').width>room)cut--;
+  return name.slice(0,cut)+'…'+rank;
+}
 function drawTL(){
   if(!S||!X)return;
   g2.clearRect(0,0,W,H);
@@ -1016,7 +1043,7 @@ function drawTL(){
   g2.setLineDash([]);
   // lane baselines
   g2.strokeStyle=C['--axis'];g2.lineWidth=1;
-  ['cost','cum','tok','cache','tasks','main'].concat(d3.range(S.nLanes).map(k=>'sub'+k)).forEach(k=>{const l=lanes[k],y=Math.round(l.y+l.h)+.5;g2.beginPath();g2.moveTo(x0,y);g2.lineTo(x1,y);g2.stroke()});
+  ['cost','cum','tok','cache','tasks','main'].concat(d3.range(subLanes()).map(k=>'sub'+k)).forEach(k=>{const l=lanes[k],y=Math.round(l.y+l.h)+.5;g2.beginPath();g2.moveTo(x0,y);g2.lineTo(x1,y);g2.stroke()});
   laneLabel(lanes.cost,'Coût',S.tot.cost?money(sc.maxCost)+'/req':'n/a');
   laneLabel(lanes.cum,'Cumul',money(S.tot.cost));
   laneLabel(lanes.tok,'Tokens',kfmt(sc.maxTok)+' max');
@@ -1031,7 +1058,8 @@ function drawTL(){
     else{g2.strokeStyle=col;g2.lineWidth=1.5;if(task.brain==='never')g2.setLineDash([4,3]);g2.stroke();g2.setLineDash([])}
     if(b-a>44){g2.textAlign='left';g2.fillStyle=C['--ink'];g2.fillText(VERDICT[task.brain],a+5,l.y+l.h-5)}
   });
-  if(S.nLanes){g2.textAlign='left';g2.fillStyle=C['--ink2'];g2.fillText('Sous-agent',0,lanes.sub0.y+12)}
+  if(LANES==='agent'){g2.textAlign='left';g2.fillStyle=C['--ink2'];S.subs.forEach(s=>g2.fillText(fitLabel(s.name,s.nth?' #'+s.nth:''),0,subLane(s).y+12))}
+  else if(S.nLanes){g2.textAlign='left';g2.fillStyle=C['--ink2'];g2.fillText('Sous-agent',0,lanes.sub0.y+12)}
   const bw=Math.max(1.25,Math.min(3,pw/S.llms.length*.5));
   // cost per request
   g2.fillStyle=C['--ink2'];g2.globalAlpha=.8;
@@ -1061,14 +1089,14 @@ function drawTL(){
   g2.beginPath();cline(cpts);g2.strokeStyle=C['--ink2'];g2.lineWidth=1;g2.stroke();
   // sub-agent spans
   S.subs.forEach((s,k)=>{
-    const l=lanes['sub'+s.lane];
+    const l=subLane(s);
     g2.fillStyle=C['--ink2'];g2.globalAlpha=.2;
     const a=X(s.t0),b=X(s.t1);g2.beginPath();g2.roundRect(a,l.y+3,Math.max(2,b-a),l.h-6,3);g2.fill();g2.globalAlpha=1;
   });
   // launch links: from the call in the lane of its agent to the start of the span of the sub-agent
   S.subs.forEach(s=>{
     if(s.launch===undefined)return;
-    const e=S.ev[s.launch],from=laneOf(e),l=lanes['sub'+s.lane];
+    const e=S.ev[s.launch],from=laneOf(e),l=subLane(s);
     const x=Math.round(X(e.t))+.5,y=Math.round(l.y+l.h/2)+.5,a=X(s.t0);
     g2.strokeStyle=C['--ink2'];g2.globalAlpha=.7;g2.lineWidth=1;g2.beginPath();g2.moveTo(x,from.y+from.h/2);g2.lineTo(x,y);if(a>x)g2.lineTo(a,y);g2.stroke();g2.globalAlpha=1;
   });
@@ -1660,7 +1688,7 @@ async function selectSession(k,at){
   if(seq!==loadSeq)return;
   S=cache.get(row.id);playing=false;i=Math.max(0,Math.min(at||0,S.ev.length-1));
   renderHead();renderErrors();renderTasks();renderFlow();renderAgents();renderTable();renderLegend();buildGraph();buildRing();
-  readColors();layoutTL();update();
+  readColors();applyLanes();layoutTL();update();
 }
 function themeChanged(){readColors();schedule();syncThemeSeg()}
 // The theme follows the system until the person picks one; the pick is kept in localStorage.

@@ -122,6 +122,33 @@ test('adapt: one row per agent, the main agent first, each subagent under the ag
 	);
 });
 
+test('adapt: each subagent has a lane of its own, in the order of the agent rows', () => {
+	const launched = {
+		...data,
+		agents: [{ id: 'a1', name: 'Explore', launch: 2, parent: 2 }, { id: 'b2', name: 'Explore', launch: 2, parent: 0 }, { id: 'c3', name: 'reviewer' }]
+	};
+	const S = adapt(row, launched);
+	assert.deepEqual(
+		S.subs.map((sub) => [sub.agent, sub.ownLane]),
+		[
+			[1, 1],
+			[2, 0],
+			[3, 2]
+		]
+	);
+	// The packed lanes stay: the three spans do not overlap.
+	assert.equal(S.nLanes, 1);
+	// Two subagents share the name Explore: each gets its rank by start time. A name of one subagent gets 0.
+	assert.deepEqual(
+		S.subs.map((sub) => [sub.name, sub.nth]),
+		[
+			['Explore', 1],
+			['Explore', 2],
+			['reviewer', 0]
+		]
+	);
+});
+
 test('adapt: subagents that name each other as parent still get one row each', () => {
 	const looped = { ...data, agents: [{ id: 'a1', name: 'Explore', launch: 4, parent: 2 }, { id: 'b2', name: 'Explore', launch: 3, parent: 1 }, { id: 'c3', name: 'reviewer' }] };
 	assert.deepEqual(

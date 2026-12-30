@@ -131,6 +131,15 @@ export function adapt(row, data) {
 	const nLanes = subs.reduce((most, sub) => Math.max(most, sub.lane + 1), 0);
 
 	const agentRows = agentRowsOf(ev, subs);
+	// The second layout of the timeline: one lane per subagent, a parent above the subagents that it started.
+	agentRows.slice(1).forEach((agent, lane) => {
+		subs[agent.agent - 1].ownLane = lane;
+	});
+	// A lane label must tell two subagents of one name apart: nth is the rank by start time, 0 when the name is alone.
+	for (const sub of subs) {
+		const same = byStart.filter((other) => other.name === sub.name);
+		sub.nth = same.length > 1 ? same.indexOf(sub) + 1 : 0;
+	}
 
 	const nodesOf = (event) => {
 		const ids = [];
