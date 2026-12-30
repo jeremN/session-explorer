@@ -35,7 +35,12 @@ function slim(row: unknown): unknown {
 	if (BULK.has(text(row.type))) return shortFields(row);
 	// The result of a call is in the message too. Its short fields stay: the id of the subagent that the call started,
 	// and the time, the tokens and the calls that the subagent took.
-	if (isObject(row.toolUseResult)) return { ...row, toolUseResult: shortFields(row.toolUseResult) };
+	if (isObject(row.toolUseResult)) {
+		// A subagent can send its report in another message: the result then holds a note, and the report sits here.
+		// Its size stays as a number, its text does not.
+		const report = isObject(row.toolUseResult.handbackReport) ? text(row.toolUseResult.handbackReport.text) : '';
+		return { ...row, toolUseResult: { ...shortFields(row.toolUseResult), ...(report ? { handbackReportChars: report.length } : {}) } };
+	}
 	return row;
 }
 

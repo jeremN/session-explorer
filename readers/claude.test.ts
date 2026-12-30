@@ -108,3 +108,14 @@ test('the result of a call keeps its short figures: the time, the tokens and the
 	const [ref] = reader.list({ projects: /./ });
 	assert.deepEqual(reader.read(ref).rows, [{ type: 'user', timestamp: at, message, toolUseResult: { agentId: 'a1', status: 'completed', isAsync: false, totalDurationMs: 90000, totalTokens: 1200, totalToolUseCount: 7 } }]);
 });
+
+test('a result that points to a report keeps the size of the report, not its text', () => {
+	const dir = join(temp, 'report', '-a');
+	mkdirSync(dir, { recursive: true });
+	const at = '2026-10-05T08:00:00.000Z';
+	const message = { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'The report is in another message.' }] };
+	writeFileSync(join(dir, 's.jsonl'), JSON.stringify({ type: 'user', timestamp: at, message, toolUseResult: { agentId: 'a1', handback: 'send', handbackReport: { text: 'r'.repeat(700), toolUseId: 't1' } } }));
+	const reader = claudeReader(join(temp, 'report'));
+	const [ref] = reader.list({ projects: /./ });
+	assert.deepEqual(reader.read(ref).rows, [{ type: 'user', timestamp: at, message, toolUseResult: { agentId: 'a1', handback: 'send', handbackReportChars: 700 } }]);
+});

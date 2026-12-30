@@ -95,12 +95,19 @@ function tokens(usage: Line): Tokens {
 const sizeOf = (content: unknown): number => (typeof content === 'string' ? content.length : Array.isArray(content) ? content.reduce((total: number, block) => total + text(block?.text).length, 0) : 0);
 
 // Absent when the launch records no prompt: an agent other than Claude Code.
-function handoffOf(prompt: number, answer?: { chars: number; result: Line }): Handoff | undefined {
+// The size of what a subagent gave back. When the result only points to a report (`handback`), the size is the one
+// that the reader kept for the report, or unknown: the size of the note is not the size of the answer.
+function answerChars(content: unknown, result: Line | undefined): number | undefined {
+	if (typeof result?.handback !== 'string') return sizeOf(content);
+	return count(result.handbackReportChars) || undefined;
+}
+
+function handoffOf(prompt: number, answer?: { chars: number | undefined; result: Line }): Handoff | undefined {
 	if (!prompt) return undefined;
 	if (!answer) return { promptChars: prompt };
 	if (answer.result.isAsync === true) return { promptChars: prompt, async: true };
 	const [durationMs, toolUses] = [count(answer.result.totalDurationMs), count(answer.result.totalToolUseCount)];
-	return { promptChars: prompt, resultChars: answer.chars, ...(durationMs ? { durationMs } : {}), ...(toolUses ? { toolUses } : {}) };
+	return { promptChars: prompt, ...(answer.chars === undefined ? {} : { resultChars: answer.chars }), ...(durationMs ? { durationMs } : {}), ...(toolUses ? { toolUses } : {}) };
 }
 
 // A launch that fails becomes an error event. Its node still names the subagent.
@@ -127,7 +134,7 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 	const launchByResult = new Map<string, Draft>();
 	// Per launch: the size of its prompt, and the first result row of the call.
 	const promptChars = new Map<Draft, number>();
-	const answers = new Map<Draft, { chars: number; result: Line }>();
+	const answers = new Map<Draft, { chars: number | undefined; result: Line }>();
 	const llmByMessage = new Map<string, Draft>();
 	let firstPrompt = '';
 	let branch: string | undefined;
@@ -180,7 +187,7 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 				const called = callById.get(text(block.tool_use_id));
 				const launch = started && !launchByResult.has(started) ? called : undefined;
 				if (launch && isLaunch(launch)) launchByResult.set(started, launch);
-				if (called && isLaunch(called) && !answers.has(called)) answers.set(called, { chars: sizeOf(block.content), result: entry.toolUseResult ?? {} });
+				if (called && isLaunch(called) && !answers.has(called)) answers.set(called, { chars: block.is_error ? undefined : answerChars(block.content, entry.toolUseResult), result: entry.toolUseResult ?? {} });
 				if (!block.is_error) continue;
 				const failed = callById.get(text(block.tool_use_id));
 				if (!failed) continue;

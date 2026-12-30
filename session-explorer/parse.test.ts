@@ -234,6 +234,25 @@ test('a subagent says what its launch passed and what it gave back', () => {
 	);
 });
 
+test('the size of an answer is the size of the report when the result only points to it, and absent for an error', () => {
+	const launch = (id: string) => call(id, 'Agent', { subagent_type: 'Explore', prompt: 'x'.repeat(10) });
+	const session = parseSession([
+		prompt(0),
+		assistant(1, 'msg_1', [launch('t1'), launch('t2'), launch('t3')]),
+		assistant(2, 'msg_2', [call('g1', 'Grep', { pattern: 'x' })], { agentId: 'a1', isSidechain: true }),
+		assistant(2, 'msg_3', [call('g2', 'Grep', { pattern: 'y' })], { agentId: 'b2', isSidechain: true }),
+		assistant(2, 'msg_4', [call('g3', 'Grep', { pattern: 'z' })], { agentId: 'c3', isSidechain: true }),
+		{ ...result(3, 't1', 'The report is in another message.', false), toolUseResult: { agentId: 'a1', handback: 'send', handbackReportChars: 700, totalDurationMs: 4000 } },
+		// The reader gives no size for this report: the size of the note is not the size of the answer.
+		{ ...result(4, 't2', 'The report is in another message.', false), toolUseResult: { agentId: 'b2', handback: 'send' } },
+		{ ...result(5, 't3', 'The subagent stopped'), toolUseResult: { agentId: 'c3' } }
+	]);
+	assert.deepEqual(
+		session?.agents.map((agent) => agent.handoff),
+		[{ promptChars: 10, resultChars: 700, durationMs: 4000 }, { promptChars: 10 }, { promptChars: 10 }]
+	);
+});
+
 test('a compaction summary and a subagent prompt are not prompts', () => {
 	const session = parseSession([
 		prompt(0),

@@ -161,6 +161,7 @@ summary{cursor:pointer;font:600 var(--text-ui) var(--font-ui);color:var(--ink)}
 .tbl td{text-align:right;padding:3px 8px;border-bottom:1px solid var(--grid)}
 .tbl th:first-child,.tbl td:first-child,.tbl th:nth-child(2),.tbl td:nth-child(2){text-align:left}
 #agents th:nth-child(3),#agents td:nth-child(3){text-align:left}
+#agents th,#agents td{white-space:nowrap}
 #agents button{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .find{display:flex;flex-wrap:wrap;gap:6px}
 .find[hidden]{display:none}
@@ -947,9 +948,8 @@ const realTime=ms=>{const sec=Math.round(ms/1000);return sec<60?sec+' s':Math.fl
 function handoffText(h){
   const parts=['prompt reçu '+chars(h.promptChars)];
   if(h.async)parts.push('lancé en arrière-plan : retour et durée absents de cette ligne');
-  else if(h.resultChars===undefined)parts.push('pas de retour dans la session');
   else{
-    parts.push('retour '+chars(h.resultChars));
+    parts.push(h.resultChars===undefined?'taille du retour inconnue':'retour '+chars(h.resultChars));
     if(h.durationMs)parts.push('durée réelle '+realTime(h.durationMs));
     if(h.toolUses)parts.push(h.toolUses+' appels');
   }
