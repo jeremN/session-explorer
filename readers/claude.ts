@@ -3,23 +3,59 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
+import { isObject, text } from '../core/guards.ts';
 import { fileLines } from '../core/lines.ts';
 import type { AgentMeta, Reader } from './reader.ts';
 
 export const claudeProjects = () => join(homedir(), '.claude', 'projects');
 
-export function readLines(file: string): unknown[] {
+// A session of Claude Code can hold a gigabyte of rows. Most of the bytes are in rows and fields that no tool reads,
+// and a session read whole can need more memory than Node gives by default. `slim` leaves them out.
+// With no timestamp, no tool reads a row of these types.
+const UNREAD = new Set(['api-request-blob', 'data-flow-records', 'file-history-snapshot']);
+// With a timestamp, a row of these types dates the session and names its agent, and nothing reads its content.
+const BULK = new Set(['attachment', 'api-request', 'api-request-shape', 'queue-operation']);
+const SHORT = 200;
+const LINK = /https?:\/\/[A-Za-z0-9_.~:/?#@!$&'()*+,;=%-]+/g;
+// The links of the values that `slim` removes: a tool that looks for a merge request reads the whole row.
+const linksIn = (values: unknown[]) => [...new Set(values.flatMap((value) => JSON.stringify(value)?.match(LINK) ?? []))].join(' ');
+
+// The row without what no tool reads, or undefined for a row that no tool reads. A row of an unknown type stays whole.
+function slim(row: unknown): unknown {
+	if (!isObject(row)) return row;
+	if (!text(row.timestamp)) return UNREAD.has(text(row.type)) ? undefined : row;
+	if (BULK.has(text(row.type))) {
+		const short = ([, value]: [string, unknown]) => typeof value === 'number' || typeof value === 'boolean' || (typeof value === 'string' && value.length <= SHORT);
+		const entries = Object.entries(row);
+		const links = linksIn(entries.filter((entry) => !short(entry)).map(([, value]) => value));
+		return { ...Object.fromEntries(entries.filter(short)), ...(links ? { links } : {}) };
+	}
+	if (isObject(row.toolUseResult)) {
+		// The result of a call is in the message too. Only the id of the subagent that the call started is read here.
+		const { agentId, ...rest } = row.toolUseResult;
+		const links = linksIn(Object.values(rest));
+		return { ...row, toolUseResult: { ...(typeof agentId === 'string' ? { agentId } : {}), ...(links ? { links } : {}) } };
+	}
+	return row;
+}
+
+// `keep`: called on each row as it is read, so a row that it leaves out never stays in memory.
+function linesOf(file: string, keep?: (row: unknown) => unknown): unknown[] {
 	const entries: unknown[] = [];
 	for (const line of fileLines(file)) {
 		if (!line) continue;
 		try {
-			entries.push(JSON.parse(line));
+			const row = keep ? keep(JSON.parse(line)) : JSON.parse(line);
+			if (!keep || row !== undefined) entries.push(row);
 		} catch {
 			// A session that is still being written can end on a partial line.
 		}
 	}
 	return entries;
 }
+
+// The rows of a file, whole. One argument only: callers pass this function to `flatMap`.
+export const readLines = (file: string): unknown[] => linesOf(file);
 
 export function listJsonl(directory: string) {
 	try {
@@ -65,7 +101,7 @@ export function claudeReader(root = claudeProjects()): Reader {
 		},
 		read({ path }) {
 			const subagentFiles = listJsonl(join(path.slice(0, -'.jsonl'.length), 'subagents'));
-			return { rows: [path, ...subagentFiles].flatMap(readLines), subagents: readAgentMeta(subagentFiles) };
+			return { rows: [path, ...subagentFiles].flatMap((file) => linesOf(file, slim)), subagents: readAgentMeta(subagentFiles) };
 		}
 	};
 }
