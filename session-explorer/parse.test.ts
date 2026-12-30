@@ -164,6 +164,33 @@ test('a subagent names the call that started it and the agent that made the call
 	);
 });
 
+test('a meta file that names no call of the session leaves the join to the result row', () => {
+	const session = parseSession(
+		[
+			prompt(0),
+			assistant(1, 'msg_1', [call('t1', 'Agent', { subagent_type: 'Explore' })]),
+			assistant(2, 'msg_2', [call('t2', 'Grep', { pattern: 'x' })], { agentId: 'a1', isSidechain: true }),
+			{ ...result(3, 't1', 'done', false), toolUseResult: { agentId: 'a1' } }
+		],
+		{ a1: { agentType: 'Explore', toolUseId: 'unknown' } }
+	);
+	assert.deepEqual(session?.agents, [{ id: 'a1', name: 'Explore', launch: 2, parent: 0 }]);
+});
+
+test('a subagent whose launch ends in an error keeps its launch', () => {
+	const session = parseSession(
+		[
+			prompt(0),
+			assistant(1, 'msg_1', [call('t1', 'Agent', { subagent_type: 'Explore' })]),
+			assistant(2, 'msg_2', [call('t2', 'Grep', { pattern: 'x' })], { agentId: 'a1', isSidechain: true }),
+			{ ...result(3, 't1', 'The subagent stopped'), toolUseResult: { agentId: 'a1' } }
+		],
+		{}
+	);
+	assert.deepEqual(session?.agents, [{ id: 'a1', name: 'subagent', launch: 2, parent: 0 }]);
+	assert.equal(session?.events[2].kind, 'error');
+});
+
 test('a compaction summary and a subagent prompt are not prompts', () => {
 	const session = parseSession([
 		prompt(0),

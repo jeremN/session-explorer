@@ -905,10 +905,12 @@ function describe(e){
   }
 }
 const agentName=n=>n>0?'sous-agent '+S.subs[n-1].name:'agent principal';
-function who(e){const sub=S.subs[e.agent-1];return agentName(e.agent)+(sub&&sub.parent!==undefined?', lancé par '+(sub.parent>0?'le ':'l\'')+agentName(sub.parent):'')}
+const who=e=>agentName(e.agent);
+// In the inspector only: the lists and the tooltips keep the short name.
+function whoFrom(e){const sub=S.subs[e.agent-1];return who(e)+(sub&&sub.parent!==undefined?', lancé par '+(sub.parent>0?'le ':'l\'')+agentName(sub.parent):'')}
 // The jumps between a launch and its sub-agent: [label, event index]. None when no row joins them.
 function handoffs(e){
-  const jumps=[],started=e.kind==='subagent'?S.subs.find(s=>s.launch===e.i):undefined,own=S.subs[e.agent-1];
+  const jumps=[],started=S.subs.find(s=>s.launch===e.i),own=S.subs[e.agent-1];
   if(started){const first=S.ev.findIndex(o=>o.agent===started.agent);if(first>=0)jumps.push(['Voir le premier événement du sous-agent',first])}
   if(own&&own.launch!==undefined)jumps.push(['Voir le lancement de ce sous-agent',own.launch]);
   return jumps;
@@ -921,7 +923,7 @@ function renderInspector(){
   h+=KIND[e.kind]+'</div><div class="big"></div><div class="sub"></div>';
   const box=$('#cur');box.innerHTML=h;
   box.querySelector('.big').textContent=describe(e);
-  box.querySelector('.sub').textContent=when(e)+' · '+who(e)+(e.kind==='error'?' · '+e.msg:'');
+  box.querySelector('.sub').textContent=when(e)+' · '+whoFrom(e)+(e.kind==='error'?' · '+e.msg:'');
   if(e.kind==='llm'){
     const t=e.tok,sw=c=>'<span class="sw" style="background:var(--'+c+')"></span>';
     box.insertAdjacentHTML('beforeend','<table><tr><td>'+sw('s1')+'Frais</td><td>'+kfmt(t.fresh)+'</td></tr><tr><td>'+sw('s2')+'Écriture cache</td><td>'+kfmt(t.cw)+'</td></tr><tr><td>'+sw('s3')+'Sortie</td><td>'+kfmt(t.out)+'</td></tr><tr><td><span class="sw" style="background:var(--ink2)"></span>Lecture cache</td><td>'+kfmt(t.cr)+'</td></tr><tr><td>Coût</td><td>'+money(e.cost)+'</td></tr></table>');
