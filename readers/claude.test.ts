@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
-import { claudeReader } from './claude.ts';
+import { claudeReader, readLines } from './claude.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'claude-reader-'));
 after(() => rmSync(temp, { recursive: true, force: true }));
@@ -56,4 +56,43 @@ test('the meta of a subagent keeps the id of the tool call that started it', () 
 		x: { agentType: 'Explore', description: 'Look', toolUseId: 'toolu_1' },
 		y: { agentType: 'Plan', description: 'Plan' }
 	});
+});
+
+test('a session leaves out the rows that no tool reads, and keeps the lines of a file whole', () => {
+	const dir = join(temp, 'slim', '-a');
+	mkdirSync(dir, { recursive: true });
+	const at = '2026-10-05T08:00:00.000Z';
+	const long = 'x'.repeat(300);
+	const rows = [
+		{ n: 1 },
+		{ type: 'ai-title', aiTitle: 'Fix the cart' },
+		// With no timestamp, no tool reads these rows.
+		{ type: 'api-request-blob', message: { content: long } },
+		{ type: 'data-flow-records', records: [long] },
+		{ type: 'file-history-snapshot', snapshot: { a: long } },
+		// With a timestamp, a row of these types dates the session and names its agent: its short fields stay.
+		{ type: 'attachment', timestamp: at, agentId: 'a1', isSidechain: true, cwd: '/work/shop', gitBranch: 'main', count: 2, note: long, attachment: { text: `See https://github.com/acme/shop/pull/12 and https://github.com/acme/shop/pull/12 ${long}` } },
+		{ type: 'queue-operation', timestamp: at, content: `${long} https://gitlab.example.com/acme/shop/-/merge_requests/7` },
+		{ type: 'api-request', timestamp: at, params: { model: 'm' } },
+		// A row that the tools read stays whole, but for the copy of the result.
+		{ type: 'user', timestamp: at, message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: long }] }, toolUseResult: { agentId: 'a1', stdout: `${long} https://github.com/acme/shop/pull/3`, file: { content: long } } },
+		{ type: 'user', timestamp: at, message: { content: 'Go' }, toolUseResult: 'Error: no' },
+		// A snapshot with a timestamp is not on the list: it stays.
+		{ type: 'file-history-snapshot', timestamp: at, snapshot: { a: 1 } }
+	];
+	const file = join(dir, 's.jsonl');
+	writeFileSync(file, rows.map((row) => JSON.stringify(row)).join('\n'));
+	assert.deepEqual(readLines(file), rows);
+	const reader = claudeReader(join(temp, 'slim'));
+	const [ref] = reader.list({ projects: /./ });
+	assert.deepEqual(reader.read(ref).rows, [
+		{ n: 1 },
+		{ type: 'ai-title', aiTitle: 'Fix the cart' },
+		{ type: 'attachment', timestamp: at, agentId: 'a1', isSidechain: true, cwd: '/work/shop', gitBranch: 'main', count: 2, links: 'https://github.com/acme/shop/pull/12' },
+		{ type: 'queue-operation', timestamp: at, links: 'https://gitlab.example.com/acme/shop/-/merge_requests/7' },
+		{ type: 'api-request', timestamp: at },
+		{ type: 'user', timestamp: at, message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: long }] }, toolUseResult: { agentId: 'a1', links: 'https://github.com/acme/shop/pull/3' } },
+		{ type: 'user', timestamp: at, message: { content: 'Go' }, toolUseResult: 'Error: no' },
+		{ type: 'file-history-snapshot', timestamp: at, snapshot: { a: 1 } }
+	]);
 });

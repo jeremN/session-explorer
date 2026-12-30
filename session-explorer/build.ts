@@ -15,7 +15,7 @@ import { readConfig } from '../core/config.ts';
 import { parseOrThrow } from '../core/zod.ts';
 import type { Knowledge, TaskSpan } from '../context-tracer/tracer.ts';
 import { READERS, agentsOf, chosenAgents } from '../readers/index.ts';
-import type { AgentName, Reader, Unknown } from '../readers/reader.ts';
+import type { AgentName, Reader, SessionRef, Unknown } from '../readers/reader.ts';
 import { allowedHost, handleApi, withToken } from './api.ts';
 import type { Search } from './api.ts';
 import { behaviorOf, skillLoads } from './behavior.ts';
@@ -227,21 +227,21 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 		const claude = reader.agent === 'claude';
 		// Per agent: a mention in a session of another agent does not move a merge request.
 		const mentions: Array<{ session: string; mentions: MrMention[] }> = [];
-		// A session that started inside the window was written inside the window.
-		for (const ref of reader.list({ projects, sinceMs: cutoffMs, onProblem })) {
+		// One call per session: the rows of a session are free before the next session is read.
+		const one = (ref: SessionRef) => {
 			const { id, project } = ref;
 			let session: ReturnType<Reader['read']>;
 			try {
 				session = reader.read(ref);
 			} catch (error) {
 				onProblem((error as Error).message);
-				continue;
+				return;
 			}
 			const { rows: entries, subagents, unknown = [] } = session;
 			for (const message of session.problems ?? []) onProblem(message);
 			const parsed = parseSession(entries, subagents, knowledge);
 			if (!parsed && unknown.length) onProblem(`${reader.agent}: a fork cannot be told from its copy, so it is not shown`);
-			if (!parsed || parsed.start < cutoff) continue;
+			if (!parsed || parsed.start < cutoff) return;
 			const reported = new Set(parsed.events.flatMap((event, index) => (event.cost === undefined ? [] : [index])));
 			parsed.events = priceEvents(parsed.events, rates);
 			const apiPrice = parsed.events.some((event, index) => event.kind === 'llm' && typeof event.cost === 'number' && !reported.has(index));
@@ -265,7 +265,9 @@ export function buildSessions({ readers, outDir, days, projects, now, rates = RA
 				for (const name of unknown) waste.leftOut[name] = (waste.leftOut[name] ?? 0) + 1;
 			}
 			writeFileSync(join(outDir, 'sessions', `${id}.json`), JSON.stringify({ id, title: parsed.title, agents: parsed.agents, events: parsed.events, tasks }));
-		}
+		};
+		// A session that started inside the window was written inside the window.
+		for (const ref of reader.list({ projects, sinceMs: cutoffMs, onProblem })) one(ref);
 		Object.assign(created, createdMrs(mentions));
 	}
 	rows.sort((a, b) => b.start.localeCompare(a.start));
