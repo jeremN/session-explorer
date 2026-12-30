@@ -731,11 +731,13 @@ function renderTable(){
 function renderAgents(){
   $('#agentsPanel').hidden=!S.subs.length;
   if(!S.subs.length)return;
+  // A session that does not say all its requests or commands gives a minimum, as in the head.
+  const req=(value,shown)=>known(S.row,'requests',value,shown),cmd=value=>known(S.row,'commands',value);
   const from=a=>a.agent===0?'—':a.parent===undefined?'inconnu':a.parent===0?'agent principal':S.subs[a.parent-1].name;
   let h='<table><thead><tr><th>Agent</th><th>Lancé par</th><th>Modèle</th><th>Requêtes</th><th>Appels</th><th>Erreurs</th><th>Tokens</th><th>Lecture cache</th><th>Coût</th><th>Part du coût</th><th>Durée active</th></tr></thead><tbody>';
   S.agentRows.forEach((a,k)=>{
     const name=a.agent===0?'Agent principal':a.name;
-    h+='<tr><td style="padding-left:'+(8+a.depth*16)+'px"><button type="button" data-row="'+k+'" title="'+esc(a.description)+'">'+esc(name)+'</button></td><td>'+esc(from(a))+'</td><td>'+esc(a.models.join(', ')||'—')+'</td><td>'+a.requests+'</td><td>'+a.calls+'</td><td>'+a.errors+'</td><td>'+kfmt(a.tokens)+'</td><td>'+kfmt(a.cacheRead)+'</td><td>'+esc(costText(S.row,money,{cost:a.cost,unpriced:a.unpriced,requests:a.requests}))+'</td><td>'+(S.tot.cost&&a.unpriced<a.requests?Math.round(a.cost/S.tot.cost*100)+' %':'—')+'</td><td>'+fmtT(a.activeSec)+'</td></tr>';
+    h+='<tr><td style="padding-left:'+(8+a.depth*16)+'px"><button type="button" data-row="'+k+'" title="'+esc(a.description)+'">'+esc(name)+'</button></td><td>'+esc(from(a))+'</td><td>'+esc(a.models.join(', ')||'—')+'</td><td>'+esc(req(a.requests))+'</td><td>'+esc(cmd(a.calls))+'</td><td>'+esc(cmd(a.errors))+'</td><td>'+esc(req(a.tokens,kfmt(a.tokens)))+'</td><td>'+esc(req(a.cacheRead,kfmt(a.cacheRead)))+'</td><td>'+esc(costText(S.row,money,{cost:a.cost,unpriced:a.unpriced,requests:a.requests}))+'</td><td>'+(S.tot.cost&&a.unpriced<a.requests?Math.round(a.cost/S.tot.cost*100)+' %':'—')+'</td><td>'+fmtT(a.activeSec)+'</td></tr>';
   });
   const box=$('#agents');box.innerHTML=h+'</tbody></table>';
   box.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{const first=S.agentRows[+b.dataset.row].first;if(first>=0)setI(first,true)}));
