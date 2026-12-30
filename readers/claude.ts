@@ -35,8 +35,8 @@ export function readAgentMeta(subagentFiles: string[]) {
 	const meta: Record<string, AgentMeta> = {};
 	for (const file of subagentFiles) {
 		try {
-			const { agentType, description } = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8'));
-			meta[basename(file, '.jsonl').replace(/^agent-/, '')] = { agentType, description };
+			const { agentType, description, toolUseId } = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8'));
+			meta[basename(file, '.jsonl').replace(/^agent-/, '')] = { agentType, description, ...(typeof toolUseId === 'string' ? { toolUseId } : {}) };
 		} catch {
 			// An old subagent transcript has no meta file. The parser then names it "subagent".
 		}

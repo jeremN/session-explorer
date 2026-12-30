@@ -27,7 +27,9 @@ export type ParsedSession = {
 	title: string;
 	start: string;
 	branch?: string;
-	agents: Array<{ id: string; name: string; description?: string }>;
+	// `launch`: the index of the event that started the subagent. `parent`: the agent number of that event, 0 for the
+	// main agent. Both are absent when no row joins the subagent to a call.
+	agents: Array<{ id: string; name: string; description?: string; launch?: number; parent?: number }>;
 	events: SessionEvent[];
 };
 type Call = Pick<SessionEvent, 'kind' | 'tool' | 'target' | 'node'>;
@@ -102,6 +104,10 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 
 	const drafts: Draft[] = [];
 	const callById = new Map<string, Draft>();
+	// The id of the tool call that started each subagent, by agent id. The meta file gives it. Else the result row of
+	// the call does: it names the subagent.
+	const launchOf = new Map<string, string>();
+	for (const [id, meta] of Object.entries(subagents)) if (meta.toolUseId) launchOf.set(id, meta.toolUseId);
 	const llmByMessage = new Map<string, Draft>();
 	let firstPrompt = '';
 	let branch: string | undefined;
@@ -146,8 +152,12 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 				drafts.push({ t, kind: 'interrupt', agent: 0 });
 				continue;
 			}
+			const started = text(entry.toolUseResult?.agentId);
 			for (const block of content) {
-				if (block?.type !== 'tool_result' || !block.is_error) continue;
+				if (block?.type !== 'tool_result') continue;
+				// A call that continues a subagent names it too. Only the call that started it is a launch.
+				if (started && !launchOf.has(started) && callById.get(text(block.tool_use_id))?.kind === 'subagent') launchOf.set(started, text(block.tool_use_id));
+				if (!block.is_error) continue;
 				const failed = callById.get(text(block.tool_use_id));
 				if (!failed) continue;
 				const msg = firstLine(block.content);
@@ -165,6 +175,12 @@ export function parseSession(entries: unknown[], subagents: Record<string, Agent
 		}
 	}
 	if (drafts.length === 0) return undefined;
+	for (const agent of agents) {
+		const call = callById.get(launchOf.get(agent.id) ?? '');
+		if (call?.kind !== 'subagent') continue;
+		agent.launch = drafts.indexOf(call);
+		agent.parent = call.agent;
+	}
 
 	let ta = 0;
 	let previous = Date.parse(drafts[0].t);
